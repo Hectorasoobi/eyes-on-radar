@@ -1,0 +1,303 @@
+// Analytic CCIP Ballistic Bombing Reticle (Naval Strike) + 1940s Optical Lead Indicator (Air Intercept)
+// + Object-friendly Bombs & Twin Wing Machine Gun Tracers with clean Vector3.distanceTo collisions.
+
+import * as THREE from 'three';
+import { COLORS, FLIGHT, MISSION_TYPES } from '../config.js';
+import { getTerrainHeight } from '../world/islands.js';
+import { eventBus } from '../core/eventBus.js';
+
+const BULLET_SPEED = 270;
+
+export class WeaponsSystem {
+  constructor(scene, explosionManager) {
+    this.scene = scene;
+    this.explosions = explosionManager;
+
+    this.bombs = [];
+    this.bullets = [];
+    this.bombCooldown = 0;
+    this.gunCooldown = 0;
+    this.gunBarrelToggle = 1;
+
+    this.shotsFired = 0;
+    this.shotsHit = 0;
+
+    // --- 3D Glowing CCIP Bombing Reticle on Water / Terrain Surface ---
+    this.ccipGroup = new THREE.Group();
+    this.ccipGroup.visible = false;
+
+    this.ccipOuterMat = new THREE.MeshBasicMaterial({
+      color: COLORS.hex.phosphorGreen,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const outerRing = new THREE.Mesh(new THREE.RingGeometry(11, 12.6, 32), this.ccipOuterMat);
+    outerRing.rotation.x = -Math.PI / 2;
+    this.ccipGroup.add(outerRing);
+
+    const innerRing = new THREE.Mesh(new THREE.RingGeometry(2.5, 3.6, 20), this.ccipOuterMat);
+    innerRing.rotation.x = -Math.PI / 2;
+    this.ccipGroup.add(innerRing);
+
+    const crossA = new THREE.Mesh(new THREE.PlaneGeometry(16, 0.7), this.ccipOuterMat);
+    crossA.rotation.x = -Math.PI / 2;
+    this.ccipGroup.add(crossA);
+    const crossB = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 16), this.ccipOuterMat);
+    crossB.rotation.x = -Math.PI / 2;
+    this.ccipGroup.add(crossB);
+
+    scene.add(this.ccipGroup);
+
+    // Dotted parabolic ballistic drop line from aircraft to CCIP impact point
+    const linePts = Array.from({ length: 12 }, () => new THREE.Vector3());
+    this.dropLineGeo = new THREE.BufferGeometry().setFromPoints(linePts);
+    this.dropLineMat = new THREE.LineBasicMaterial({
+      color: COLORS.hex.phosphorGreen,
+      transparent: true,
+      opacity: 0.45,
+    });
+    this.dropLine = new THREE.Line(this.dropLineGeo, this.dropLineMat);
+    this.dropLine.visible = false;
+    scene.add(this.dropLine);
+
+    this.ccipImpactPos = new THREE.Vector3();
+    this.ccipLocked = false;
+
+    // Shared projectile geometries
+    this.bombGeo = new THREE.CylinderGeometry(0.28, 0.18, 1.8, 6);
+    this.bombGeo.rotateX(Math.PI / 2);
+    this.bombMat = new THREE.MeshStandardMaterial({
+      color: 0x262930,
+      emissive: COLORS.hex.amberGold,
+      emissiveIntensity: 0.35,
+      flatShading: true,
+    });
+
+    this.bulletGeo = new THREE.BoxGeometry(0.22, 0.22, 5.2);
+    this.bulletMat = new THREE.MeshBasicMaterial({ color: COLORS.hex.amberGold });
+  }
+
+  resetStats() {
+    this.shotsFired = 0;
+    this.shotsHit = 0;
+    this.bombCooldown = 0;
+    this.gunCooldown = 0;
+    this.clearProjectiles();
+  }
+
+  clearProjectiles() {
+    for (const b of this.bombs) this.scene.remove(b.mesh);
+    for (const t of this.bullets) this.scene.remove(t.mesh);
+    this.bombs = [];
+    this.bullets = [];
+    this.ccipGroup.visible = false;
+    this.dropLine.visible = false;
+  }
+
+  // Analytic quadratic solution for free-fall bomb impact time & coordinates:
+  // y0 + vy*t - 0.5*g*t^2 = targetY
+  _computeCcip(aircraft) {
+    const pos = aircraft.root.position;
+    const vel = aircraft.getVelocity(new THREE.Vector3());
+    const g = FLIGHT.gravity;
+
+    const targetY = 0.2;
+    const h = Math.max(0.5, pos.y - targetY);
+    const disc = vel.y * vel.y + 2 * g * h;
+    const tImpact = (vel.y + Math.sqrt(Math.max(0, disc))) / g;
+
+    const ix = pos.x + vel.x * tImpact;
+    const iz = pos.z + vel.z * tImpact;
+    const terrainY = getTerrainHeight(ix, iz);
+
+    this.ccipImpactPos.set(ix, terrainY + 0.45, iz);
+
+    // Update 12-point parabolic trajectory preview line
+    const attr = this.dropLineGeo.attributes.position;
+    for (let i = 0; i < 12; i += 1) {
+      const f = i / 11;
+      const t = tImpact * f;
+      const px = pos.x + vel.x * t;
+      const py = Math.max(terrainY + 0.4, pos.y + vel.y * t - 0.5 * g * t * t);
+      const pz = pos.z + vel.z * t;
+      attr.setXYZ(i, px, py, pz);
+    }
+    attr.needsUpdate = true;
+
+    return { tImpact, vel };
+  }
+
+  // Computes 3D lead point ahead of a moving enemy aircraft for the 1940s optical lead ring
+  computeLeadPoint(playerPos, target) {
+    const dist = playerPos.distanceTo(target.position);
+    const timeToHit = dist / BULLET_SPEED;
+    return target.position.clone().addScaledVector(target.velocity, timeToHit);
+  }
+
+  getAccuracy() {
+    if (this.shotsFired === 0) return 100;
+    return Math.min(100, Math.round((this.shotsHit / this.shotsFired) * 100));
+  }
+
+  update(dt, elapsed, { aircraft, input, missionType, targets, damageCallback, reticleAssistMult = 1 }) {
+    if (this.bombCooldown > 0) this.bombCooldown = Math.max(0, this.bombCooldown - dt);
+    if (this.gunCooldown > 0) this.gunCooldown = Math.max(0, this.gunCooldown - dt);
+
+    const blastRadius = FLIGHT.bombBlastRadius * reticleAssistMult;
+
+    // 1. Update 3D CCIP Reticle in Naval Strike
+    if (missionType === MISSION_TYPES.NAVAL_STRIKE && aircraft.alive && aircraft.root.visible) {
+      this._computeCcip(aircraft);
+      this.ccipGroup.visible = true;
+      this.dropLine.visible = true;
+      this.ccipGroup.position.copy(this.ccipImpactPos);
+      this.ccipGroup.rotation.y = elapsed * 1.1;
+
+      this.ccipLocked = targets.some(
+        (t) => t.alive && this.ccipImpactPos.distanceTo(t.position) <= blastRadius + t.radius * 0.45
+      );
+
+      const colorHex = this.ccipLocked ? COLORS.hex.dangerRed : COLORS.hex.phosphorGreen;
+      this.ccipOuterMat.color.setHex(colorHex);
+      this.dropLineMat.color.setHex(colorHex);
+      const scale = this.ccipLocked ? 1.12 + Math.sin(elapsed * 16) * 0.08 : 1.0;
+      this.ccipGroup.scale.setScalar(scale);
+    } else {
+      this.ccipGroup.visible = false;
+      this.dropLine.visible = false;
+      this.ccipLocked = false;
+    }
+
+    // 2. Fire Bomb (Space / Left Click in Naval Strike)
+    if (input.fireBomb && this.bombCooldown <= 0 && aircraft.alive) {
+      this.bombCooldown = aircraft.stats.bombCooldown;
+      this.shotsFired += 1;
+
+      const mesh = new THREE.Mesh(this.bombGeo, this.bombMat);
+      const dropOrigin = aircraft.root.position
+        .clone()
+        .add(new THREE.Vector3(0, -1.2, 0).applyQuaternion(aircraft.root.quaternion));
+      mesh.position.copy(dropOrigin);
+      this.scene.add(mesh);
+
+      const vel = aircraft.getVelocity(new THREE.Vector3());
+      this.bombs.push({ mesh, vel, life: 8.0 });
+      eventBus.emit('weapon:bombDropped', { position: dropOrigin });
+    }
+
+    // 3. Fire Wing Machine Guns (Space/Left-Click in Air Intercept, F/Right-Click in Naval Strike)
+    if (input.fireGun && this.gunCooldown <= 0 && aircraft.alive) {
+      this.gunCooldown = aircraft.stats.gunFireRate;
+      this.shotsFired += 1;
+      this.gunBarrelToggle *= -1;
+
+      const wingOffset = new THREE.Vector3(this.gunBarrelToggle * 2.1, -0.15, -1.6).applyQuaternion(
+        aircraft.root.quaternion
+      );
+      const origin = aircraft.root.position.clone().add(wingOffset);
+      const forward = aircraft.getForward(new THREE.Vector3());
+
+      // Slight arcade auto-assist toward nearby target inside reticle cone (expanded by IFF research!)
+      const assistCone = 0.965 - (reticleAssistMult - 1) * 0.04;
+      let aimDir = forward.clone();
+      for (const t of targets) {
+        if (!t.alive) continue;
+        const lead = t.isAir ? this.computeLeadPoint(origin, t) : t.position;
+        const toLead = lead.clone().sub(origin);
+        const dist = toLead.length();
+        if (dist < 360) {
+          toLead.normalize();
+          if (toLead.dot(forward) > assistCone) {
+            aimDir.lerp(toLead, 0.72).normalize();
+            break;
+          }
+        }
+      }
+
+      const mesh = new THREE.Mesh(this.bulletGeo, this.bulletMat);
+      mesh.position.copy(origin);
+      mesh.lookAt(origin.clone().add(aimDir));
+      this.scene.add(mesh);
+
+      this.bullets.push({
+        mesh,
+        vel: aimDir.multiplyScalar(BULLET_SPEED),
+        life: 1.75,
+        damage: aircraft.stats.gunDamage,
+      });
+      eventBus.emit('weapon:gunFired');
+    }
+
+    // 4. Advance Bombs & Resolve Splash Impacts (Vector3.distanceTo)
+    for (let i = this.bombs.length - 1; i >= 0; i -= 1) {
+      const b = this.bombs[i];
+      b.life -= dt;
+      b.vel.y -= FLIGHT.gravity * dt;
+      b.mesh.position.addScaledVector(b.vel, dt);
+      b.mesh.lookAt(b.mesh.position.clone().add(b.vel));
+
+      const terrainY = getTerrainHeight(b.mesh.position.x, b.mesh.position.z);
+      let directHit = false;
+      for (const t of targets) {
+        if (t.alive && b.mesh.position.distanceTo(t.position) <= t.radius * 0.9) {
+          directHit = true;
+          break;
+        }
+      }
+
+      if (directHit || b.mesh.position.y <= terrainY + 0.3 || b.life <= 0) {
+        const impactPos = b.mesh.position.clone();
+        const isWater = terrainY < 0.25;
+        let hitAny = false;
+
+        for (const t of targets) {
+          if (!t.alive) continue;
+          const dist = impactPos.distanceTo(t.position);
+          if (dist <= blastRadius + t.radius * 0.5) {
+            hitAny = true;
+            this.shotsHit += 1;
+            damageCallback(t, 115);
+          }
+        }
+
+        if (!hitAny) {
+          this.explosions.spawnExplosion(impactPos, { scale: 0.95, isWater });
+        } else {
+          eventBus.emit('weapon:hit', { isBomb: true });
+        }
+
+        this.scene.remove(b.mesh);
+        this.bombs.splice(i, 1);
+      }
+    }
+
+    // 5. Advance Machine Gun Tracers & Resolve Hits (Vector3.distanceTo)
+    for (let i = this.bullets.length - 1; i >= 0; i -= 1) {
+      const tr = this.bullets[i];
+      tr.life -= dt;
+      tr.mesh.position.addScaledVector(tr.vel, dt);
+
+      let removed = false;
+      for (const t of targets) {
+        if (!t.alive) continue;
+        const hitRadius = t.radius * (t.isAir ? 1.25 * reticleAssistMult : 1.0);
+        if (tr.mesh.position.distanceTo(t.position) <= hitRadius) {
+          this.shotsHit += 1;
+          damageCallback(t, tr.damage);
+          eventBus.emit('weapon:hit', { isBomb: false });
+          this.scene.remove(tr.mesh);
+          this.bullets.splice(i, 1);
+          removed = true;
+          break;
+        }
+      }
+
+      if (!removed && (tr.life <= 0 || tr.mesh.position.y <= 0)) {
+        this.scene.remove(tr.mesh);
+        this.bullets.splice(i, 1);
+      }
+    }
+  }
+}

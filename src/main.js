@@ -1,227 +1,408 @@
-// Phase 0 entry point: verifies Sunset Vintage 3D sky & faceted ocean,
-// both procedural 1940s/1950s aircraft silhouettes, War Thunder RP research system,
-// Turkish typography, and responsive mobile layout before Faz 1 gameplay modules attach.
+// Eyes On Radar — Main Entry Point & 5-Stage Game State Machine:
+// HANGAR -> RADAR_ROOM -> GTA_TRANSITION -> PLAYING (NAVAL_STRIKE / AIR_INTERCEPT) -> DEBRIEF.
 
 import * as THREE from 'three';
 import './hud/styles.css';
-import { AIRCRAFT_CATALOG, COLORS } from './config.js';
-import { createSkyAndOcean } from './world/skyAndOcean.js';
-import { createProceduralEarlyJet, createProceduralPropFighter } from './core/assets.js';
+import { GAME_STATES } from './config.js';
+import { eventBus } from './core/eventBus.js';
 import { progression } from './core/progression.js';
+import { InputManager } from './core/input.js';
+import { createSkyAndOcean } from './world/skyAndOcean.js';
+import { createArchipelago } from './world/islands.js';
+import { createHangarScene } from './hangar/hangarScene.js';
+import { RadarSystem } from './radar/radarSystem.js';
+import { PlayerAircraft } from './flight/aircraft.js';
+import { CameraRig } from './flight/cameraRig.js';
+import { ExplosionManager } from './vfx/explosions.js';
+import { NavalTargetManager } from './mission/navalTargets.js';
+import { AirTargetManager } from './mission/airTargets.js';
+import { WingmenManager } from './mission/wingmen.js';
+import { WeaponsSystem } from './mission/weapons.js';
+import { MissionManager } from './mission/missionManager.js';
+import { SoundEngine } from './audio/soundEngine.js';
+import { CombatHud } from './hud/hud.js';
+import {
+  pulseGtaFlash,
+  renderDebriefScreen,
+  renderGtaTransitionOverlay,
+  renderHangarScreen,
+  renderPauseOverlay,
+  renderRadarRoomScreen,
+} from './hud/screens.js';
 
 const canvas = document.getElementById('game-canvas');
 const uiRoot = document.getElementById('ui-root');
+const isMobileDevice =
+  window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 860;
 
-const isMobile = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 860;
-const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-// Renderer setup capped for solid 60 FPS across laptops & phones
+// --- WebGL Renderer & Scene ---
 const renderer = new THREE.WebGLRenderer({
   canvas,
-  antialias: !isMobile,
+  antialias: !isMobileDevice,
   powerPreference: 'high-performance',
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.0 : 1.5));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.0 : 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x7c4347, 0.00075);
+scene.fog = new THREE.FogExp2(0x9a5d5b, 0.00052);
 
 const camera = new THREE.PerspectiveCamera(
-  54,
+  50,
   window.innerWidth / window.innerHeight,
   0.5,
-  2400
+  2600
 );
-camera.position.set(11, 8.5, 14);
 
+// --- Core Subsystems ---
 const skyAndOcean = createSkyAndOcean(scene);
+createArchipelago(scene);
+const hangar = createHangarScene(scene);
+const radarSystem = new RadarSystem();
+const input = new InputManager();
+input.bindCanvasPointer(canvas);
 
-// Showcase aircraft holder
-const showcaseGroup = new THREE.Group();
-showcaseGroup.position.set(0, 7.2, 0);
-scene.add(showcaseGroup);
+const sound = new SoundEngine();
+const explosions = new ExplosionManager(scene);
+const playerAircraft = new PlayerAircraft(scene);
+const cameraRig = new CameraRig(camera);
+const wingmen = new WingmenManager(scene);
+const navalTargets = new NavalTargetManager(scene, explosions);
+const airTargets = new AirTargetManager(scene, explosions);
+const weapons = new WeaponsSystem(scene, explosions);
 
-const aircraftModels = {
-  sahin_mk4: createProceduralPropFighter(),
-  yildirim_f52: createProceduralEarlyJet(),
-};
-let previewAircraftId = progression.getSelectedAircraft().id;
-let activeMesh = aircraftModels[previewAircraftId];
-showcaseGroup.add(activeMesh);
+const missionManager = new MissionManager({
+  aircraft: playerAircraft,
+  wingmen,
+  navalTargets,
+  airTargets,
+  weapons,
+  explosions,
+});
 
-function setPreviewAircraft(id) {
-  if (!aircraftModels[id] || id === previewAircraftId) return;
-  showcaseGroup.remove(activeMesh);
-  previewAircraftId = id;
-  activeMesh = aircraftModels[id];
-  showcaseGroup.add(activeMesh);
-  renderOverlay();
+const hud = new CombatHud(uiRoot, {
+  onPause: () => enterPause(),
+  onToggleMute: () => {
+    sound.unlock();
+    return sound.toggleMute();
+  },
+});
+
+// --- Application State ---
+let gameState = GAME_STATES.HANGAR;
+let rpModalOpen = false;
+let lowGraphics = false;
+
+// --- Event Bus Wiring (Audio + Shake + HUD Feedback) ---
+eventBus.on('weapon:bombDropped', () => {
+  sound.playBombDrop();
+  cameraRig.addShake(0.18);
+});
+eventBus.on('weapon:gunFired', () => {
+  sound.playGunShot();
+});
+eventBus.on('weapon:hit', ({ isBomb }) => {
+  sound.playHitMarker();
+  hud.triggerHitmarker();
+  if (isBomb) {
+    sound.playExplosion(true);
+    cameraRig.addShake(0.5);
+  }
+});
+eventBus.on('target:destroyed', () => {
+  sound.playExplosion(true);
+  cameraRig.addShake(0.65);
+});
+eventBus.on('player:damaged', () => {
+  sound.playExplosion(false);
+  cameraRig.addShake(0.55);
+});
+eventBus.on('vfx:waterSplash', ({ position }) => {
+  explosions.spawnWaterSplash(position);
+});
+eventBus.on('radio:say', ({ text }) => {
+  sound.playRadioSquelch();
+  hud.showRadioMessage(text);
+});
+
+// --- Hangar Interactive Orbit & 3D Command Tent Raycaster ---
+const raycaster = new THREE.Raycaster();
+const pointerNdc = new THREE.Vector2();
+let isDraggingHangar = false;
+let dragMoved = false;
+let dragStartX = 0;
+let dragStartY = 0;
+
+function updatePointerNdc(e) {
+  pointerNdc.x = (e.clientX / window.innerWidth) * 2 - 1;
+  pointerNdc.y = -(e.clientY / window.innerHeight) * 2 + 1;
 }
 
-// Drag-to-orbit camera around the aircraft (War Thunder Hangar preview feel)
-let orbitYaw = 0.65;
-let orbitPitch = 0.24;
-let isDragging = false;
-let lastX = 0;
-let lastY = 0;
-
 canvas.addEventListener('pointerdown', (e) => {
-  isDragging = true;
-  lastX = e.clientX;
-  lastY = e.clientY;
+  sound.unlock();
+  if (gameState !== GAME_STATES.HANGAR || rpModalOpen) return;
+  isDraggingHangar = true;
+  dragMoved = false;
+  dragStartX = e.clientX;
+  dragStartY = e.clientY;
 });
 
 window.addEventListener('pointermove', (e) => {
-  if (!isDragging) return;
-  const dx = e.clientX - lastX;
-  const dy = e.clientY - lastY;
-  lastX = e.clientX;
-  lastY = e.clientY;
-  orbitYaw -= dx * 0.007;
-  orbitPitch = THREE.MathUtils.clamp(orbitPitch + dy * 0.005, 0.05, 0.68);
+  if (gameState !== GAME_STATES.HANGAR || rpModalOpen) {
+    canvas.style.cursor = 'default';
+    return;
+  }
+
+  if (isDraggingHangar) {
+    const dx = e.clientX - dragStartX;
+    const dy = e.clientY - dragStartY;
+    if (Math.hypot(dx, dy) > 4) dragMoved = true;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    cameraRig.orbitHangar(dx, dy);
+    return;
+  }
+
+  // Hover highlight on 3D Radar Tent
+  updatePointerNdc(e);
+  raycaster.setFromCamera(pointerNdc, camera);
+  const hits = raycaster.intersectObject(hangar.tentHitbox, false);
+  const hoveringTent = hits.length > 0;
+  hangar.setTentHover(hoveringTent);
+  canvas.style.cursor = hoveringTent ? 'pointer' : 'grab';
 });
 
-window.addEventListener('pointerup', () => {
-  isDragging = false;
+window.addEventListener('pointerup', (e) => {
+  if (!isDraggingHangar) return;
+  isDraggingHangar = false;
+  if (gameState !== GAME_STATES.HANGAR || rpModalOpen || dragMoved) return;
+
+  // Click on 3D Radar Command Tent -> Enter Radar Room!
+  updatePointerNdc(e);
+  raycaster.setFromCamera(pointerNdc, camera);
+  const hits = raycaster.intersectObject(hangar.tentHitbox, false);
+  if (hits.length > 0) {
+    sound.playRadarPing();
+    enterRadarRoom();
+  }
 });
 
-function renderOverlay() {
-  const snap = progression.getSnapshot();
-  const craft = AIRCRAFT_CATALOG[previewAircraftId];
-  const radarNodes = snap.nodes.filter((n) => n.category === 'radar' || n.category === 'aircraft');
+// --- State Transitions ---
+const sharedUiHandlers = {
+  isMuted: () => sound.muted,
+  onToggleMute: () => {
+    sound.unlock();
+    sound.toggleMute();
+    refreshCurrentScreen();
+  },
+  onToggleRpModal: (open) => {
+    sound.unlock();
+    rpModalOpen = open;
+    refreshCurrentScreen();
+  },
+  onProgressionChanged: () => {
+    hangar.setAircraft(progression.getSelectedAircraft().id);
+    refreshCurrentScreen();
+  },
+  onSelectAircraft: (id) => {
+    sound.unlock();
+    progression.selectAircraft(id);
+    hangar.setAircraft(id);
+    refreshCurrentScreen();
+  },
+  onEnterRadar: () => {
+    sound.unlock();
+    sound.playRadarPing();
+    enterRadarRoom();
+  },
+  onBackToHangar: () => {
+    sound.unlock();
+    enterHangar();
+  },
+  onToggleRadarPower: () => {
+    sound.unlock();
+    const isOn = radarSystem.togglePower();
+    if (isOn) sound.playRadarPing();
+    refreshCurrentScreen();
+  },
+  onSelectContact: () => {
+    sound.unlock();
+    sound.playRadarPing();
+    refreshCurrentScreen();
+  },
+  onLaunchMission: (contact) => {
+    sound.unlock();
+    startGtaMissionLaunch(contact);
+  },
+};
 
-  uiRoot.innerHTML = `
-    <header class="top-bar">
-      <div class="panel brand-card">
-        <img class="brand-emblem" src="./images/squadron-emblem.jpg" alt="Eyes On Radar Filo Arması" />
-        <div>
-          <div class="brand-title">EYES ON RADAR</div>
-          <div class="brand-sub">FAZ 0 · SUNSET VINTAGE &amp; RP İSKELETİ · v0.1</div>
-        </div>
-      </div>
+function refreshCurrentScreen() {
+  if (gameState === GAME_STATES.HANGAR) {
+    renderHangarScreen(uiRoot, sharedUiHandlers, { rpModalOpen });
+  } else if (gameState === GAME_STATES.RADAR_ROOM) {
+    renderRadarRoomScreen(uiRoot, radarSystem, sharedUiHandlers, { rpModalOpen });
+  }
+}
 
-      <div class="status-pills">
-        <div class="pill">SERBEST RP: <strong>${snap.freeRp} RP</strong></div>
-        <div class="pill pill--green">TOPLAM RP: <strong>${snap.totalRpEarned} RP</strong></div>
-        <button class="btn" id="btn-test-rp" type="button">+120 RP Test Görevi</button>
-      </div>
-    </header>
+function enterHangar() {
+  gameState = GAME_STATES.HANGAR;
+  rpModalOpen = false;
+  input.setEnabled(false);
+  sound.setEngineActive(false);
+  missionManager.abort();
+  hangar.setAircraft(progression.getSelectedAircraft().id);
+  hangar.setVisible(true);
+  cameraRig.setMode('HANGAR_ORBIT');
+  renderHangarScreen(uiRoot, sharedUiHandlers, { rpModalOpen });
+}
 
-    <section class="bottom-dock">
-      <div class="panel aircraft-card">
-        <div class="section-label">UÇAK VİTRİNİ (SÜRÜKLEYEREK 360° İNCELE)</div>
-        <div class="aircraft-name">${craft.name}</div>
-        <div class="aircraft-era">${craft.era}</div>
-        <p class="aircraft-desc">${craft.description}</p>
-        <div class="btn-row">
-          <button class="btn ${previewAircraftId === 'sahin_mk4' ? 'btn--active' : ''}" data-craft="sahin_mk4" type="button">
-            1940'lar · Şahin Mk.IV
-          </button>
-          <button class="btn ${previewAircraftId === 'yildirim_f52' ? 'btn--active' : ''}" data-craft="yildirim_f52" type="button">
-            1950'ler · Yıldırım F-52
-          </button>
-        </div>
-        <div class="asset-thumb-row" title="AI Görsel Ailesi (public/images)">
-          <img class="asset-thumb" src="./images/share-card.jpg" alt="Share Card" />
-          <img class="asset-thumb" src="./images/hangar-poster.jpg" alt="Hangar Poster" />
-          <img class="asset-thumb" src="./images/radar-operator.jpg" alt="Radar Operatörü" />
-          <img class="asset-thumb" src="./images/squadron-emblem.jpg" alt="Filo Arması" />
-          <img class="asset-thumb" src="./images/victory-medal.jpg" alt="Zafer Madalyası" />
-        </div>
-      </div>
+function enterRadarRoom() {
+  gameState = GAME_STATES.RADAR_ROOM;
+  rpModalOpen = false;
+  input.setEnabled(false);
+  sound.setEngineActive(false);
+  hangar.setVisible(true);
+  cameraRig.setMode('RADAR_VIEW');
 
-      <div class="panel rp-strip">
-        <div class="rp-header">
-          <div>
-            <div class="section-label">WAR THUNDER TARZI ARAŞTIRMA AĞACI (RP)</div>
-            <div style="font-size:0.8rem; color:rgba(236,231,213,0.8)">
-              Araştırmak istediğin modüle tıkla — görev RP'leri seçili karta akar.
-            </div>
-          </div>
-          <button class="btn" id="btn-reset-rp" type="button">Sıfırla</button>
-        </div>
+  // Auto-select first detected contact if none selected so 1-click launch feels immediate
+  if (radarSystem.poweredOn && !radarSystem.getSelectedContact()) {
+    const first = radarSystem.getVisibleContacts()[0];
+    if (first) radarSystem.selectedContactId = first.id;
+  }
 
-        <div class="rp-grid">
-          ${radarNodes
-            .map((node) => {
-              const pct = Math.round((node.currentRp / node.rpCost) * 100);
-              const cls = node.unlocked
-                ? 'rp-card rp-card--done'
-                : node.isActive
-                  ? 'rp-card rp-card--active'
-                  : node.canResearch
-                    ? 'rp-card'
-                    : 'rp-card rp-card--locked';
-              const tag = node.unlocked
-                ? 'AÇILDI'
-                : node.isActive
-                  ? 'ARAŞTIRILIYOR'
-                  : node.canResearch
-                    ? 'SEÇ'
-                    : 'KİLİTLİ';
-              return `
-                <button class="${cls}" data-research="${node.id}" type="button">
-                  <div class="rp-card-top">
-                    <span>${node.shortCode}</span>
-                    <span>${tag}</span>
-                  </div>
-                  <div class="rp-card-title">${node.name}</div>
-                  <div class="rp-bar-track">
-                    <div class="rp-bar-fill" style="width:${pct}%"></div>
-                  </div>
-                  <div class="rp-bar-meta">
-                    <span>${node.currentRp} / ${node.rpCost} RP</span>
-                    <span>${pct}%</span>
-                  </div>
-                </button>
-              `;
-            })
-            .join('')}
-        </div>
-      </div>
-    </section>
-  `;
+  renderRadarRoomScreen(uiRoot, radarSystem, sharedUiHandlers, { rpModalOpen });
+}
 
-  uiRoot.querySelectorAll('[data-craft]').forEach((btn) => {
-    btn.addEventListener('click', () => setPreviewAircraft(btn.dataset.craft));
-  });
+function startGtaMissionLaunch(contact) {
+  gameState = GAME_STATES.GTA_TRANSITION;
+  rpModalOpen = false;
+  input.setEnabled(false);
+  hangar.setVisible(false);
 
-  uiRoot.querySelectorAll('[data-research]').forEach((card) => {
-    card.addEventListener('click', () => {
-      const id = card.dataset.research;
-      if (progression.state.freeRp > 0 && progression.canResearch(id)) {
-        progression.investFreeRp(id);
-      } else {
-        progression.setActiveResearch(id);
-      }
-      renderOverlay();
-    });
-  });
+  // Spawn aircraft, wingmen, and target fleet in the live 3D world BEFORE camera dives in!
+  missionManager.prepareMission(contact, (summary) => enterDebrief(summary));
+  renderGtaTransitionOverlay(uiRoot, contact);
 
-  uiRoot.querySelector('#btn-test-rp')?.addEventListener('click', () => {
-    progression.applyMissionRp(120, true);
-    renderOverlay();
-  });
-
-  uiRoot.querySelector('#btn-reset-rp')?.addEventListener('click', () => {
-    progression.reset();
-    renderOverlay();
+  cameraRig.startGtaTransition({
+    targetAircraft: playerAircraft,
+    onBeat: (beatIdx) => {
+      sound.playGtaBeat(beatIdx);
+      pulseGtaFlash(uiRoot);
+    },
+    onComplete: () => {
+      enterCombat();
+    },
   });
 }
 
-renderOverlay();
+function enterCombat() {
+  gameState = GAME_STATES.PLAYING;
+  const mobileEl = hud.mount(missionManager.missionType, sound.muted);
+  input.bindMobileControls(mobileEl);
+  input.setEnabled(true);
 
-// Resize handler
+  const isJet = progression.getSelectedAircraft().type === 'jet';
+  sound.setEngineActive(true, isJet);
+  missionManager.activateCombat();
+}
+
+function enterPause() {
+  if (gameState !== GAME_STATES.PLAYING) return;
+  gameState = GAME_STATES.PAUSED;
+  input.setEnabled(false);
+  sound.setEngineActive(false);
+
+  const showPause = () => {
+    renderPauseOverlay(
+      uiRoot,
+      {
+        invertY: input.invertY,
+        lowGraphics,
+        forceTouch: hud.forceMobileControls,
+      },
+      {
+        onResume: () => {
+          uiRoot.querySelector('#pause-modal')?.remove();
+          gameState = GAME_STATES.PLAYING;
+          input.setEnabled(true);
+          sound.setEngineActive(true, progression.getSelectedAircraft().type === 'jet');
+        },
+        onToggleInvertY: () => {
+          input.invertY = !input.invertY;
+          showPause();
+        },
+        onToggleLowGfx: () => {
+          lowGraphics = !lowGraphics;
+          cameraRig.lowGraphics = lowGraphics;
+          renderer.setPixelRatio(lowGraphics ? 1.0 : Math.min(window.devicePixelRatio || 1, 1.5));
+          showPause();
+        },
+        onToggleForceTouch: () => {
+          hud.forceMobileControls = !hud.forceMobileControls;
+          const mc = uiRoot.querySelector('#mobile-controls');
+          if (mc) mc.classList.toggle('is-visible', hud.forceMobileControls || isMobileDevice);
+          showPause();
+        },
+        onAbortToHangar: () => enterHangar(),
+      }
+    );
+  };
+  showPause();
+}
+
+function enterDebrief(summary) {
+  gameState = GAME_STATES.DEBRIEF;
+  input.setEnabled(false);
+  sound.setEngineActive(false);
+  cameraRig.setMode('VICTORY_ORBIT');
+
+  renderDebriefScreen(uiRoot, summary, {
+    onGoRadar: () => {
+      missionManager.abort();
+      enterRadarRoom();
+    },
+    onGoHangar: () => {
+      enterHangar();
+    },
+  });
+}
+
+// --- 3D Projected Floating Tag for the Hangar Radar Tent ---
+const tentProjVec = new THREE.Vector3();
+function updateHangarTentTag() {
+  const tag = uiRoot.querySelector('#tent-3d-tag');
+  if (!tag) return;
+  if (rpModalOpen) {
+    tag.style.display = 'none';
+    return;
+  }
+
+  hangar.getTentWorldPosition(tentProjVec);
+  tentProjVec.project(camera);
+  if (tentProjVec.z > 1) {
+    tag.style.display = 'none';
+    return;
+  }
+  const sx = Math.max(96, Math.min(window.innerWidth - 96, (tentProjVec.x * 0.5 + 0.5) * window.innerWidth));
+  const sy = Math.max(82, Math.min(window.innerHeight - 130, (-tentProjVec.y * 0.5 + 0.5) * window.innerHeight));
+  tag.style.display = 'inline-flex';
+  tag.style.left = `${sx.toFixed(1)}px`;
+  tag.style.top = `${sy.toFixed(1)}px`;
+}
+
+// --- Resize Handler ---
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// Main loop (clamped dt protects against tab-switch jumps)
+// --- Boot directly into the live 3D War Thunder Hangar! ---
+enterHangar();
+
+// --- Main Loop (clamped dt protects against tab-switch jumps) ---
 const clock = new THREE.Clock();
 let elapsed = 0;
 
@@ -230,34 +411,52 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.05);
   elapsed += dt;
 
-  if (!isDragging && !prefersReducedMotion) {
-    orbitYaw += dt * 0.22;
-  }
+  const radarBonuses = progression.getRadarBonuses();
+  hangar.update(dt, elapsed, radarBonuses.sweepMult);
 
-  // Gentle banking & flight hover motion
-  if (!prefersReducedMotion) {
-    showcaseGroup.position.y = 7.2 + Math.sin(elapsed * 1.6) * 0.45;
-    showcaseGroup.rotation.z = Math.sin(elapsed * 0.9) * 0.14;
-    showcaseGroup.rotation.x = Math.cos(elapsed * 1.1) * 0.05;
-  }
+  if (gameState === GAME_STATES.HANGAR) {
+    cameraRig.update(dt, elapsed, { aircraft: null, isDraggingHangar });
+    updateHangarTentTag();
+  } else if (gameState === GAME_STATES.RADAR_ROOM) {
+    radarSystem.update(dt);
+    cameraRig.update(dt, elapsed, { aircraft: null, isDraggingHangar: false });
+  } else if (gameState === GAME_STATES.GTA_TRANSITION) {
+    // Let formation & targets cruise smoothly during the 3-beat dive
+    playerAircraft.update(dt * 0.25, elapsed, {});
+    wingmen.update(dt * 0.25, elapsed, playerAircraft, missionManager.getActiveTargets());
+    cameraRig.update(dt, elapsed, { aircraft: playerAircraft, isDraggingHangar: false });
+  } else if (gameState === GAME_STATES.PLAYING) {
+    if (input.consumePause()) {
+      enterPause();
+    } else {
+      const frameInput = input.getState(missionManager.missionType);
+      missionManager.update(dt, elapsed, frameInput);
+      explosions.update(dt);
 
-  // Spin propeller or pulse jet afterburner
-  if (activeMesh.userData.propeller) {
-    activeMesh.userData.propeller.rotation.z += dt * 26;
-  }
-  if (activeMesh.userData.afterburner) {
-    const pulse = 0.85 + Math.sin(elapsed * 32) * 0.18;
-    activeMesh.userData.afterburner.scale.set(1, pulse, 1);
-  }
+      const isJet = progression.getSelectedAircraft().type === 'jet';
+      const speedSpan = Math.max(1, playerAircraft.stats.boostSpeed - playerAircraft.stats.minSpeed);
+      const speedNorm = THREE.MathUtils.clamp(
+        (playerAircraft.speed - playerAircraft.stats.minSpeed) / speedSpan,
+        0,
+        1
+      );
+      sound.updateEnginePitch(speedNorm, isJet);
 
-  // Orbit camera position
-  const dist = 14.5;
-  camera.position.set(
-    Math.sin(orbitYaw) * Math.cos(orbitPitch) * dist,
-    showcaseGroup.position.y + Math.sin(orbitPitch) * dist,
-    Math.cos(orbitYaw) * Math.cos(orbitPitch) * dist
-  );
-  camera.lookAt(showcaseGroup.position);
+      if (missionManager.finishing && missionManager.finishVictory) {
+        cameraRig.setMode('VICTORY_ORBIT');
+      }
+      cameraRig.update(dt, elapsed, { aircraft: playerAircraft, isDraggingHangar: false });
+      hud.update(dt, {
+        aircraft: playerAircraft,
+        camera,
+        missionManager,
+        weapons,
+      });
+    }
+  } else if (gameState === GAME_STATES.DEBRIEF) {
+    explosions.update(dt);
+    cameraRig.update(dt, elapsed, { aircraft: playerAircraft, isDraggingHangar: false });
+  }
 
   skyAndOcean.update(dt, elapsed, camera.position);
   renderer.render(scene, camera);

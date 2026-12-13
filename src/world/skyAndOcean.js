@@ -35,10 +35,12 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     sky += vec3(1.0, 0.88, 0.65) * smoothstep(0.9965, 0.9985, sunAmt) * 1.4;
 
     // Horizon warm band
-    float horizonGlow = pow(1.0 - abs(dir.y), 9.0) * (0.35 + 0.65 * pow(sunAmt, 2.0));
-    sky += uHorizonColor * horizonGlow * 0.35;
+    float horizonGlow = pow(1.0 - abs(dir.y), 7.5) * (0.3 + 0.7 * pow(sunAmt, 2.0));
+    sky += uHorizonColor * horizonGlow * 0.25;
 
     gl_FragColor = vec4(sky, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -102,39 +104,37 @@ const OCEAN_FRAGMENT_SHADER = /* glsl */ `
 
     // Distance atmospheric fade to horizon
     float dist = length(cameraPosition - vWorldPos);
-    float fogFactor = smoothstep(520.0, 1550.0, dist);
+    float fogFactor = smoothstep(480.0, 1480.0, dist);
     color = mix(color, uFogColor, fogFactor);
 
     gl_FragColor = vec4(color, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
 export function createSkyAndOcean(scene) {
   const sunDirection = new THREE.Vector3(-0.65, 0.24, -0.72).normalize();
 
-  // Warm sunset directional light + deep navy hemisphere bounce
-  const sunLight = new THREE.DirectionalLight(COLORS.hex.amberGold, 2.3);
+  // Warm sunset directional light + lifted twilight hemisphere light for crisp low-poly facets
+  const sunLight = new THREE.DirectionalLight(COLORS.hex.amberGold, 2.4);
   sunLight.position.copy(sunDirection).multiplyScalar(400);
   scene.add(sunLight);
 
-  const hemiLight = new THREE.HemisphereLight(
-    COLORS.hex.sunsetCoral,
-    COLORS.hex.deepNavy,
-    1.05
-  );
+  const hemiLight = new THREE.HemisphereLight(0xffd6b3, 0x263f5c, 1.45);
   scene.add(hemiLight);
 
-  // Subtle rim light from behind to pop low-poly aircraft silhouettes
-  const rimLight = new THREE.DirectionalLight(COLORS.hex.phosphorGreen, 0.25);
-  rimLight.position.set(160, 80, 220);
-  scene.add(rimLight);
+  // Back-quarter fill light so player aircraft & ships pop cleanly from chase camera
+  const fillLight = new THREE.DirectionalLight(0x88b4d8, 0.85);
+  fillLight.position.set(180, 120, 260);
+  scene.add(fillLight);
 
-  // Sky Dome
+  // Sky Dome (matches share-card.jpg & hangar-poster.jpg Sunset Vintage palette!)
   const skyUniforms = {
-    uTopColor: { value: new THREE.Color(COLORS.deepNavy) },
-    uMidColor: { value: new THREE.Color('#232c4f') },
-    uHorizonColor: { value: new THREE.Color(COLORS.sunsetCoral) },
-    uSunColor: { value: new THREE.Color(COLORS.amberGold) },
+    uTopColor: { value: new THREE.Color('#0d1b2a') },
+    uMidColor: { value: new THREE.Color('#273957') },
+    uHorizonColor: { value: new THREE.Color('#f28b66') },
+    uSunColor: { value: new THREE.Color('#ffd08a') },
     uSunDir: { value: sunDirection.clone() },
   };
 
@@ -152,12 +152,12 @@ export function createSkyAndOcean(scene) {
   // Faceted Low-Poly Ocean
   const oceanUniforms = {
     uTime: { value: 0 },
-    uDeepColor: { value: new THREE.Color('#091524') },
-    uMidColor: { value: new THREE.Color('#132944') },
-    uCrestColor: { value: new THREE.Color('#3b5b7a') },
-    uSunColor: { value: new THREE.Color(COLORS.amberGold) },
+    uDeepColor: { value: new THREE.Color('#0f233a') },
+    uMidColor: { value: new THREE.Color('#1d3d5e') },
+    uCrestColor: { value: new THREE.Color('#5a86ad') },
+    uSunColor: { value: new THREE.Color('#ffd08a') },
     uSunDir: { value: sunDirection.clone() },
-    uFogColor: { value: new THREE.Color('#8e4a49') },
+    uFogColor: { value: new THREE.Color('#b56e65') },
   };
 
   const oceanGeo = new THREE.PlaneGeometry(WORLD.oceanSize, WORLD.oceanSize, 96, 96);
