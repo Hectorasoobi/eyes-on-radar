@@ -1,183 +1,257 @@
-// Renders Hangar UI, 1940s CRT Radar Room UI, War Thunder RP Research Drawer,
-// GTA V transition flash overlay, Pause Menu, and Post-Mission Debrief with animated RP bar.
+// Authentic War Thunder-inspired English UI Screens:
+// 1. Hangar (Top 'To Battle!' bar + Research/Modifications strip right above the 4-plane Crew Lineup)
+// 2. War Thunder Tier I-IV Modifications & Research Table Modal
+// 3. Inside-Tent Single Missions Briefing Panel alongside the 3D Wooden Map Table
+// 4. GTA V 3-beat transition flash, Pause Menu, and Post-Mission Debrief with animated RP bar
 
-import { AIRCRAFT_CATALOG, MISSION_TYPES } from '../config.js';
+import { AIRCRAFT_CATALOG, AIRCRAFT_ORDER, MISSION_TYPES } from '../config.js';
 import { progression } from '../core/progression.js';
 
-function renderRpTreeModal(filterCategory = 'all') {
-  const snap = progression.getSnapshot();
-  const categories = [
-    { key: 'radar', title: 'RADAR ÇADIRI ARAŞTIRMALARI (1940\'lar CRT)' },
-    { key: 'aircraft_mod', title: 'UÇAK MODİFİKASYONLARI' },
-    { key: 'aircraft', title: 'YENİ UÇAK ARAŞTIRMASI (1950\'ler)' },
-  ].filter((c) => filterCategory === 'all' || c.key === filterCategory);
+function renderNodeCard(node, freeRp) {
+  const pct = Math.round((node.currentRp / node.rpCost) * 100);
+  const cls = node.unlocked
+    ? 'wt-mod-card is-done'
+    : node.isActive
+      ? 'wt-mod-card is-active'
+      : node.canResearch
+        ? 'wt-mod-card'
+        : 'wt-mod-card is-locked';
+  const status = node.unlocked
+    ? '✓ Researched'
+    : node.isActive
+      ? 'Researching'
+      : node.canResearch
+        ? freeRp > 0
+          ? 'Invest RP'
+          : 'Research'
+        : 'Locked';
 
   return `
-    <div class="modal-backdrop" id="rp-modal">
-      <div class="panel modal-card modal-card--wide">
-        <div class="modal-head">
-          <div>
-            <div class="section-label">WAR THUNDER TARZI ARAŞTIRMA AĞACI (RP)</div>
-            <h2 class="modal-title">ARAŞTIRMA &amp; MODİFİKASYONLAR</h2>
+    <button class="${cls}" data-rp-node="${node.id}" type="button" title="${node.summary}">
+      <div class="wt-mod-top">
+        <span class="wt-mod-code">${node.shortCode}</span>
+        <span class="wt-mod-status">${status}</span>
+      </div>
+      <div class="wt-mod-name">${node.name}</div>
+      <div class="wt-mod-desc">${node.summary}</div>
+      <div class="wt-rp-track">
+        <div class="wt-rp-fill" style="width:${pct}%"></div>
+      </div>
+      <div class="wt-mod-foot">
+        <span>${node.currentRp} / ${node.rpCost} RP</span>
+        <span>${pct}%</span>
+      </div>
+    </button>
+  `;
+}
+
+function renderResearchModal(activeTab = 'mods') {
+  const snap = progression.getSnapshot();
+  const craft = snap.selectedAircraft;
+
+  const flightNodes = snap.nodes.filter((n) => n.category === 'flight');
+  const weaponNodes = snap.nodes.filter((n) => n.category === 'weaponry');
+  const radarNodes = snap.nodes.filter((n) => n.category === 'radar');
+  const aircraftNodes = snap.nodes.filter((n) => n.category === 'aircraft');
+
+  return `
+    <div class="wt-backdrop" id="rp-modal">
+      <div class="wt-window wt-window--wide">
+        <div class="wt-window-head">
+          <div class="wt-window-title-group">
+            <span class="wt-flag">${craft.flag}</span>
+            <div>
+              <h2 class="wt-window-title">${craft.name} — Modifications &amp; Research</h2>
+              <div class="wt-window-sub">${craft.armament}</div>
+            </div>
           </div>
-          <div class="modal-head-right">
-            <div class="pill">SERBEST RP: <strong>${snap.freeRp} RP</strong></div>
-            <button class="btn btn--sm" id="btn-close-rp" type="button">KAPAT</button>
+          <div class="wt-window-actions">
+            <div class="wt-pill">Free RP: <strong>${snap.freeRp}</strong></div>
+            <div class="wt-tab-group">
+              <button class="wt-btn wt-btn--sm ${activeTab === 'mods' ? 'is-selected' : ''}" data-rp-tab="mods" type="button">Modifications</button>
+              <button class="wt-btn wt-btn--sm ${activeTab === 'radar' ? 'is-selected' : ''}" data-rp-tab="radar" type="button">Radar &amp; 1950s Jets</button>
+            </div>
+            <button class="wt-btn wt-btn--sm" id="btn-close-rp" type="button">✕</button>
           </div>
         </div>
 
-        <p class="modal-note">
-          Araştırmak istediğin karta tıkla — görev sonu RP'leri <strong>ARAŞTIRILIYOR</strong> seçili karta akar.
-          Serbest RP'n varsa uygun bir karta tıklayarak doğrudan aktarabilirsin.
-        </p>
-
-        <div class="rp-sections">
-          ${categories
-            .map((cat) => {
-              const items = snap.nodes.filter((n) => n.category === cat.key);
-              return `
-                <div class="rp-section">
-                  <div class="section-label">${cat.title}</div>
-                  <div class="rp-grid">
-                    ${items
-                      .map((node) => {
-                        const pct = Math.round((node.currentRp / node.rpCost) * 100);
-                        const cls = node.unlocked
-                          ? 'rp-card rp-card--done'
-                          : node.isActive
-                            ? 'rp-card rp-card--active'
-                            : node.canResearch
-                              ? 'rp-card'
-                              : 'rp-card rp-card--locked';
-                        const badge = node.unlocked
-                          ? 'AÇILDI'
-                          : node.isActive
-                            ? 'ARAŞTIRILIYOR'
-                            : node.canResearch
-                              ? snap.freeRp > 0
-                                ? 'RP AKTAR / SEÇ'
-                                : 'ARAŞTIR'
-                              : 'ÖN KOŞUL GEREKLİ';
-                        return `
-                          <button class="${cls}" data-rp-node="${node.id}" type="button">
-                            <div class="rp-card-top">
-                              <span>${node.shortCode}</span>
-                              <span>${badge}</span>
-                            </div>
-                            <div class="rp-card-title">${node.name}</div>
-                            <p class="rp-card-summary">${node.summary}</p>
-                            <div class="rp-bar-track">
-                              <div class="rp-bar-fill" style="width:${pct}%"></div>
-                            </div>
-                            <div class="rp-bar-meta">
-                              <span>${node.currentRp} / ${node.rpCost} RP</span>
-                              <span>${pct}%</span>
-                            </div>
-                          </button>
-                        `;
-                      })
-                      .join('')}
+        <div class="wt-window-body">
+          ${
+            activeTab === 'mods'
+              ? `
+                <div class="wt-mods-columns">
+                  <div class="wt-mods-col">
+                    <div class="wt-col-head">Flight performance (Tiers I–III)</div>
+                    <div class="wt-mods-list">
+                      ${flightNodes.map((n) => renderNodeCard(n, snap.freeRp)).join('')}
+                    </div>
+                  </div>
+                  <div class="wt-mods-col">
+                    <div class="wt-col-head">Weaponry (Tiers I–II)</div>
+                    <div class="wt-mods-list">
+                      ${weaponNodes.map((n) => renderNodeCard(n, snap.freeRp)).join('')}
+                    </div>
                   </div>
                 </div>
-              `;
-            })
-            .join('')}
+              `
+              : `
+                <div class="wt-mods-columns">
+                  <div class="wt-mods-col">
+                    <div class="wt-col-head">Command Tent Radar Station</div>
+                    <div class="wt-mods-list">
+                      ${radarNodes.map((n) => renderNodeCard(n, snap.freeRp)).join('')}
+                    </div>
+                  </div>
+                  <div class="wt-mods-col">
+                    <div class="wt-col-head">1950s Early Jet Research</div>
+                    <div class="wt-mods-list">
+                      ${aircraftNodes.map((n) => renderNodeCard(n, snap.freeRp)).join('')}
+                    </div>
+                  </div>
+                </div>
+              `
+          }
         </div>
 
-        <div class="modal-foot">
-          <button class="btn btn--sm" id="btn-reset-progress" type="button">İlerlemeyi Sıfırla</button>
-          <span class="modal-foot-hint">Tüm RP ilerlemesi tarayıcıda (localStorage) saklanır.</span>
+        <div class="wt-window-foot">
+          <span class="wt-foot-note">Click any card to set Active Research (mission RP flows automatically; Free RP invests immediately).</span>
+          <button class="wt-btn wt-btn--sm" id="btn-reset-progress" type="button">Reset Progress</button>
         </div>
       </div>
     </div>
   `;
 }
 
-export function renderHangarScreen(uiRoot, handlers, { rpModalOpen = false } = {}) {
+export function renderHangarScreen(
+  uiRoot,
+  handlers,
+  { rpModalOpen = false, rpTab = 'mods' } = {}
+) {
   const snap = progression.getSnapshot();
   const craft = snap.selectedAircraft;
   const activeNode = snap.nodes.find((n) => n.isActive);
-  const jetUnlocked = progression.isAircraftUnlocked('yildirim_f52');
-  const jetNode = snap.nodes.find((n) => n.id === 'yildirim_f52');
+  const activePct = activeNode ? Math.round((activeNode.currentRp / activeNode.rpCost) * 100) : 100;
 
   uiRoot.innerHTML = `
-    <div class="hangar-ui">
-      <!-- 3D-Projected Floating Badge above the Clickable Command Tent -->
+    <div class="wt-hangar-ui">
+      <!-- Subtle Floating World Tag over the Clickable 3D Command Tent -->
       <button class="tent-3d-tag" id="tent-3d-tag" type="button">
         <span class="radio-dot"></span>
-        <span>RADAR ÇADIRI · TIKLA</span>
+        <span>Radar Command Tent</span>
       </button>
 
-      <header class="top-bar">
-        <div class="panel brand-card">
-          <img class="brand-emblem" src="./images/squadron-emblem.jpg" alt="Eyes On Radar Filo Arması" />
+      <!-- War Thunder Top Header Bar -->
+      <header class="wt-topbar">
+        <div class="wt-top-left">
+          <img class="wt-brand-emblem" src="./images/squadron-emblem.jpg" alt="Squadron Emblem" />
           <div>
-            <div class="brand-title">EYES ON RADAR</div>
-            <div class="brand-sub">1940'LAR KIYI HAVA ÜSSÜ · HANGAR</div>
+            <div class="wt-brand-title">EYES ON RADAR</div>
+            <div class="wt-brand-sub">1943–1950 · Airfield Hangar</div>
           </div>
         </div>
 
-        <div class="status-pills">
-          <div class="pill">SERBEST RP: <strong>${snap.freeRp}</strong></div>
-          <div class="pill pill--green">
-            ${
-              activeNode
-                ? `ARAŞTIRMA: <strong>${activeNode.shortCode} (${activeNode.currentRp}/${activeNode.rpCost})</strong>`
-                : 'TÜM ARAŞTIRMALAR TAMAM!'
-            }
-          </div>
-          <button class="btn btn--sm" id="btn-mute-hangar" type="button">
-            ${handlers.isMuted() ? 'SES: KAPALI' : 'SES: AÇIK'}
+        <div class="wt-top-center">
+          <button class="wt-battle-btn" id="btn-to-battle" type="button">To Battle!</button>
+          <div class="wt-battle-mode">Radar Command Tent · Air &amp; Naval Ops</div>
+        </div>
+
+        <div class="wt-top-right">
+          <div class="wt-pill">Free RP: <strong>${snap.freeRp}</strong></div>
+          <div class="wt-pill">Total RP: <strong>${snap.totalRpEarned}</strong></div>
+          <button class="wt-btn wt-btn--sm" id="btn-mute-hangar" type="button">
+            ${handlers.isMuted() ? 'Sound: OFF' : 'Sound: ON'}
           </button>
         </div>
       </header>
 
-      <footer class="hangar-footer">
-        <div class="panel hangar-craft-card">
-          <div class="section-label">SEÇİLİ UÇAK · SÜRÜKLEYEREK 360° İNCELE</div>
-          <div class="craft-head">
-            <div>
-              <div class="aircraft-name">${craft.name}</div>
-              <div class="aircraft-era">${craft.era}</div>
-            </div>
-            <button class="btn btn--sm" id="btn-open-rp" type="button">ARAŞTIRMA (RP)</button>
+      <!-- Right Side Compact Aircraft Spec Card (clean, unobstructed view of plane) -->
+      <aside class="wt-spec-card">
+        <div class="wt-spec-head">
+          <span class="wt-flag">${craft.flag}</span>
+          <div>
+            <div class="wt-spec-name">${craft.name}</div>
+            <div class="wt-spec-era">${craft.year} · ${craft.role} · BR ${craft.br}</div>
+          </div>
+        </div>
+        <div class="wt-spec-stats">
+          <div><span>Max Speed</span><strong>${Math.round(snap.effectiveStats.maxSpeed * 9.2)} km/h</strong></div>
+          <div><span>Armor</span><strong>${snap.effectiveStats.maxHp} HP</strong></div>
+          <div><span>Armament</span><strong>${craft.armament}</strong></div>
+        </div>
+        <div class="wt-spec-hint">Drag to orbit aircraft · Scroll to zoom · Click Command Tent for Radar Map</div>
+      </aside>
+
+      <!-- War Thunder Bottom Research Strip + Aircraft Crew Lineup -->
+      <footer class="wt-bottom-dock">
+        <!-- Research & Modifications Bar directly ABOVE the Aircraft Lineup -->
+        <div class="wt-research-bar">
+          <div class="wt-research-btns">
+            <button class="wt-btn wt-btn--research" id="btn-open-research" type="button">Research</button>
+            <button class="wt-btn" id="btn-open-mods" type="button">Modifications</button>
           </div>
 
-          <div class="mini-stats">
-            <span>HIZ <strong>${Math.round(snap.effectiveStats.cruiseSpeed * 5.2)} KTS</strong></span>
-            <span>ZIRH <strong>${snap.effectiveStats.maxHp} HP</strong></span>
-            <span>TOP <strong>${Math.round(snap.effectiveStats.gunDamage)}</strong></span>
-          </div>
-
-          <div class="btn-row">
-            <button class="btn btn--sm ${craft.id === 'sahin_mk4' ? 'btn--active' : ''}" data-select-craft="sahin_mk4" type="button">
-              1940 · Şahin Mk.IV
-            </button>
-            <button class="btn btn--sm ${craft.id === 'yildirim_f52' ? 'btn--active' : ''}" data-select-craft="yildirim_f52" type="button">
-              ${
-                jetUnlocked
-                  ? '1950 · Yıldırım F-52'
-                  : `🔒 F-52 Jet (${jetNode.currentRp}/${jetNode.rpCost} RP)`
-              }
-            </button>
+          <div class="wt-active-rp">
+            ${
+              activeNode
+                ? `
+                  <div class="wt-active-rp-label">
+                    <span>Researching: <strong>${activeNode.name}</strong></span>
+                    <span>${activeNode.currentRp} / ${activeNode.rpCost} RP</span>
+                  </div>
+                  <div class="wt-rp-track">
+                    <div class="wt-rp-fill" style="width:${activePct}%"></div>
+                  </div>
+                `
+                : '<div class="wt-active-rp-label"><span>All Modifications &amp; Jets Researched</span></div>'
+            }
           </div>
         </div>
 
-        <div class="hangar-cta-col">
-          <div class="hangar-tip">Sağdaki ışıklı 3D çadıra veya aşağıdaki butona tıklayarak Radar Komuta Masasına gir.</div>
-          <button class="btn btn--primary btn--lg" id="btn-enter-radar" type="button">
-            RADAR ÇADIRINA GİR ▸
-          </button>
+        <!-- War Thunder Horizontal Crew Lineup Cards -->
+        <div class="wt-lineup">
+          ${AIRCRAFT_ORDER.map((id, idx) => {
+            const c = AIRCRAFT_CATALOG[id];
+            const unlocked = progression.isAircraftUnlocked(id);
+            const selected = craft.id === id;
+            const rpNode = c.researchId ? snap.nodes.find((n) => n.id === c.researchId) : null;
+            const rpPct = rpNode ? Math.round((rpNode.currentRp / rpNode.rpCost) * 100) : 100;
+
+            return `
+              <button class="wt-slot ${selected ? 'is-selected' : ''} ${!unlocked ? 'is-locked' : ''}" data-select-craft="${id}" type="button">
+                <div class="wt-slot-top">
+                  <span class="wt-flag">${c.flag}</span>
+                  <span class="wt-slot-br">BR ${c.br}</span>
+                </div>
+                <div class="wt-slot-name">${c.name}</div>
+                <div class="wt-slot-role">${c.year} · ${c.type === 'jet' ? 'Early Jet' : 'Prop'}</div>
+                ${
+                  !unlocked && rpNode
+                    ? `
+                      <div class="wt-rp-track wt-rp-track--sm">
+                        <div class="wt-rp-fill" style="width:${rpPct}%"></div>
+                      </div>
+                      <div class="wt-slot-foot"><span>🔒 ${rpNode.currentRp}/${rpNode.rpCost} RP</span></div>
+                    `
+                    : `<div class="wt-slot-foot"><span>Slot ${idx + 1}</span><span>${selected ? 'ACTIVE' : 'READY'}</span></div>`
+                }
+              </button>
+            `;
+          }).join('')}
         </div>
       </footer>
 
-      ${rpModalOpen ? renderRpTreeModal('all') : ''}
+      ${rpModalOpen ? renderResearchModal(rpTab) : ''}
     </div>
   `;
 
   uiRoot.querySelector('#tent-3d-tag')?.addEventListener('click', () => handlers.onEnterRadar());
-  uiRoot.querySelector('#btn-enter-radar')?.addEventListener('click', () => handlers.onEnterRadar());
-  uiRoot.querySelector('#btn-open-rp')?.addEventListener('click', () => handlers.onToggleRpModal(true));
+  uiRoot.querySelector('#btn-to-battle')?.addEventListener('click', () => handlers.onEnterRadar());
+  uiRoot.querySelector('#btn-open-research')?.addEventListener('click', () =>
+    handlers.onToggleRpModal(true, 'radar')
+  );
+  uiRoot.querySelector('#btn-open-mods')?.addEventListener('click', () =>
+    handlers.onToggleRpModal(true, 'mods')
+  );
   uiRoot.querySelector('#btn-mute-hangar')?.addEventListener('click', () => handlers.onToggleMute());
 
   uiRoot.querySelectorAll('[data-select-craft]').forEach((btn) => {
@@ -186,9 +260,9 @@ export function renderHangarScreen(uiRoot, handlers, { rpModalOpen = false } = {
       if (progression.isAircraftUnlocked(id)) {
         handlers.onSelectAircraft(id);
       } else {
-        // Clicking locked F-52 opens RP drawer & highlights F-52 for immediate research selection!
-        progression.setActiveResearch('yildirim_f52');
-        handlers.onToggleRpModal(true);
+        const spec = AIRCRAFT_CATALOG[id];
+        if (spec?.researchId) progression.setActiveResearch(spec.researchId);
+        handlers.onToggleRpModal(true, 'radar');
       }
     });
   });
@@ -200,132 +274,121 @@ export function renderRadarRoomScreen(
   uiRoot,
   radarSystem,
   handlers,
-  { rpModalOpen = false } = {}
+  { rpModalOpen = false, rpTab = 'radar' } = {}
 ) {
   const snap = progression.getSnapshot();
   const bonuses = snap.radarBonuses;
+  const craft = snap.selectedAircraft;
   const contacts = radarSystem.getVisibleContacts();
   const selected = radarSystem.getSelectedContact();
 
   uiRoot.innerHTML = `
-    <div class="radar-room-ui">
-      <header class="top-bar">
+    <div class="wt-tent-ui">
+      <!-- Top Bar inside Command Tent -->
+      <header class="wt-topbar">
         <div class="btn-row">
-          <button class="btn btn--sm" id="btn-back-hangar" type="button">◂ HANGARA DÖN</button>
-          <div class="pill pill--green">RADAR ÇADIRI · CRT KOMUTA</div>
+          <button class="wt-btn wt-btn--sm" id="btn-back-hangar" type="button">◂ Back to Hangar</button>
+          <button class="wt-power-btn ${radarSystem.poweredOn ? 'is-on' : ''}" id="btn-radar-power" type="button">
+            <span class="power-led"></span>
+            <span>Radar Power: ${radarSystem.poweredOn ? 'ON' : 'OFF'}</span>
+          </button>
         </div>
 
-        <div class="status-pills">
-          <div class="pill">SERBEST RP: <strong>${snap.freeRp}</strong></div>
-          <button class="btn btn--sm" id="btn-open-radar-rp" type="button">RADAR ARAŞTIRMA (RP)</button>
-          <button class="btn btn--sm" id="btn-mute-radar" type="button">
-            ${handlers.isMuted() ? 'SES: KAPALI' : 'SES: AÇIK'}
+        <div class="wt-tent-banner">COMMAND TENT · TACTICAL MAP TABLE (CLICK ICON ON MAP OR LIST)</div>
+
+        <div class="wt-top-right">
+          <div class="wt-pill">Free RP: <strong>${snap.freeRp}</strong></div>
+          <button class="wt-btn wt-btn--sm" id="btn-open-radar-rp" type="button">Radar Research</button>
+          <button class="wt-btn wt-btn--sm" id="btn-mute-radar" type="button">
+            ${handlers.isMuted() ? 'Sound: OFF' : 'Sound: ON'}
           </button>
         </div>
       </header>
 
-      <main class="radar-workspace">
-        <!-- Left Panel: Power Switch & Detected Contacts Quick List -->
-        <aside class="panel radar-controls-panel">
-          <div class="section-label">1940'LAR RADAR KONTROL</div>
-          <button class="power-switch ${radarSystem.poweredOn ? 'is-on' : ''}" id="btn-radar-power" type="button">
-            <span class="power-led"></span>
-            <span>${radarSystem.poweredOn ? 'RADAR GÜCÜ: AÇIK (ON)' : 'RADAR GÜCÜ: KAPALI (OFF)'}</span>
-          </button>
-
-          <div class="radar-specs">
-            <div><span>MENZİL</span><strong>${Math.round(radarSystem.getActiveRange())} KM</strong></div>
-            <div><span>TARAMA</span><strong>${bonuses.sweepMult.toFixed(1)}x</strong></div>
-            <div><span>IFF</span><strong>${bonuses.iffIntel ? 'AKTİF' : 'TEMEL'}</strong></div>
-          </div>
-
-          <div class="section-label" style="margin-top:10px;">TESPİT EDİLEN FİLOLAR (${contacts.length})</div>
-          <div class="contact-list">
-            ${
-              !radarSystem.poweredOn
-                ? '<div class="empty-note">Radar kapalı. Temas görmek için güç şalterini aç.</div>'
-                : contacts.length === 0
-                  ? '<div class="empty-note">Tarama yapılıyor...</div>'
-                  : contacts
-                      .map((c) => {
-                        const isSel = selected && selected.id === c.id;
-                        const isAir = c.missionType === MISSION_TYPES.AIR_INTERCEPT;
-                        const label = bonuses.iffIntel ? c.codename : c.unknownLabel;
-                        return `
-                          <button class="contact-item ${isSel ? 'is-selected' : ''}" data-contact-id="${c.id}" type="button">
-                            <span class="contact-badge ${isAir ? 'badge-air' : 'badge-sea'}">${isAir ? 'HAVA' : 'DENİZ'}</span>
-                            <div class="contact-item-body">
-                              <div class="contact-name">${label}</div>
-                              <div class="contact-sub">${Math.round(c.dist)} km · +${Math.round(c.baseRp * bonuses.rpBonusMult)} RP</div>
-                            </div>
-                          </button>
-                        `;
-                      })
-                      .join('')
-            }
-          </div>
-        </aside>
-
-        <!-- Center: Live Semi-Transparent 1940s Green CRT Phosphor Scope over 3D Archipelago -->
-        <div class="radar-scope-wrap">
-          <canvas id="crt-radar-canvas" class="crt-radar-canvas" width="340" height="340"></canvas>
-          <div class="radar-scope-caption">
-            Haritadaki <strong>Üçgen (Hava)</strong> veya <strong>Elmas (Deniz)</strong> temasına tıkla
-          </div>
+      <!-- Right-Side War Thunder Single Missions Briefing Window (leaving 3D Wooden Map Table visible on Left/Center!) -->
+      <div class="wt-tent-layout">
+        <div class="wt-tent-hint">
+          <span>Active Range: <strong>${Math.round(radarSystem.getActiveRange())} km</strong></span>
+          <span>Sweep: <strong>${bonuses.sweepMult.toFixed(1)}x</strong></span>
+          <span>IFF: <strong>${bonuses.iffIntel ? 'Decoded' : 'Basic'}</strong></span>
         </div>
 
-        <!-- Right Panel: Vintage Target Dossier & Scramble Launch -->
-        <aside class="panel dossier-panel">
+        <aside class="wt-window wt-mission-card">
+          <div class="wt-window-head">
+            <h2 class="wt-window-title">Tactical Sorties</h2>
+            <span class="wt-pill">${contacts.length} Active</span>
+          </div>
+
+          <div class="wt-mission-tabs">
+            ${
+              !radarSystem.poweredOn
+                ? '<div class="wt-empty-note">Radar receiver powered down. Switch Radar Power ON to scan threats.</div>'
+                : contacts
+                    .map((c) => {
+                      const isSel = selected && selected.id === c.id;
+                      const isAir = c.missionType === MISSION_TYPES.AIR_INTERCEPT;
+                      return `
+                        <button class="wt-mission-tab ${isSel ? 'is-selected' : ''}" data-contact-id="${c.id}" type="button">
+                          <span class="wt-type-tag ${isAir ? 'is-air' : 'is-sea'}">${isAir ? 'AIR' : 'NAVAL'}</span>
+                          <span>${bonuses.iffIntel ? c.codename : c.unknownLabel}</span>
+                        </button>
+                      `;
+                    })
+                    .join('')
+            }
+          </div>
+
           ${
             selected
               ? `
-                <div class="section-label">HEDEF İSTİHBARAT DOSYASI</div>
-                <img class="dossier-img" src="./images/hangar-poster.jpg" alt="Görev Bölgesi İstihbaratı" />
-                <div class="dossier-type ${selected.missionType === MISSION_TYPES.AIR_INTERCEPT ? 'is-air' : 'is-sea'}">
-                  ${selected.missionType === MISSION_TYPES.AIR_INTERCEPT ? 'HAVA FİLOSU ÖNLEME' : 'DENİZ FİLOSU BOMBARDIMANI'}
+                <div class="wt-mission-body">
+                  <div class="wt-mission-title-row">
+                    <span class="wt-flag">${craft.flag}</span>
+                    <div>
+                      <div class="wt-mission-name">${bonuses.iffIntel ? selected.codename : selected.unknownLabel}</div>
+                      <div class="wt-mission-date">${selected.date}</div>
+                    </div>
+                  </div>
+
+                  <div class="wt-mission-field">
+                    <strong>Conditions:</strong> ${selected.conditions}
+                  </div>
+                  <div class="wt-mission-field">
+                    <strong>Vehicle:</strong> ${craft.name} (${craft.armament})
+                  </div>
+                  <div class="wt-mission-field">
+                    <strong>Targets:</strong> ${bonuses.iffIntel ? selected.detail : 'Research IFF Mk.II in Radar tree for full fleet intel.'}
+                  </div>
+                  <div class="wt-mission-field">
+                    <strong>Reward:</strong> <span class="wt-rp-reward">+${Math.round(selected.baseRp * bonuses.rpBonusMult)} RP</span>
+                  </div>
+                  <div class="wt-mission-field">
+                    <strong>Objective:</strong> ${selected.objective}
+                  </div>
+
+                  <button class="wt-battle-btn wt-battle-btn--full" id="btn-scramble" type="button">
+                    Start
+                  </button>
                 </div>
-                <h3 class="dossier-title">${bonuses.iffIntel ? selected.codename : selected.unknownLabel}</h3>
-                <p class="dossier-desc">
-                  ${
-                    bonuses.iffIntel
-                      ? selected.detail
-                      : 'Tam filo detayı için Araştırma Ağacından "IFF Dost/Düşman Çözücü" modülünü açabilirsin.'
-                  }
-                </p>
-                <div class="dossier-meta">
-                  <span>MESAFE: <strong>${Math.round(selected.dist)} km</strong></span>
-                  <span>ÖDÜL: <strong>+${Math.round(selected.baseRp * bonuses.rpBonusMult)} RP</strong></span>
-                </div>
-                <button class="btn btn--primary btn--lg btn--full" id="btn-scramble" type="button">
-                  FİLOYU KALDIR (SCRAMBLE!) ▸
-                </button>
               `
               : `
-                <div class="section-label">KARTAL KULE · OPERASYON MASASI</div>
-                <div class="dossier-idle">
-                  <img class="dossier-avatar" src="./images/radar-operator.jpg" alt="Radar Operatörü" />
-                  <p>
-                    Radardaki yeşil veya kırmızı bir düşman filosuna tıkla.
-                    <strong>Deniz temasları</strong> bombardıman, <strong>Hava temasları</strong> filo önleme görevini başlatır.
-                  </p>
+                <div class="wt-mission-body">
+                  <div class="wt-empty-note">Select a red naval or aircraft silhouette on the wooden map table to brief the sortie.</div>
                 </div>
               `
           }
         </aside>
-      </main>
+      </div>
 
-      ${rpModalOpen ? renderRpTreeModal('all') : ''}
+      ${rpModalOpen ? renderResearchModal(rpTab) : ''}
     </div>
   `;
 
-  // Attach live CRT canvas to RadarSystem
-  const radarCanvas = uiRoot.querySelector('#crt-radar-canvas');
-  radarSystem.attachCanvas(radarCanvas, (contact) => handlers.onSelectContact(contact));
-  radarSystem.renderScope();
-
   uiRoot.querySelector('#btn-back-hangar')?.addEventListener('click', () => handlers.onBackToHangar());
   uiRoot.querySelector('#btn-radar-power')?.addEventListener('click', () => handlers.onToggleRadarPower());
-  uiRoot.querySelector('#btn-open-radar-rp')?.addEventListener('click', () => handlers.onToggleRpModal(true));
+  uiRoot.querySelector('#btn-open-radar-rp')?.addEventListener('click', () =>
+    handlers.onToggleRpModal(true, 'radar')
+  );
   uiRoot.querySelector('#btn-mute-radar')?.addEventListener('click', () => handlers.onToggleMute());
   uiRoot.querySelector('#btn-scramble')?.addEventListener('click', () => {
     if (selected) handlers.onLaunchMission(selected);
@@ -334,6 +397,7 @@ export function renderRadarRoomScreen(
   uiRoot.querySelectorAll('[data-contact-id]').forEach((btn) => {
     btn.addEventListener('click', () => {
       radarSystem.selectContact(btn.dataset.contactId);
+      handlers.onSelectContact(radarSystem.getSelectedContact());
     });
   });
 
@@ -344,6 +408,10 @@ function bindRpModalEvents(uiRoot, handlers) {
   uiRoot.querySelector('#btn-close-rp')?.addEventListener('click', () => handlers.onToggleRpModal(false));
   uiRoot.querySelector('#rp-modal')?.addEventListener('click', (e) => {
     if (e.target.id === 'rp-modal') handlers.onToggleRpModal(false);
+  });
+
+  uiRoot.querySelectorAll('[data-rp-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => handlers.onToggleRpModal(true, btn.dataset.rpTab));
   });
 
   uiRoot.querySelectorAll('[data-rp-node]').forEach((card) => {
@@ -370,9 +438,9 @@ export function renderGtaTransitionOverlay(uiRoot, contact) {
     <div class="gta-overlay" id="gta-overlay">
       <div class="gta-flash" id="gta-flash"></div>
       <div class="gta-stamp">
-        <div class="section-label">${isAir ? 'HAVA ÖNLEME · SCRAMBLE' : 'DENİZ BOMBARDIMANI · SCRAMBLE'}</div>
+        <div class="gta-kicker">${isAir ? 'SCRAMBLE · AIR INTERCEPT' : 'SCRAMBLE · NAVAL STRIKE'}</div>
         <div class="gta-title">${contact.codename}</div>
-        <div class="gta-sub">FİLO KALKIŞA GEÇTİ · KANAT 2 &amp; KANAT 3 FORMASYONDA</div>
+        <div class="gta-sub">SQUADRON AIRBORNE · WING 2 &amp; WING 3 IN FORMATION</div>
       </div>
     </div>
   `;
@@ -387,22 +455,23 @@ export function pulseGtaFlash(uiRoot) {
 }
 
 export function renderPauseOverlay(uiRoot, state, handlers) {
-  let modal = uiRoot.querySelector('#pause-modal');
-  if (modal) modal.remove();
+  const existing = uiRoot.querySelector('#pause-modal');
+  if (existing) existing.remove();
 
   const wrapper = document.createElement('div');
-  wrapper.className = 'modal-backdrop';
+  wrapper.className = 'wt-backdrop';
   wrapper.id = 'pause-modal';
   wrapper.innerHTML = `
-    <div class="panel modal-card">
-      <div class="section-label">SİSTEM MENÜSÜ</div>
-      <h2 class="modal-title">GÖREV DURAKLATILDI</h2>
-      <div class="pause-actions">
-        <button class="btn btn--primary" id="p-resume" type="button">DEVAM ET</button>
-        <button class="btn" id="p-invert" type="button">SIM Y (TERS KONTROL): ${state.invertY ? 'AÇIK' : 'KAPALI'}</button>
-        <button class="btn" id="p-lowgfx" type="button">DÜŞÜK GRAFİK: ${state.lowGraphics ? 'AÇIK' : 'KAPALI'}</button>
-        <button class="btn" id="p-touch" type="button">DOKUNMATİK KONTROL: ${state.forceTouch ? 'AÇIK' : 'OTO'}</button>
-        <button class="btn" id="p-hangar" type="button">GÖREVİ BIRAK · HANGARA DÖN</button>
+    <div class="wt-window" style="width:min(400px,100%)">
+      <div class="wt-window-head">
+        <h2 class="wt-window-title">Sortie Paused</h2>
+      </div>
+      <div class="wt-window-body pause-actions">
+        <button class="wt-battle-btn wt-battle-btn--full" id="p-resume" type="button">Resume Flight</button>
+        <button class="wt-btn" id="p-invert" type="button">Invert Pitch (Sim Y): ${state.invertY ? 'ON' : 'OFF'}</button>
+        <button class="wt-btn" id="p-lowgfx" type="button">Low Graphics Mode: ${state.lowGraphics ? 'ON' : 'OFF'}</button>
+        <button class="wt-btn" id="p-touch" type="button">Touch Controls: ${state.forceTouch ? 'ON' : 'AUTO'}</button>
+        <button class="wt-btn" id="p-hangar" type="button">Return to Hangar</button>
       </div>
     </div>
   `;
@@ -422,60 +491,62 @@ export function renderDebriefScreen(uiRoot, summary, handlers) {
   const afterPct = node ? Math.round((rp.afterRp / node.rpCost) * 100) : 100;
 
   uiRoot.innerHTML = `
-    <div class="modal-backdrop">
-      <div class="panel modal-card debrief-card">
-        <div class="debrief-head">
-          <img class="debrief-medal" src="./images/victory-medal.jpg" alt="Görev Madalyası" />
+    <div class="wt-backdrop">
+      <div class="wt-window" style="width:min(520px,100%)">
+        <div class="wt-window-head">
           <div>
-            <div class="section-label">${summary.codename}</div>
-            <h2 class="modal-title ${summary.victory ? 'is-win' : 'is-loss'}">
-              ${summary.victory ? 'GÖREV TAMAMLANDI' : 'UÇAK DÜŞÜRÜLDÜ'}
+            <div class="wt-brand-sub">${summary.codename}</div>
+            <h2 class="wt-window-title ${summary.victory ? 'is-win' : 'is-loss'}">
+              ${summary.victory ? 'MISSION ACCOMPLISHED' : 'AIRCRAFT LOST'}
             </h2>
-            <div class="debrief-rank">RÜTBE: <strong>${summary.rank}</strong> · KAZANILAN: <strong>+${rp.earnedRp} RP</strong></div>
           </div>
+          <div class="wt-pill">Rank: <strong>${summary.rank}</strong></div>
         </div>
 
-        <div class="debrief-stats">
-          <div><span>İMHA</span><strong>${summary.destroyedCount}/${summary.totalTargets}</strong></div>
-          <div><span>SÜRE</span><strong>${summary.timeSec} sn</strong></div>
-          <div><span>İSABET</span><strong>%${summary.accuracy}</strong></div>
-          <div><span>EN ALÇAK</span><strong>${summary.lowestAlt * 4} m</strong></div>
-        </div>
+        <div class="wt-window-body">
+          <div class="debrief-head">
+            <img class="debrief-medal" src="./images/victory-medal.jpg" alt="Honor Medal" />
+            <div class="debrief-stats">
+              <div><span>Targets</span><strong>${summary.destroyedCount}/${summary.totalTargets}</strong></div>
+              <div><span>Time</span><strong>${summary.timeSec}s</strong></div>
+              <div><span>Accuracy</span><strong>${summary.accuracy}%</strong></div>
+              <div><span>Earned</span><strong class="wt-rp-reward">+${rp.earnedRp} RP</strong></div>
+            </div>
+          </div>
 
-        <!-- Iconic War Thunder Animated RP Progress Bar -->
-        <div class="debrief-rp-box">
-          <div class="section-label">ARAŞTIRMA İLERLEMESİ (WAR THUNDER RP)</div>
-          ${
-            node
-              ? `
-                <div class="debrief-rp-title">
-                  <span>${node.name}</span>
-                  <strong>${rp.afterRp} / ${node.rpCost} RP</strong>
-                </div>
-                <div class="rp-bar-track rp-bar-track--lg">
-                  <div class="rp-bar-fill" id="debrief-rp-bar" style="width:${beforePct}%"></div>
-                </div>
-                ${
-                  rp.unlockedNode
-                    ? `<div class="unlock-banner">★ ARAŞTIRMA TAMAMLANDI: ${rp.unlockedNode.name}! ${
-                        rp.overflowRp > 0 ? `(+${rp.overflowRp} Serbest RP aktarıldı)` : ''
-                      }</div>`
-                    : `<div class="debrief-rp-sub">+${rp.earnedRp} RP aktif araştırmaya eklendi.</div>`
-                }
-              `
-              : `<div class="debrief-rp-sub">Tüm araştırmalar açık! +${rp.earnedRp} RP Serbest RP havuzuna eklendi.</div>`
-          }
-        </div>
+          <div class="debrief-rp-box">
+            <div class="wt-col-head">Research Progress</div>
+            ${
+              node
+                ? `
+                  <div class="debrief-rp-title">
+                    <span>${node.name}</span>
+                    <strong>${rp.afterRp} / ${node.rpCost} RP</strong>
+                  </div>
+                  <div class="wt-rp-track wt-rp-track--lg">
+                    <div class="wt-rp-fill" id="debrief-rp-bar" style="width:${beforePct}%"></div>
+                  </div>
+                  ${
+                    rp.unlockedNode
+                      ? `<div class="unlock-banner">★ Researched: ${rp.unlockedNode.name}! ${
+                          rp.overflowRp > 0 ? `(+${rp.overflowRp} Free RP stored)` : ''
+                        }</div>`
+                      : `<div class="wt-foot-note">+${rp.earnedRp} RP added toward active research.</div>`
+                  }
+                `
+                : `<div class="wt-foot-note">All modules unlocked! +${rp.earnedRp} RP added to Free RP pool.</div>`
+            }
+          </div>
 
-        <div class="btn-row debrief-actions">
-          <button class="btn btn--primary" id="btn-debrief-radar" type="button">RADAR ÇADIRINA DÖN (RP)</button>
-          <button class="btn" id="btn-debrief-hangar" type="button">HANGARA DÖN</button>
+          <div class="btn-row debrief-actions">
+            <button class="wt-btn" id="btn-debrief-radar" type="button">Radar Command Tent</button>
+            <button class="wt-battle-btn" id="btn-debrief-hangar" type="button">Return to Hangar</button>
+          </div>
         </div>
       </div>
     </div>
   `;
 
-  // Smooth War Thunder RP progress bar animation right after mount
   requestAnimationFrame(() => {
     setTimeout(() => {
       const bar = uiRoot.querySelector('#debrief-rp-bar');

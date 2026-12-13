@@ -1,30 +1,34 @@
 // Unified 5-mode camera controller:
-// 1. HANGAR_ORBIT (War Thunder 360° interactive hangar view)
-// 2. RADAR_VIEW (High angled command overview behind semi-transparent CRT Radar)
-// 3. GTA_SWITCH (Signature 3-beat stepped zoom-out -> pan -> snap dive into formation!)
-// 4. CHASE_CAM (Spring-damped arcade flight cam with dynamic FOV & screen shake)
+// 1. HANGAR_ORBIT (Strict aircraft-centered orbit — never clips into aircraft, ground, or tent!)
+// 2. RADAR_VIEW (Inside the 1940s Command Tent looking down at the 3D wooden map table)
+// 3. GTA_SWITCH (Iconic 3-beat GTA V stepped zoom from outdoor airfield sky straight behind formation)
+// 4. CHASE_CAM (Spring-damped realistic combat chase cam with dynamic FOV & screen shake)
 // 5. VICTORY_ORBIT (Slow-mo post-mission celebration orbit)
 
 import * as THREE from 'three';
+import { AIRFIELD_DECK_Y } from '../world/islands.js';
 
 function easeOutExpo(t) {
   return t >= 1 ? 1 : 1 - Math.pow(2, -10 * t);
 }
+
+export const TENT_ORIGIN = new THREE.Vector3(0, -140, 0);
 
 export class CameraRig {
   constructor(camera) {
     this.camera = camera;
     this.mode = 'HANGAR_ORBIT';
 
-    // Hangar orbit angles (frames both the parked fighter and the glowing Radar Tent cleanly!)
-    this.hangarYaw = 0.24;
-    this.hangarPitch = 0.22;
-    this.hangarDist = 23.5;
-    this.hangarTarget = new THREE.Vector3(4.2, 4.3, -1.6);
+    // Aircraft-only orbit parameters (strictly pivoted at (0, AIRFIELD_DECK_Y + 1.4, 0))
+    this.hangarYaw = 0.68;
+    this.hangarPitch = 0.25;
+    this.hangarDist = 14.8;
+    this.hangarTarget = new THREE.Vector3(0, AIRFIELD_DECK_Y + 1.4, 0);
 
-    // Radar room overview target
-    this.radarPos = new THREE.Vector3(0, 340, 260);
-    this.radarLookAt = new THREE.Vector3(0, 0, -20);
+    // Inside-Tent Wooden Map Table view
+    this.tentCamPos = new THREE.Vector3(TENT_ORIGIN.x, TENT_ORIGIN.y + 11.4, TENT_ORIGIN.z + 6.4);
+    this.tentLookAt = new THREE.Vector3(TENT_ORIGIN.x, TENT_ORIGIN.y + 0.5, TENT_ORIGIN.z - 0.35);
+    this.tentMouseParallax = { x: 0, y: 0 };
 
     // GTA V 3-step transition state
     this.gta = {
@@ -42,7 +46,6 @@ export class CameraRig {
       onComplete: null,
     };
 
-    // Chase cam + trauma shake
     this.shakeTrauma = 0;
     this.currentLook = new THREE.Vector3();
     this.victoryAngle = 0;
@@ -61,21 +64,33 @@ export class CameraRig {
 
   orbitHangar(dx, dy) {
     this.hangarYaw -= dx * 0.0065;
-    this.hangarPitch = THREE.MathUtils.clamp(this.hangarPitch + dy * 0.0045, 0.08, 0.62);
+    this.hangarPitch = THREE.MathUtils.clamp(this.hangarPitch + dy * 0.0045, 0.1, 0.56);
+  }
+
+  zoomHangar(deltaY) {
+    this.hangarDist = THREE.MathUtils.clamp(this.hangarDist + deltaY * 0.008, 11.0, 22.0);
+  }
+
+  setTentParallax(nx, ny) {
+    this.tentMouseParallax.x = THREE.MathUtils.clamp(nx, -1, 1);
+    this.tentMouseParallax.y = THREE.MathUtils.clamp(ny, -1, 1);
   }
 
   setMode(mode) {
     this.mode = mode;
     if (mode === 'HANGAR_ORBIT') {
-      this.camera.fov = 50;
+      this.camera.fov = 46;
       this.camera.updateProjectionMatrix();
     } else if (mode === 'RADAR_VIEW') {
-      this.camera.fov = 54;
+      this.camera.fov = 45;
       this.camera.updateProjectionMatrix();
+      this.camera.position.copy(this.tentCamPos);
+      this.currentLook.copy(this.tentLookAt);
+      this.camera.lookAt(this.currentLook);
     }
   }
 
-  // Starts the iconic 3-beat GTA V stepped sky-switch into the player's formation!
+  // Starts the 3-beat GTA V stepped sky-switch starting from above the outdoor Airfield!
   startGtaTransition({ targetAircraft, onBeat, onComplete }) {
     this.mode = 'GTA_SWITCH';
     const g = this.gta;
@@ -84,46 +99,58 @@ export class CameraRig {
     g.onBeat = onBeat;
     g.onComplete = onComplete;
 
-    g.startPos.copy(this.camera.position);
-    g.startLook.copy(this.currentLook);
+    // Snap immediately outside above the airfield tent so we never transition through the subterranean tent room!
+    g.startPos.set(22, 165, 95);
+    g.startLook.set(0, 12, 0);
+    this.camera.position.copy(g.startPos);
+    this.currentLook.copy(g.startLook);
 
     const pPos = targetAircraft.root.position;
     const pForward = targetAircraft.getForward(new THREE.Vector3());
 
-    // Final chase-camera lock right behind the jet
-    g.endPos.copy(pPos).addScaledVector(pForward, -16).add(new THREE.Vector3(0, 5.2, 0));
-    g.endLook.copy(pPos).addScaledVector(pForward, 30);
+    g.endPos.copy(pPos).addScaledVector(pForward, -16).add(new THREE.Vector3(0, 5.0, 0));
+    g.endLook.copy(pPos).addScaledVector(pForward, 36);
 
-    // Beat 1: High snap pull-up above archipelago
-    g.midHighPos.set(g.startPos.x * 0.5, 420, g.startPos.z * 0.5);
-    // Beat 2: Horizontal sweep right above target combat zone
-    g.midOverPos.set(pPos.x - pForward.x * 80, 255, pPos.z - pForward.z * 80);
-    // Beat 3: Mid-altitude snap dive before tail lock
-    g.midStepPos.set(pPos.x - pForward.x * 38, pPos.y + 52, pPos.z - pForward.z * 38);
+    // Beat 1: High pull-up over archipelago
+    g.midHighPos.set(pPos.x * 0.35, 420, pPos.z * 0.35);
+    // Beat 2: Sweep above the combat sector
+    g.midOverPos.set(pPos.x - pForward.x * 90, 250, pPos.z - pForward.z * 90);
+    // Beat 3: Mid-altitude dive snap right behind the squadron
+    g.midStepPos.set(pPos.x - pForward.x * 40, pPos.y + 52, pPos.z - pForward.z * 40);
   }
 
   update(dt, elapsed, { aircraft, isDraggingHangar }) {
     if (this.mode === 'HANGAR_ORBIT') {
+      // Gentle continuous orbit around the parked aircraft ONLY when user is not dragging
       if (!isDraggingHangar && !this.reducedMotion) {
-        this.hangarYaw += dt * 0.14;
+        this.hangarYaw += dt * 0.12;
       }
-      const x = this.hangarTarget.x + Math.sin(this.hangarYaw) * Math.cos(this.hangarPitch) * this.hangarDist;
+      const x =
+        this.hangarTarget.x +
+        Math.sin(this.hangarYaw) * Math.cos(this.hangarPitch) * this.hangarDist;
       const y = this.hangarTarget.y + Math.sin(this.hangarPitch) * this.hangarDist;
-      const z = this.hangarTarget.z + Math.cos(this.hangarYaw) * Math.cos(this.hangarPitch) * this.hangarDist;
+      const z =
+        this.hangarTarget.z +
+        Math.cos(this.hangarYaw) * Math.cos(this.hangarPitch) * this.hangarDist;
 
-      this._desiredPos.set(x, y, z);
-      this.camera.position.lerp(this._desiredPos, Math.min(1, dt * 6));
-      this.currentLook.lerp(this.hangarTarget, Math.min(1, dt * 6));
+      this._desiredPos.set(x, Math.max(AIRFIELD_DECK_Y + 2.2, y), z);
+      this.camera.position.lerp(this._desiredPos, Math.min(1, dt * 8));
+      this.currentLook.lerp(this.hangarTarget, Math.min(1, dt * 8));
       this.camera.lookAt(this.currentLook);
       return;
     }
 
     if (this.mode === 'RADAR_VIEW') {
-      const swayX = this.reducedMotion ? 0 : Math.sin(elapsed * 0.25) * 24;
-      const swayZ = this.reducedMotion ? 0 : Math.cos(elapsed * 0.2) * 18;
-      this._desiredPos.set(this.radarPos.x + swayX, this.radarPos.y, this.radarPos.z + swayZ);
-      this.camera.position.lerp(this._desiredPos, Math.min(1, dt * 3.5));
-      this.currentLook.lerp(this.radarLookAt, Math.min(1, dt * 4));
+      // Subtle physical breathing parallax inside the Command Tent looking down at the wooden map table
+      const swayX = this.reducedMotion ? 0 : this.tentMouseParallax.x * 0.45;
+      const swayY = this.reducedMotion ? 0 : this.tentMouseParallax.y * 0.25;
+      this._desiredPos.set(
+        this.tentCamPos.x + swayX,
+        this.tentCamPos.y - swayY,
+        this.tentCamPos.z
+      );
+      this.camera.position.lerp(this._desiredPos, Math.min(1, dt * 5));
+      this.currentLook.lerp(this.tentLookAt, Math.min(1, dt * 6));
       this.camera.lookAt(this.currentLook);
       return;
     }
@@ -133,15 +160,13 @@ export class CameraRig {
       g.elapsed += dt;
       const t = Math.min(1, g.elapsed / g.duration);
 
-      // Keep end lock synced if aircraft drifts forward slightly during intro
       if (aircraft) {
         const pPos = aircraft.root.position;
         const pFwd = aircraft.getForward(new THREE.Vector3());
-        g.endPos.copy(pPos).addScaledVector(pFwd, -15.5).add(new THREE.Vector3(0, 5.0, 0));
+        g.endPos.copy(pPos).addScaledVector(pFwd, -15.5).add(new THREE.Vector3(0, 4.8, 0));
         g.endLook.copy(pPos).addScaledVector(pFwd, 36);
       }
 
-      // 3 distinct stepped GTA V camera hops (0.0-0.32, 0.32-0.66, 0.66-1.0)
       let beat = 0;
       if (t < 0.32) {
         beat = 0;
@@ -183,7 +208,6 @@ export class CameraRig {
       const pPos = aircraft.root.position;
       const pQuat = aircraft.root.quaternion;
 
-      // Dynamic FOV & chase offset for speed feel
       const targetFov = aircraft.isBoosting ? 74 : aircraft.isBraking ? 53 : 60;
       if (Math.abs(this.camera.fov - targetFov) > 0.05) {
         this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 4.5));
@@ -191,21 +215,19 @@ export class CameraRig {
       }
 
       const backDist = aircraft.isBoosting ? 17.5 : aircraft.isBraking ? 13.5 : 15.2;
-      this._offset.set(0, 4.9, backDist).applyQuaternion(pQuat);
+      this._offset.set(0, 4.7, backDist).applyQuaternion(pQuat);
       this._desiredPos.copy(pPos).add(this._offset);
 
-      // Never dip camera under the ocean surface
       if (this._desiredPos.y < 2.2) this._desiredPos.y = 2.2;
 
-      this.camera.position.lerp(this._desiredPos, Math.min(1, dt * 7.5));
+      this.camera.position.lerp(this._desiredPos, Math.min(1, dt * 8.0));
 
       const forward = aircraft.getForward(new THREE.Vector3());
-      this._desiredLook.copy(pPos).addScaledVector(forward, 34).add(new THREE.Vector3(0, 1.2, 0));
-      this.currentLook.lerp(this._desiredLook, Math.min(1, dt * 10));
+      this._desiredLook.copy(pPos).addScaledVector(forward, 38).add(new THREE.Vector3(0, 1.0, 0));
+      this.currentLook.lerp(this._desiredLook, Math.min(1, dt * 11));
 
-      // Apply trauma-based screen shake
       if (this.shakeTrauma > 0.001) {
-        const shake = this.shakeTrauma * this.shakeTrauma * 1.45;
+        const shake = this.shakeTrauma * this.shakeTrauma * 1.4;
         this.camera.position.x += Math.sin(elapsed * 57) * shake;
         this.camera.position.y += Math.cos(elapsed * 63) * shake;
         this.shakeTrauma = Math.max(0, this.shakeTrauma - dt * 1.9);

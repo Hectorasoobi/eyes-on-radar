@@ -1,15 +1,17 @@
 // Eyes On Radar — Main Entry Point & 5-Stage Game State Machine:
-// HANGAR -> RADAR_ROOM -> GTA_TRANSITION -> PLAYING (NAVAL_STRIKE / AIR_INTERCEPT) -> DEBRIEF.
+// HANGAR -> RADAR_ROOM (Inside Tent 3D Wooden Map Table) -> GTA_TRANSITION -> PLAYING -> DEBRIEF.
 
 import * as THREE from 'three';
 import './hud/styles.css';
 import { GAME_STATES } from './config.js';
 import { eventBus } from './core/eventBus.js';
 import { progression } from './core/progression.js';
+import { preloadAllModels } from './core/assets.js';
 import { InputManager } from './core/input.js';
 import { createSkyAndOcean } from './world/skyAndOcean.js';
 import { createArchipelago } from './world/islands.js';
 import { createHangarScene } from './hangar/hangarScene.js';
+import { createTentMapScene } from './tent/tentMapScene.js';
 import { RadarSystem } from './radar/radarSystem.js';
 import { PlayerAircraft } from './flight/aircraft.js';
 import { CameraRig } from './flight/cameraRig.js';
@@ -44,13 +46,14 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.0 : 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
+renderer.toneMappingExposure = 1.1;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x9a5d5b, 0.00052);
+const outdoorFog = new THREE.FogExp2(0x9a5d5b, 0.00052);
+scene.fog = outdoorFog;
 
 const camera = new THREE.PerspectiveCamera(
-  50,
+  46,
   window.innerWidth / window.innerHeight,
   0.5,
   2600
@@ -61,6 +64,8 @@ const skyAndOcean = createSkyAndOcean(scene);
 createArchipelago(scene);
 const hangar = createHangarScene(scene);
 const radarSystem = new RadarSystem();
+const tentMap = createTentMapScene(scene, radarSystem.canvas);
+
 const input = new InputManager();
 input.bindCanvasPointer(canvas);
 
@@ -93,9 +98,10 @@ const hud = new CombatHud(uiRoot, {
 // --- Application State ---
 let gameState = GAME_STATES.HANGAR;
 let rpModalOpen = false;
+let rpModalTab = 'mods';
 let lowGraphics = false;
 
-// --- Event Bus Wiring (Audio + Shake + HUD Feedback) ---
+// --- Event Bus Wiring ---
 eventBus.on('weapon:bombDropped', () => {
   sound.playBombDrop();
   cameraRig.addShake(0.18);
@@ -127,7 +133,7 @@ eventBus.on('radio:say', ({ text }) => {
   hud.showRadioMessage(text);
 });
 
-// --- Hangar Interactive Orbit & 3D Command Tent Raycaster ---
+// --- Raycaster & Orbit/Map Interaction ---
 const raycaster = new THREE.Raycaster();
 const pointerNdc = new THREE.Vector2();
 let isDraggingHangar = false;
@@ -142,14 +148,45 @@ function updatePointerNdc(e) {
 
 canvas.addEventListener('pointerdown', (e) => {
   sound.unlock();
-  if (gameState !== GAME_STATES.HANGAR || rpModalOpen) return;
-  isDraggingHangar = true;
-  dragMoved = false;
-  dragStartX = e.clientX;
-  dragStartY = e.clientY;
+  if (gameState === GAME_STATES.HANGAR && !rpModalOpen) {
+    isDraggingHangar = true;
+    dragMoved = false;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    return;
+  }
+
+  // Direct click on enemy icon painted on the 3D wooden map table inside the tent!
+  if (gameState === GAME_STATES.RADAR_ROOM && !rpModalOpen) {
+    updatePointerNdc(e);
+    raycaster.setFromCamera(pointerNdc, camera);
+    const hits = raycaster.intersectObject(tentMap.mapPlane, false);
+    if (hits.length > 0 && hits[0].uv) {
+      const clicked = radarSystem.hitTestUV(hits[0].uv.x, hits[0].uv.y);
+      if (clicked) {
+        radarSystem.selectContact(clicked.id);
+        sound.playRadarPing();
+        refreshCurrentScreen();
+      }
+    }
+  }
 });
 
 window.addEventListener('pointermove', (e) => {
+  if (gameState === GAME_STATES.RADAR_ROOM && !rpModalOpen) {
+    const nx = (e.clientX / window.innerWidth) * 2 - 1;
+    const ny = (e.clientY / window.innerHeight) * 2 - 1;
+    cameraRig.setTentParallax(nx, ny);
+
+    updatePointerNdc(e);
+    raycaster.setFromCamera(pointerNdc, camera);
+    const hits = raycaster.intersectObject(tentMap.mapPlane, false);
+    const hoveringBlip =
+      hits.length > 0 && hits[0].uv && radarSystem.hitTestUV(hits[0].uv.x, hits[0].uv.y);
+    canvas.style.cursor = hoveringBlip ? 'pointer' : 'default';
+    return;
+  }
+
   if (gameState !== GAME_STATES.HANGAR || rpModalOpen) {
     canvas.style.cursor = 'default';
     return;
@@ -165,7 +202,6 @@ window.addEventListener('pointermove', (e) => {
     return;
   }
 
-  // Hover highlight on 3D Radar Tent
   updatePointerNdc(e);
   raycaster.setFromCamera(pointerNdc, camera);
   const hits = raycaster.intersectObject(hangar.tentHitbox, false);
@@ -179,7 +215,6 @@ window.addEventListener('pointerup', (e) => {
   isDraggingHangar = false;
   if (gameState !== GAME_STATES.HANGAR || rpModalOpen || dragMoved) return;
 
-  // Click on 3D Radar Command Tent -> Enter Radar Room!
   updatePointerNdc(e);
   raycaster.setFromCamera(pointerNdc, camera);
   const hits = raycaster.intersectObject(hangar.tentHitbox, false);
@@ -189,7 +224,18 @@ window.addEventListener('pointerup', (e) => {
   }
 });
 
-// --- State Transitions ---
+canvas.addEventListener(
+  'wheel',
+  (e) => {
+    if (gameState === GAME_STATES.HANGAR && !rpModalOpen) {
+      e.preventDefault();
+      cameraRig.zoomHangar(e.deltaY);
+    }
+  },
+  { passive: false }
+);
+
+// --- UI Handlers ---
 const sharedUiHandlers = {
   isMuted: () => sound.muted,
   onToggleMute: () => {
@@ -197,9 +243,10 @@ const sharedUiHandlers = {
     sound.toggleMute();
     refreshCurrentScreen();
   },
-  onToggleRpModal: (open) => {
+  onToggleRpModal: (open, tab = rpModalTab) => {
     sound.unlock();
     rpModalOpen = open;
+    if (tab) rpModalTab = tab;
     refreshCurrentScreen();
   },
   onProgressionChanged: () => {
@@ -224,6 +271,7 @@ const sharedUiHandlers = {
   onToggleRadarPower: () => {
     sound.unlock();
     const isOn = radarSystem.togglePower();
+    tentMap.setPowerLed(isOn);
     if (isOn) sound.playRadarPing();
     refreshCurrentScreen();
   },
@@ -240,9 +288,12 @@ const sharedUiHandlers = {
 
 function refreshCurrentScreen() {
   if (gameState === GAME_STATES.HANGAR) {
-    renderHangarScreen(uiRoot, sharedUiHandlers, { rpModalOpen });
+    renderHangarScreen(uiRoot, sharedUiHandlers, { rpModalOpen, rpTab: rpModalTab });
   } else if (gameState === GAME_STATES.RADAR_ROOM) {
-    renderRadarRoomScreen(uiRoot, radarSystem, sharedUiHandlers, { rpModalOpen });
+    renderRadarRoomScreen(uiRoot, radarSystem, sharedUiHandlers, {
+      rpModalOpen,
+      rpTab: rpModalTab,
+    });
   }
 }
 
@@ -252,38 +303,51 @@ function enterHangar() {
   input.setEnabled(false);
   sound.setEngineActive(false);
   missionManager.abort();
+  tentMap.setVisible(false);
+  scene.fog = outdoorFog;
+
   hangar.setAircraft(progression.getSelectedAircraft().id);
   hangar.setVisible(true);
   cameraRig.setMode('HANGAR_ORBIT');
-  renderHangarScreen(uiRoot, sharedUiHandlers, { rpModalOpen });
+  renderHangarScreen(uiRoot, sharedUiHandlers, { rpModalOpen, rpTab: rpModalTab });
 }
 
 function enterRadarRoom() {
   gameState = GAME_STATES.RADAR_ROOM;
   rpModalOpen = false;
+  rpModalTab = 'radar';
   input.setEnabled(false);
   sound.setEngineActive(false);
-  hangar.setVisible(true);
+
+  // Switch cleanly into the enclosed 3D Command Tent wooden map room!
+  scene.fog = null;
+  hangar.setVisible(false);
+  tentMap.setVisible(true);
+  tentMap.setPowerLed(radarSystem.poweredOn);
   cameraRig.setMode('RADAR_VIEW');
 
-  // Auto-select first detected contact if none selected so 1-click launch feels immediate
   if (radarSystem.poweredOn && !radarSystem.getSelectedContact()) {
     const first = radarSystem.getVisibleContacts()[0];
-    if (first) radarSystem.selectedContactId = first.id;
+    if (first) radarSystem.selectContact(first.id);
   }
+  radarSystem.renderChart();
 
-  renderRadarRoomScreen(uiRoot, radarSystem, sharedUiHandlers, { rpModalOpen });
+  renderRadarRoomScreen(uiRoot, radarSystem, sharedUiHandlers, {
+    rpModalOpen,
+    rpTab: rpModalTab,
+  });
 }
 
-function startGtaMissionLaunch(contact) {
+async function startGtaMissionLaunch(contact) {
   gameState = GAME_STATES.GTA_TRANSITION;
   rpModalOpen = false;
   input.setEnabled(false);
+  tentMap.setVisible(false);
   hangar.setVisible(false);
+  scene.fog = outdoorFog;
 
-  // Spawn aircraft, wingmen, and target fleet in the live 3D world BEFORE camera dives in!
-  missionManager.prepareMission(contact, (summary) => enterDebrief(summary));
   renderGtaTransitionOverlay(uiRoot, contact);
+  await missionManager.prepareMission(contact, (summary) => enterDebrief(summary));
 
   cameraRig.startGtaTransition({
     targetAircraft: playerAircraft,
@@ -399,10 +463,11 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// --- Boot directly into the live 3D War Thunder Hangar! ---
+// --- Preload CC0 Historical Models & Enter War Thunder Hangar ---
+preloadAllModels();
 enterHangar();
 
-// --- Main Loop (clamped dt protects against tab-switch jumps) ---
+// --- Main Loop ---
 const clock = new THREE.Clock();
 let elapsed = 0;
 
@@ -419,9 +484,9 @@ function animate() {
     updateHangarTentTag();
   } else if (gameState === GAME_STATES.RADAR_ROOM) {
     radarSystem.update(dt);
+    tentMap.update(elapsed);
     cameraRig.update(dt, elapsed, { aircraft: null, isDraggingHangar: false });
   } else if (gameState === GAME_STATES.GTA_TRANSITION) {
-    // Let formation & targets cruise smoothly during the 3-beat dive
     playerAircraft.update(dt * 0.25, elapsed, {});
     wingmen.update(dt * 0.25, elapsed, playerAircraft, missionManager.getActiveTargets());
     cameraRig.update(dt, elapsed, { aircraft: playerAircraft, isDraggingHangar: false });
@@ -434,7 +499,7 @@ function animate() {
       explosions.update(dt);
 
       const isJet = progression.getSelectedAircraft().type === 'jet';
-      const speedSpan = Math.max(1, playerAircraft.stats.boostSpeed - playerAircraft.stats.minSpeed);
+      const speedSpan = Math.max(1, playerAircraft.stats.maxSpeed - playerAircraft.stats.minSpeed);
       const speedNorm = THREE.MathUtils.clamp(
         (playerAircraft.speed - playerAircraft.stats.minSpeed) / speedSpan,
         0,

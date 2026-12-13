@@ -1,5 +1,5 @@
-// Orchestrates active mission lifecycle for both NAVAL_STRIKE and AIR_INTERCEPT,
-// spawns player + 2 allied wingmen facing the target fleet, tracks metrics, and computes RP & Rank.
+// Orchestrates active mission lifecycle for NAVAL_STRIKE & AIR_INTERCEPT,
+// configures real CC0 aircraft & fleets, spawns squadron facing target, and calculates RP + Rank.
 
 import * as THREE from 'three';
 import { MISSION_TYPES } from '../config.js';
@@ -28,7 +28,7 @@ export class MissionManager {
     this.onMissionEnd = null;
   }
 
-  prepareMission(contact, onMissionEnd) {
+  async prepareMission(contact, onMissionEnd) {
     this.contact = contact;
     this.missionType = contact.missionType;
     this.onMissionEnd = onMissionEnd;
@@ -45,21 +45,18 @@ export class MissionManager {
     this.weapons.resetStats();
     this.explosions.clear();
 
-    // Configure player aircraft with effective stats (including War Thunder RP mods!)
     const selectedCraft = progression.getSelectedAircraft();
     const effectiveStats = progression.getEffectiveAircraftStats(selectedCraft.id);
-    this.aircraft.configure(selectedCraft.id, effectiveStats);
 
-    // Spawn the selected enemy fleet or air squadron
-    let spawnedTargets = [];
-    if (this.missionType === MISSION_TYPES.NAVAL_STRIKE) {
-      spawnedTargets = this.navalTargets.spawnFleet(contact);
-    } else {
-      spawnedTargets = this.airTargets.spawnSquadron(contact);
-    }
+    const [_, spawnedTargets] = await Promise.all([
+      this.aircraft.configure(selectedCraft.id, effectiveStats),
+      this.missionType === MISSION_TYPES.NAVAL_STRIKE
+        ? this.navalTargets.spawnFleet(contact)
+        : this.airTargets.spawnSquadron(contact),
+    ]);
+
     this.totalTargets = spawnedTargets.length;
 
-    // Place player + 2 wingmen ~195m away, already lined up straight toward the enemy fleet!
     const leadTarget = spawnedTargets[0];
     const targetCenter = leadTarget
       ? leadTarget.position.clone()
@@ -68,10 +65,9 @@ export class MissionManager {
     const radialDir = new THREE.Vector3(targetCenter.x, 0, targetCenter.z).normalize();
     if (radialDir.lengthSq() < 0.01) radialDir.set(0, 0, -1);
 
-    const spawnPos = targetCenter.clone().addScaledVector(radialDir, -195);
-    const spawnAlt = this.missionType === MISSION_TYPES.AIR_INTERCEPT ? 70 : 62;
+    const spawnPos = targetCenter.clone().addScaledVector(radialDir, -220);
+    const spawnAlt = this.missionType === MISSION_TYPES.AIR_INTERCEPT ? 72 : 66;
 
-    // Heading yaw so aircraft forward (-Z) points right at targetCenter
     const toTargetX = targetCenter.x - spawnPos.x;
     const toTargetZ = targetCenter.z - spawnPos.z;
     const headingYaw = Math.atan2(-toTargetX, -toTargetZ);
@@ -84,8 +80,8 @@ export class MissionManager {
     this.active = true;
     const msg =
       this.missionType === MISSION_TYPES.NAVAL_STRIKE
-        ? 'Kartal Kule: Konvoy görüş hattında! Dalışa geçip CCIP halkasını gemiye oturt.'
-        : 'Kartal Kule: Düşman filosu önde! Öngörü halkasına nişan al ve kanat toplarını çalıştır.';
+        ? 'Eagle Control: Enemy battleship convoy dead ahead. Roll into your dive and drop on the CCIP ring.'
+        : 'Eagle Control: Heavy bomber formation spotted ahead. Align with the lead ring and open fire!';
     eventBus.emit('radio:say', { text: msg, priority: 'high' });
   }
 
@@ -121,12 +117,12 @@ export class MissionManager {
       const remaining = this.getAliveCount();
       if (remaining === 1) {
         eventBus.emit('radio:say', {
-          text: 'Kartal Kule: Harika isabet! Sadece tek düşman hedefi kaldı, işi bitir!',
+          text: 'Eagle Control: Direct hit! One hostile remaining — finish the sortie!',
           priority: 'high',
         });
       } else if (remaining > 1) {
         eventBus.emit('radio:say', {
-          text: `Kartal Kule: ${target.name} imha edildi! Kalan hedef: ${remaining}.`,
+          text: `Eagle Control: ${target.name} destroyed! ${remaining} targets left.`,
           priority: 'normal',
         });
       }
@@ -141,8 +137,8 @@ export class MissionManager {
 
     eventBus.emit('radio:say', {
       text: victory
-        ? 'Kartal Kule: Tüm düşman filosu imha edildi! Üsse dönüyoruz, ellerine sağlık pilot.'
-        : 'Kartal Kule: Gövde hasarı kritik! Paraşüt açıldı, kurtarma ekibi yolda.',
+        ? 'Eagle Control: All targets neutralized! RTB to coastal airfield, well flown.'
+        : 'Eagle Control: Critical airframe damage! Bail out, rescue launch inbound.',
       priority: 'high',
     });
   }
@@ -161,11 +157,11 @@ export class MissionManager {
     }
 
     const rankMult = rank === 'S' ? 1.35 : rank === 'A' ? 1.15 : rank === 'B' ? 1.0 : 0.45;
-    const baseContactRp = this.contact ? this.contact.baseRp : 150;
-    const killBonus = this.destroyedCount * 15;
+    const baseContactRp = this.contact ? this.contact.baseRp : 180;
+    const killBonus = this.destroyedCount * 20;
     const rawRp = victory
       ? Math.round(baseContactRp * rankMult + killBonus)
-      : Math.max(45, Math.round(this.destroyedCount * 35 + 35));
+      : Math.max(45, Math.round(this.destroyedCount * 40 + 40));
 
     const rpResult = progression.applyMissionRp(rawRp, victory);
 
@@ -173,7 +169,7 @@ export class MissionManager {
       victory,
       rank,
       missionType: this.missionType,
-      codename: this.contact ? this.contact.codename : 'OPERASYON',
+      codename: this.contact ? this.contact.codename : 'OPERATION',
       destroyedCount: this.destroyedCount,
       totalTargets: this.totalTargets,
       timeSec,
@@ -186,9 +182,7 @@ export class MissionManager {
   update(dt, elapsed, input) {
     if (!this.active && !this.finishing) return;
 
-    // Slow-motion dramatic finish for victory/defeat
     const simDt = this.finishing ? dt * 0.35 : dt;
-
     if (!this.finishing) {
       this.elapsedTime += dt;
     }
@@ -196,7 +190,6 @@ export class MissionManager {
     const bonuses = progression.getRadarBonuses();
     const activeTargets = this.getActiveTargets();
 
-    // Update aircraft, wingmen, enemy fleet/squadron, weapons, and explosions
     this.aircraft.update(simDt, elapsed, this.finishing ? {} : input);
     this.wingmen.update(simDt, elapsed, this.aircraft, activeTargets);
 

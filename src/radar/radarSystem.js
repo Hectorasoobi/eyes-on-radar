@@ -1,84 +1,59 @@
-// 1940s Semi-Transparent CRT Phosphor Radar Scope + Dynamic Fleet Contact Generator.
-// Connects directly to War Thunder RP radar unlocks (SCR-270 range, Dipole sweep speed,
-// IFF target decoding, Coastal Early Warning elite fleets).
+// 1940s Tactical Sea Chart + Airfield Radar Sweep Renderer (War Thunder Single Mission Map aesthetic).
+// Draws directly onto an offscreen HTML5 canvas mapped as a CanvasTexture onto the 3D wooden table inside the Command Tent.
+// Supports 2 focused historical operations and direct 3D Raycaster UV click selection on enemy blips.
 
 import { COLORS, MISSION_TYPES } from '../config.js';
 import { progression } from '../core/progression.js';
 
-const MAX_WORLD_RADAR_RADIUS = 580;
+const CHART_W = 1024;
+const CHART_H = 736;
+const WORLD_HALF_X = 640;
+const WORLD_HALF_Z = 460;
 
+// Simplified island footprints matching src/world/islands.js for accurate chart alignment
+const CHART_ISLANDS = [
+  { x: 0, z: 0, r: 54, home: true },
+  { x: -240, z: -195, r: 74 },
+  { x: 255, z: -220, r: 82 },
+  { x: -310, z: 165, r: 68 },
+  { x: 285, z: 190, r: 78 },
+  { x: -45, z: -385, r: 92 },
+  { x: 35, z: 360, r: 70 },
+];
+
+// Focused 2-mission operational roster (War Thunder Single Missions inspired)
 const CONTACT_TEMPLATES = [
   {
-    id: 'naval_south_convoy',
+    id: 'naval_convoy',
     missionType: MISSION_TYPES.NAVAL_STRIKE,
-    codename: 'GÜNEY DENİZ KONVOYU',
-    unknownLabel: 'BİLİNMEYEN DENİZ TEMASI',
-    detail: '3x Muhrip & İkmal Gemisi · Alçak Uçaksavar',
-    threat: 'ORTA',
-    unitCount: 3,
-    isElite: false,
-    baseRp: 155,
-    angle: 0.9,
-    dist: 295,
-    orbitSpeed: 0.045,
-  },
-  {
-    id: 'air_west_squadron',
-    missionType: MISSION_TYPES.AIR_INTERCEPT,
-    codename: 'BATI BOMBARDIMAN FİLOSU',
-    unknownLabel: 'BİLİNMEYEN HAVA TEMASI',
-    detail: '4x Çift Motorlu Bombardıman Uçağı · V-Formasyon',
-    threat: 'ORTA',
-    unitCount: 4,
-    isElite: false,
-    baseRp: 165,
-    angle: 2.75,
-    dist: 315,
-    orbitSpeed: -0.085,
-  },
-  {
-    id: 'naval_far_fleet',
-    missionType: MISSION_TYPES.NAVAL_STRIKE,
-    codename: 'KUZEY MUHRİP GRUBU',
-    unknownLabel: 'UZAK DENİZ TEMASI',
-    detail: '4x Hızlı Muhrip · Yoğun Flak Koruması',
-    threat: 'YÜKSEK',
-    unitCount: 4,
-    isElite: false,
-    requiresLongRange: true,
-    baseRp: 210,
-    angle: -1.15,
-    dist: 455,
-    orbitSpeed: 0.04,
-  },
-  {
-    id: 'air_elite_wing',
-    missionType: MISSION_TYPES.AIR_INTERCEPT,
-    codename: 'ELİT TAARRUZ HAVA FİLOSU',
-    unknownLabel: 'AĞIR HAVA TEMASI',
-    detail: '5x Ağır Bombardıman & Eskort · Yüksek RP',
-    threat: 'KRİTİK',
-    unitCount: 5,
-    isElite: true,
-    baseRp: 265,
-    angle: -2.35,
-    dist: 370,
-    orbitSpeed: -0.095,
-  },
-  {
-    id: 'naval_cruiser_taskforce',
-    missionType: MISSION_TYPES.NAVAL_STRIKE,
-    codename: 'ZIRHLI KRUVAZÖR FİLOSU',
-    unknownLabel: 'AĞIR DENİZ TEMASI',
-    detail: '1x Zırhlı Kruvazör + 3x Muhrip · Yüksek RP',
-    threat: 'KRİTİK',
-    unitCount: 4,
+    codename: "Operation Ten-Go — Battleship Convoy",
+    unknownLabel: 'Unidentified Naval Surface Group',
+    date: 'April 7, 1945, Dusk',
+    conditions: 'Wind SE 6 kt, scattered sunset clouds, light sea swell',
+    detail: '1x Heavy WWII Battleship + 1x Escort Aircraft Carrier · Moderate AA Flak',
+    objective: 'Lead your three-plane wing in a dive-bombing strike against the enemy battleship task force.',
+    unitCount: 2,
     hasCruiser: true,
-    isElite: true,
-    baseRp: 280,
-    angle: 0.15,
-    dist: 485,
-    orbitSpeed: 0.032,
+    baseRp: 190,
+    angle: 0.72,
+    dist: 310,
+    orbitSpeed: 0.036,
+  },
+  {
+    id: 'air_bombers',
+    missionType: MISSION_TYPES.AIR_INTERCEPT,
+    codename: 'Channel Intercept — Heavy Bomber Wing',
+    unknownLabel: 'Unidentified High-Altitude Air Formation',
+    date: 'August 15, 1944, Dusk',
+    conditions: 'Clear dusk sky, visibility 18 km, coastal crosswind',
+    detail: '3x Four-Engine Heavy Bombers in V-Formation · Defensive Tail Gunners',
+    objective: 'Scramble with your two wingmen and intercept the enemy bomber formation before they reach the airfield.',
+    unitCount: 3,
+    hasCruiser: false,
+    baseRp: 180,
+    angle: -2.45,
+    dist: 300,
+    orbitSpeed: -0.07,
   },
 ];
 
@@ -87,73 +62,52 @@ export class RadarSystem {
     this.poweredOn = true;
     this.sweepAngle = 0;
     this.warmup = 1;
-    this.selectedContactId = null;
-    this.canvas = null;
-    this.ctx = null;
-    this.onSelect = null;
+    this.selectedContactId = 'naval_convoy';
+
+    this.canvas = document.createElement('canvas');
+    this.canvas.width = CHART_W;
+    this.canvas.height = CHART_H;
+    this.ctx = this.canvas.getContext('2d');
 
     this.contacts = CONTACT_TEMPLATES.map((tpl) => ({
       ...tpl,
       worldX: Math.cos(tpl.angle) * tpl.dist,
       worldZ: Math.sin(tpl.angle) * tpl.dist,
-      glow: 0.85,
-      detected: true,
-      screenX: 0,
-      screenY: 0,
+      glow: 0.9,
+      px: CHART_W / 2,
+      py: CHART_H / 2,
     }));
-  }
 
-  attachCanvas(canvas, onSelect) {
-    this.canvas = canvas;
-    this.ctx = canvas ? canvas.getContext('2d') : null;
-    this.onSelect = onSelect;
-
-    if (this.canvas) {
-      this.canvas.onclick = (e) => {
-        if (!this.poweredOn) return;
-        const rect = this.canvas.getBoundingClientRect();
-        const px = e.clientX - rect.left;
-        const py = e.clientY - rect.top;
-        const clicked = this.hitTest(px, py);
-        if (clicked) {
-          this.selectContact(clicked.id);
-        }
-      };
-    }
+    this.renderChart();
   }
 
   togglePower() {
     this.poweredOn = !this.poweredOn;
     if (this.poweredOn) {
-      this.warmup = 0.05;
+      this.warmup = 0.08;
     } else {
       this.selectedContactId = null;
     }
+    this.renderChart();
     return this.poweredOn;
   }
 
   getActiveRange() {
     const bonuses = progression.getRadarBonuses();
-    return Math.min(MAX_WORLD_RADAR_RADIUS, 395 * bonuses.rangeMult);
+    return Math.min(580, 390 * bonuses.rangeMult);
   }
 
   getVisibleContacts() {
     if (!this.poweredOn) return [];
-    const bonuses = progression.getRadarBonuses();
     const activeRange = this.getActiveRange();
-
-    return this.contacts.filter((c) => {
-      if (c.isElite && !bonuses.eliteContacts) return false;
-      if (c.dist > activeRange) return false;
-      return true;
-    });
+    return this.contacts.filter((c) => c.dist <= activeRange);
   }
 
   selectContact(id) {
     const visible = this.getVisibleContacts();
     const found = visible.find((c) => c.id === id) || null;
     this.selectedContactId = found ? found.id : null;
-    if (this.onSelect) this.onSelect(found);
+    this.renderChart();
     return found;
   }
 
@@ -162,18 +116,28 @@ export class RadarSystem {
     return this.getVisibleContacts().find((c) => c.id === this.selectedContactId) || null;
   }
 
-  hitTest(px, py) {
+  // Maps Three.js Plane UV (u: 0..1 left-to-right, v: 0..1 bottom-to-top) onto chart pixels
+  hitTestUV(u, v) {
+    if (!this.poweredOn) return null;
+    const px = u * CHART_W;
+    const py = (1 - v) * CHART_H;
     const visible = this.getVisibleContacts();
     let best = null;
-    let bestDist = 26;
+    let bestDist = 56;
     for (const c of visible) {
-      const d = Math.hypot(px - c.screenX, py - c.screenY);
+      const d = Math.hypot(px - c.px, py - c.py);
       if (d < bestDist) {
         bestDist = d;
         best = c;
       }
     }
     return best;
+  }
+
+  worldToChart(wx, wz) {
+    const px = ((wx + WORLD_HALF_X) / (WORLD_HALF_X * 2)) * CHART_W;
+    const py = ((wz + WORLD_HALF_Z) / (WORLD_HALF_Z * 2)) * CHART_H;
+    return { x: px, y: py };
   }
 
   update(dt) {
@@ -184,7 +148,6 @@ export class RadarSystem {
       const prevAngle = this.sweepAngle;
       this.sweepAngle = (this.sweepAngle + dt * 1.15 * bonuses.sweepMult) % (Math.PI * 2);
 
-      // Update orbiting fleet contacts & light up phosphor blips as sweep passes
       for (const c of this.contacts) {
         c.angle = (c.angle + c.orbitSpeed * dt) % (Math.PI * 2);
         c.worldX = Math.cos(c.angle) * c.dist;
@@ -198,216 +161,267 @@ export class RadarSystem {
 
         if (passed) {
           c.glow = 1.0;
-          c.detected = true;
         } else {
-          const decayRate = Math.max(0.12, 0.32 - bonuses.blipFadeBonus * 0.08);
-          c.glow = Math.max(0.28, c.glow - dt * decayRate);
+          const decay = Math.max(0.14, 0.3 - bonuses.blipFadeBonus * 0.08);
+          c.glow = Math.max(0.45, c.glow - dt * decay);
         }
       }
     } else {
       this.warmup = Math.max(0, this.warmup - dt * 3.5);
     }
 
-    if (this.canvas && this.ctx) {
-      this.renderScope();
-    }
+    this.renderChart();
   }
 
-  renderScope() {
-    const canvas = this.canvas;
+  renderChart() {
     const ctx = this.ctx;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const size = Math.min(canvas.clientWidth || 320, canvas.clientHeight || 320);
-    if (size < 40) return;
+    const w = CHART_W;
+    const h = CHART_H;
 
-    if (canvas.width !== Math.round(size * dpr) || canvas.height !== Math.round(size * dpr)) {
-      canvas.width = Math.round(size * dpr);
-      canvas.height = Math.round(size * dpr);
+    // 1. War Thunder Bathymetric Deep Ocean Paper Base (like Screenshot 3!)
+    ctx.fillStyle = '#13314f';
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle bathymetric depth contour ovals
+    const contours = [
+      { rScale: 0.92, col: '#16395c' },
+      { rScale: 0.72, col: '#1a4269' },
+      { rScale: 0.5, col: '#1e4b77' },
+    ];
+    for (const ct of contours) {
+      ctx.fillStyle = ct.col;
+      ctx.beginPath();
+      ctx.ellipse(w * 0.5, h * 0.5, w * 0.44 * ct.rScale, h * 0.42 * ct.rScale, 0.15, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    ctx.save();
-    ctx.scale(dpr, dpr);
-    ctx.clearRect(0, 0, size, size);
+    // 2. Topographic Island Contours matching islands.js
+    for (const isl of CHART_ISLANDS) {
+      const p = this.worldToChart(isl.x, isl.z);
+      const pr = (isl.r / (WORLD_HALF_X * 2)) * w;
 
-    const cx = size / 2;
-    const cy = size / 2;
-    const radius = size / 2 - 12;
+      // Shallow coastal reef halo
+      ctx.fillStyle = 'rgba(72, 134, 166, 0.35)';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, pr * 1.35, 0, Math.PI * 2);
+      ctx.fill();
 
-    // Circular CRT phosphor glass backdrop (semi-transparent so live 3D islands peek through!)
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.clip();
+      // Main island topographic mass
+      ctx.fillStyle = isl.home ? '#4b5a42' : '#3a4a3a';
+      ctx.strokeStyle = '#738564';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, pr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
 
-    const grad = ctx.createRadialGradient(cx, cy, 8, cx, cy, radius);
-    if (this.poweredOn) {
-      grad.addColorStop(0, `rgba(16, 48, 32, ${0.72 * this.warmup})`);
-      grad.addColorStop(0.75, `rgba(8, 26, 20, ${0.78 * this.warmup})`);
-      grad.addColorStop(1, 'rgba(6, 16, 14, 0.88)');
-    } else {
-      grad.addColorStop(0, 'rgba(10, 16, 18, 0.86)');
-      grad.addColorStop(1, 'rgba(6, 10, 14, 0.94)');
-    }
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-
-    // Subtle vintage CRT scanlines
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
-    for (let y = 0; y < size; y += 4) {
-      ctx.fillRect(0, y, size, 1.5);
+      // Inner elevation ring
+      ctx.strokeStyle = 'rgba(230, 226, 214, 0.25)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, pr * 0.52, 0, Math.PI * 2);
+      ctx.stroke();
     }
 
-    if (this.poweredOn && this.warmup > 0.1) {
-      const activeRange = this.getActiveRange();
-      const activeRadiusPx = (activeRange / MAX_WORLD_RADAR_RADIUS) * radius;
+    // 3. Tactical Navigation Grid Lines + Alphanumeric Sectors
+    ctx.strokeStyle = 'rgba(10, 20, 32, 0.42)';
+    ctx.lineWidth = 1.5;
+    const cols = 8;
+    const rows = 6;
+    const colW = w / cols;
+    const rowH = h / rows;
 
-      // Range rings
-      ctx.strokeStyle = `rgba(69, 230, 139, ${0.22 * this.warmup})`;
-      ctx.lineWidth = 1;
-      for (let i = 1; i <= 4; i += 1) {
+    ctx.font = '700 16px "JetBrains Mono", monospace';
+    ctx.fillStyle = 'rgba(230, 226, 214, 0.55)';
+
+    for (let c = 1; c < cols; c += 1) {
+      ctx.beginPath();
+      ctx.moveTo(c * colW, 18);
+      ctx.lineTo(c * colW, h - 18);
+      ctx.stroke();
+      ctx.fillText(String.fromCharCode(64 + c), c * colW - colW * 0.5, 36);
+    }
+    for (let r = 1; r < rows; r += 1) {
+      ctx.beginPath();
+      ctx.moveTo(18, r * rowH);
+      ctx.lineTo(w - 18, r * rowH);
+      ctx.stroke();
+      ctx.fillText(String(r), 26, r * rowH - rowH * 0.45);
+    }
+
+    // 4. Live Rotating Airfield Radar Sweep Centered on Home Airfield (0, 0)
+    const home = this.worldToChart(0, 0);
+    const activeRangePx = (this.getActiveRange() / (WORLD_HALF_X * 2)) * w;
+
+    if (this.poweredOn && this.warmup > 0.05) {
+      // Radar operational range rings
+      ctx.strokeStyle = `rgba(69, 230, 139, ${0.32 * this.warmup})`;
+      ctx.lineWidth = 1.5;
+      for (const frac of [0.33, 0.66, 1.0]) {
         ctx.beginPath();
-        ctx.arc(cx, cy, (radius * i) / 4, 0, Math.PI * 2);
+        ctx.arc(home.x, home.y, activeRangePx * frac, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // Crosshairs
-      ctx.beginPath();
-      ctx.moveTo(cx - radius, cy);
-      ctx.lineTo(cx + radius, cy);
-      ctx.moveTo(cx, cy - radius);
-      ctx.lineTo(cx, cy + radius);
-      ctx.stroke();
-
-      // Active operational range perimeter (shows why SCR-270 expands radar reach!)
-      ctx.save();
-      ctx.setLineDash([6, 4]);
-      ctx.strokeStyle = `rgba(212, 163, 89, ${0.65 * this.warmup})`;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(cx, cy, activeRadiusPx, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-
-      // Rotating Phosphor Sweep Cone (conic fade approximation with 14 wedges)
-      const trailArc = 0.65;
-      for (let w = 0; w < 14; w += 1) {
-        const a0 = this.sweepAngle - (trailArc * (w + 1)) / 14;
-        const a1 = this.sweepAngle - (trailArc * w) / 14;
-        const alpha = (1 - w / 14) * 0.24 * this.warmup;
-        ctx.fillStyle = `rgba(69, 230, 139, ${alpha})`;
+      // Rotating emerald radar sweep cone
+      const arc = 0.58;
+      for (let s = 0; s < 14; s += 1) {
+        const a0 = this.sweepAngle - (arc * (s + 1)) / 14;
+        const a1 = this.sweepAngle - (arc * s) / 14;
+        ctx.fillStyle = `rgba(69, 230, 139, ${(1 - s / 14) * 0.24 * this.warmup})`;
         ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.arc(cx, cy, activeRadiusPx, a0, a1);
+        ctx.moveTo(home.x, home.y);
+        ctx.arc(home.x, home.y, activeRangePx, a0, a1);
         ctx.closePath();
         ctx.fill();
       }
 
-      // Bright leading sweep line
-      ctx.strokeStyle = `rgba(140, 255, 190, ${0.92 * this.warmup})`;
-      ctx.lineWidth = 2;
+      // Bright leading sweep needle
+      ctx.strokeStyle = `rgba(140, 255, 195, ${0.88 * this.warmup})`;
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.moveTo(cx, cy);
+      ctx.moveTo(home.x, home.y);
       ctx.lineTo(
-        cx + Math.cos(this.sweepAngle) * activeRadiusPx,
-        cy + Math.sin(this.sweepAngle) * activeRadiusPx
+        home.x + Math.cos(this.sweepAngle) * activeRangePx,
+        home.y + Math.sin(this.sweepAngle) * activeRangePx
       );
       ctx.stroke();
-
-      // Home Base center dot (Hangar island)
-      ctx.fillStyle = COLORS.amberGold;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Draw Detected Contacts (Blips)
-      const visible = this.getVisibleContacts();
-      for (const c of visible) {
-        const bx = cx + (c.worldX / MAX_WORLD_RADAR_RADIUS) * radius;
-        const by = cy + (c.worldZ / MAX_WORLD_RADAR_RADIUS) * radius;
-        c.screenX = bx;
-        c.screenY = by;
-
-        const isSelected = c.id === this.selectedContactId;
-        const isAir = c.missionType === MISSION_TYPES.AIR_INTERCEPT;
-        const baseColor = c.isElite
-          ? '#FFB86C'
-          : isAir
-            ? '#FF3B4E'
-            : '#45E68B';
-
-        // Outer phosphor glow ring
-        ctx.beginPath();
-        ctx.arc(bx, by, isSelected ? 15 : 10, 0, Math.PI * 2);
-        ctx.fillStyle = isSelected
-          ? 'rgba(255, 184, 108, 0.24)'
-          : `rgba(69, 230, 139, ${0.14 * c.glow})`;
-        ctx.fill();
-
-        // Selection bracket
-        if (isSelected) {
-          ctx.strokeStyle = COLORS.amberGold;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(bx, by, 14, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-
-        // Distinct geometric blip shape: Triangle = Air Squadron, Diamond = Naval Fleet
-        ctx.save();
-        ctx.translate(bx, by);
-        ctx.fillStyle = baseColor;
-        ctx.globalAlpha = Math.max(0.55, c.glow);
-        ctx.beginPath();
-        if (isAir) {
-          ctx.moveTo(0, -6.5);
-          ctx.lineTo(6, 5.5);
-          ctx.lineTo(-6, 5.5);
-        } else {
-          ctx.moveTo(0, -6.5);
-          ctx.lineTo(6.5, 0);
-          ctx.lineTo(0, 6.5);
-          ctx.lineTo(-6.5, 0);
-        }
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-
-        // Short phosphor tag next to blip
-        ctx.font = '600 9px "JetBrains Mono", monospace';
-        ctx.fillStyle = isSelected ? COLORS.amberGold : 'rgba(236, 231, 213, 0.88)';
-        ctx.textAlign = 'center';
-        ctx.fillText(isAir ? 'HAVA' : 'DENİZ', bx, by + 18);
-      }
-    } else {
-      // Radar OFF message right inside the glass scope
-      ctx.font = '700 13px "Chakra Petch", sans-serif';
-      ctx.fillStyle = 'rgba(212, 163, 89, 0.72)';
-      ctx.textAlign = 'center';
-      ctx.fillText('RADAR KAPALI', cx, cy - 6);
-      ctx.font = '400 10px "JetBrains Mono", monospace';
-      ctx.fillStyle = 'rgba(236, 231, 213, 0.55)';
-      ctx.fillText('GÜÇ ŞALTERİNİ AÇIN', cx, cy + 12);
     }
 
-    ctx.restore();
-
-    // Brushed brass circular bezel around the CRT scope
-    ctx.strokeStyle = COLORS.brass;
-    ctx.lineWidth = 3;
+    // 5. Home Airfield Runway Icon + Friendly Squadron Marker
+    ctx.fillStyle = '#45e68b';
     ctx.beginPath();
-    ctx.arc(cx, cy, radius + 1.5, 0, Math.PI * 2);
-    ctx.stroke();
+    ctx.arc(home.x, home.y, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.font = '700 14px "JetBrains Mono", monospace';
+    ctx.fillStyle = '#e6e2d6';
+    ctx.fillText('AIRFIELD RADAR', home.x + 12, home.y + 5);
 
-    // Cardinal degree ticks (N / E / S / W)
-    ctx.font = '700 10px "JetBrains Mono", monospace';
-    ctx.fillStyle = COLORS.brass;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('K', cx, 6);
-    ctx.fillText('G', cx, size - 6);
-    ctx.fillText('D', size - 6, cy);
-    ctx.fillText('B', 6, cy);
+    // 6. Detected Enemy Threats + Green War Thunder Attack Vector Arrow
+    const visible = this.getVisibleContacts();
+    const bonuses = progression.getRadarBonuses();
+    const selected = this.getSelectedContact();
 
-    ctx.restore();
+    if (selected) {
+      const sp = this.worldToChart(selected.worldX, selected.worldZ);
+      // Bright green War Thunder attack vector arrow from Airfield to Selected Enemy (Screenshot 3!)
+      const angle = Math.atan2(sp.y - home.y, sp.x - home.x);
+      const startX = home.x + Math.cos(angle) * 18;
+      const startY = home.y + Math.sin(angle) * 18;
+      const endX = sp.x - Math.cos(angle) * 28;
+      const endY = sp.y - Math.sin(angle) * 28;
+
+      ctx.strokeStyle = '#3ef048';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+
+      // Arrowhead
+      ctx.fillStyle = '#3ef048';
+      ctx.beginPath();
+      ctx.moveTo(endX + Math.cos(angle) * 12, endY + Math.sin(angle) * 12);
+      ctx.lineTo(endX + Math.cos(angle + 2.5) * 14, endY + Math.sin(angle + 2.5) * 14);
+      ctx.lineTo(endX + Math.cos(angle - 2.5) * 14, endY + Math.sin(angle - 2.5) * 14);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    for (const c of visible) {
+      const p = this.worldToChart(c.worldX, c.worldZ);
+      c.px = p.x;
+      c.py = p.y;
+
+      const isSelected = selected && selected.id === c.id;
+      const isAir = c.missionType === MISSION_TYPES.AIR_INTERCEPT;
+
+      // Selection ring
+      if (isSelected) {
+        ctx.strokeStyle = COLORS.amberGold;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 26, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Draw crisp red War Thunder warship or aircraft silhouette!
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.fillStyle = '#e02424';
+      ctx.strokeStyle = '#ffd59a';
+      ctx.lineWidth = 1.5;
+
+      if (isAir) {
+        // Aircraft silhouette
+        ctx.beginPath();
+        ctx.moveTo(0, -16);
+        ctx.lineTo(4, -4);
+        ctx.lineTo(18, 2);
+        ctx.lineTo(18, 6);
+        ctx.lineTo(4, 4);
+        ctx.lineTo(3, 13);
+        ctx.lineTo(9, 17);
+        ctx.lineTo(-9, 17);
+        ctx.lineTo(-3, 13);
+        ctx.lineTo(-4, 4);
+        ctx.lineTo(-18, 6);
+        ctx.lineTo(-18, 2);
+        ctx.lineTo(-4, -4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        // Warship hull silhouette
+        ctx.beginPath();
+        ctx.moveTo(-22, 4);
+        ctx.lineTo(-16, -3);
+        ctx.lineTo(-6, -3);
+        ctx.lineTo(-4, -10);
+        ctx.lineTo(4, -10);
+        ctx.lineTo(6, -3);
+        ctx.lineTo(18, -3);
+        ctx.lineTo(24, 4);
+        ctx.lineTo(16, 9);
+        ctx.lineTo(-16, 9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Label underneath contact
+      const shortName = bonuses.iffIntel
+        ? isAir
+          ? 'BOMBER WING'
+          : 'BATTLESHIP GROUP'
+        : isAir
+          ? 'AIR CONTACT'
+          : 'NAVAL CONTACT';
+      ctx.font = '700 14px "JetBrains Mono", monospace';
+      ctx.fillStyle = isSelected ? '#ffb86c' : '#ffe3dd';
+      ctx.textAlign = 'center';
+      ctx.fillText(shortName, p.x, p.y + 34);
+    }
+
+    // 7. Aged Parchment Border Frame around the Tactical Chart (Screenshot 3!)
+    ctx.strokeStyle = '#d8cbb0';
+    ctx.lineWidth = 16;
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+    ctx.strokeStyle = '#3b2b1d';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(18, 18, w - 36, h - 36);
+
+    if (!this.poweredOn) {
+      ctx.fillStyle = 'rgba(13, 27, 42, 0.58)';
+      ctx.fillRect(20, 20, w - 40, h - 40);
+      ctx.font = '700 32px "Barlow Condensed", sans-serif';
+      ctx.fillStyle = '#ffb86c';
+      ctx.textAlign = 'center';
+      ctx.fillText('RADAR RECEIVER OFFLINE', w / 2, h / 2 - 8);
+      ctx.font = '600 16px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#e6e2d6';
+      ctx.fillText('TURN RADAR POWER ON TO SCAN CONTACTS', w / 2, h / 2 + 24);
+    }
   }
 }

@@ -1,21 +1,20 @@
 // War Thunder-style Research Point (RP) progression manager persisted in localStorage.
-// Players pick an active research module/aircraft; mission RP fills its bar automatically,
-// and overflow RP is stored as Free RP that can be invested into any available card.
+// Tracks selected aircraft, active research target, unlocked modifications/aircraft, and Free RP.
 
 import { AIRCRAFT_CATALOG, RESEARCH_TREE } from '../config.js';
 import { eventBus } from './eventBus.js';
 
-const STORAGE_KEY = 'eyes_on_radar_save_v1';
+const STORAGE_KEY = 'eyes_on_radar_save_v2';
 
 function createDefaultSave() {
   return {
-    selectedAircraftId: 'sahin_mk4',
-    activeResearchId: 'scr270_antenna',
+    selectedAircraftId: 'spitfire_mk7',
+    activeResearchId: 'fuselage_repair',
     freeRp: 0,
     totalRpEarned: 0,
     missionsCompleted: 0,
-    progress: {}, // { [researchId]: number }
-    unlocked: {}, // { [researchId]: true }
+    progress: {},
+    unlocked: {},
   };
 }
 
@@ -45,7 +44,7 @@ export class ProgressionManager {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
     } catch {
-      // Ignore storage quota / private mode failures cleanly
+      // Ignore storage failures cleanly
     }
     eventBus.emit('progression:updated', this.getSnapshot());
   }
@@ -93,8 +92,6 @@ export class ProgressionManager {
     this.state.activeResearchId = nextAvailable ? nextAvailable.id : null;
   }
 
-  // Invests earned mission RP into the active War Thunder research target.
-  // Returns detailed data so the Debrief screen can animate the RP progress bar.
   applyMissionRp(baseRp, completedMission = true) {
     const bonuses = this.getRadarBonuses();
     const earnedRp = Math.round(baseRp * bonuses.rpBonusMult);
@@ -149,7 +146,6 @@ export class ProgressionManager {
     };
   }
 
-  // Allows the player to spend accumulated Free RP into any available research card.
   investFreeRp(id) {
     if (!this.canResearch(id) || this.state.freeRp <= 0) return null;
     const node = this.getNode(id);
@@ -191,7 +187,7 @@ export class ProgressionManager {
   getSelectedAircraft() {
     const id = this.isAircraftUnlocked(this.state.selectedAircraftId)
       ? this.state.selectedAircraftId
-      : 'sahin_mk4';
+      : 'spitfire_mk7';
     return AIRCRAFT_CATALOG[id];
   }
 
@@ -202,7 +198,6 @@ export class ProgressionManager {
       blipFadeBonus: 0,
       iffIntel: false,
       reticleAssistMult: 1.0,
-      eliteContacts: false,
       rpBonusMult: 1.0,
     };
 
@@ -213,7 +208,6 @@ export class ProgressionManager {
       if (node.effects.blipFadeBonus) bonuses.blipFadeBonus += node.effects.blipFadeBonus;
       if (node.effects.iffIntel) bonuses.iffIntel = true;
       if (node.effects.reticleAssistMult) bonuses.reticleAssistMult *= node.effects.reticleAssistMult;
-      if (node.effects.eliteContacts) bonuses.eliteContacts = true;
       if (node.effects.rpBonusMult) bonuses.rpBonusMult *= node.effects.rpBonusMult;
     }
 
@@ -221,7 +215,7 @@ export class ProgressionManager {
   }
 
   getEffectiveAircraftStats(aircraftId = this.state.selectedAircraftId) {
-    const base = (AIRCRAFT_CATALOG[aircraftId] || AIRCRAFT_CATALOG.sahin_mk4).stats;
+    const base = (AIRCRAFT_CATALOG[aircraftId] || AIRCRAFT_CATALOG.spitfire_mk7).stats;
     const stats = { ...base };
 
     for (const node of RESEARCH_TREE) {
@@ -229,6 +223,11 @@ export class ProgressionManager {
       if (node.effects.speedMult) {
         stats.cruiseSpeed *= node.effects.speedMult;
         stats.boostSpeed *= node.effects.speedMult;
+        stats.maxSpeed *= node.effects.speedMult;
+      }
+      if (node.effects.maneuverMult) {
+        stats.rollRate *= node.effects.maneuverMult;
+        stats.pitchRate *= node.effects.maneuverMult;
       }
       if (node.effects.bonusHp) stats.maxHp += node.effects.bonusHp;
       if (node.effects.gunDamageMult) stats.gunDamage *= node.effects.gunDamageMult;

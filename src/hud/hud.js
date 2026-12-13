@@ -1,6 +1,6 @@
-// Combat HUD: English avionics (IAS, ALT, HDG, HP, BOMB/GUN), 3D-projected target diamonds,
-// off-screen edge arrows, 1940s Optical Lead Indicators, Hitmarker X, Turkish Kule/GCI Radio Box,
-// GTA V transition flash vignette, and responsive Mobile Touch Controls.
+// Minimal, authentic War Thunder-style English Combat HUD:
+// Clean top-left telemetry (THR / IAS / ALT / HDG / WPN / HULL), center gunsight & hitmarker,
+// target diamonds, green lead indicator, minimal Eagle Control radio strip, and mobile controls.
 
 import * as THREE from 'three';
 import { MISSION_TYPES } from '../config.js';
@@ -29,71 +29,61 @@ export class CombatHud {
 
     const controlHint =
       missionType === MISSION_TYPES.NAVAL_STRIKE
-        ? 'WASD/Ok: Uçuş · SPACE/Sol Tık: BOMBA · F/Sağ Tık: TÜFEK · SHIFT: TAM GAZ · Q/E: TAKLA'
-        : 'WASD/Ok: Uçuş · SPACE/Sol Tık: KANAT TOPU · SHIFT: TAM GAZ · CTRL: FREN · Q/E: TAKLA';
+        ? 'W/S: Pitch · A/D: Roll · SPACE/LMB: Drop Bomb · F/RMB: Guns · SHIFT: WEP · CTRL: Airbrake'
+        : 'W/S: Pitch · A/D: Roll · SPACE/LMB: Cannons · SHIFT: WEP · CTRL: Airbrake';
 
     this.root.innerHTML = `
       <div class="combat-hud">
-        <!-- Dynamic 3D-Projected Target Markers & Lead Indicators -->
         <div class="markers-layer" id="markers-layer"></div>
 
-        <!-- Center Optical Gunsight & Hitmarker -->
         <div class="center-sight">
           <div class="gunsight-ring"></div>
           <div class="gunsight-dot"></div>
           <div class="hitmarker" id="hud-hitmarker"></div>
         </div>
 
-        <!-- Top Bar: Mission Objective & Quick Buttons -->
-        <div class="hud-top">
-          <div class="hud-card hud-mission-pill">
-            <span class="hud-kicker">${missionType === MISSION_TYPES.NAVAL_STRIKE ? 'NAVAL STRIKE' : 'AIR INTERCEPT'}</span>
-            <div class="hud-obj-row">
-              <span>TGT: <strong id="hud-tgt-count">0/0</strong></span>
-              <span>TIME: <strong id="hud-timer">00:00</strong></span>
-            </div>
-          </div>
-
-          <div class="hud-card hud-compass">
-            <span>HDG</span>
-            <strong id="hud-hdg">000°</strong>
-          </div>
-
-          <div class="hud-actions">
-            <button class="btn btn--sm" id="hud-btn-mute" type="button">${isMuted ? 'SES: KAPALI' : 'SES: AÇIK'}</button>
-            <button class="btn btn--sm" id="hud-btn-pause" type="button">DURAKLAT</button>
-          </div>
-        </div>
-
-        <!-- Center Warning Stack -->
-        <div class="hud-warnings" id="hud-warnings"></div>
-
-        <!-- 1940s Turkish GCI / Kule Radio Comms Box -->
-        <div class="hud-radio" id="hud-radio">
-          <img class="hud-radio-avatar" src="./images/radar-operator.jpg" alt="Kartal Kule Operatörü" />
-          <div class="hud-radio-body">
-            <div class="hud-radio-header">
-              <span class="radio-dot"></span>
-              <span>KARTAL KULE · AM TELSİZ</span>
-            </div>
-            <div class="hud-radio-text" id="hud-radio-text">Telsiz hattı hazır.</div>
-          </div>
-        </div>
-
-        <!-- Bottom-Left English Avionics Readout -->
-        <div class="hud-avionics hud-card">
-          <div class="avionics-grid">
-            <div><span>IAS</span><strong id="hud-ias">000</strong><small>KTS</small></div>
-            <div><span>ALT</span><strong id="hud-alt">000</strong><small>M</small></div>
-            <div><span>WPN</span><strong id="hud-wpn">RDY</strong><small>${missionType === MISSION_TYPES.NAVAL_STRIKE ? 'BOMB' : 'GUNS'}</small></div>
-          </div>
-          <div class="hp-row">
+        <!-- War Thunder Top-Left Crisp Telemetry Block -->
+        <div class="wt-telemetry">
+          <div class="wt-tel-row"><span>THR</span><strong id="hud-thr">82%</strong></div>
+          <div class="wt-tel-row"><span>IAS</span><strong id="hud-ias">000 km/h</strong></div>
+          <div class="wt-tel-row"><span>ALT</span><strong id="hud-alt">000 m</strong></div>
+          <div class="wt-tel-row"><span>HDG</span><strong id="hud-hdg">000°</strong></div>
+          <div class="wt-tel-row"><span>${missionType === MISSION_TYPES.NAVAL_STRIKE ? 'BOMB' : 'GUNS'}</span><strong id="hud-wpn">RDY</strong></div>
+          <div class="wt-hp-bar">
             <span>HULL</span>
             <div class="hp-track"><div class="hp-fill" id="hud-hp-fill" style="width:100%"></div></div>
             <strong id="hud-hp-val">100</strong>
           </div>
-          <div class="hud-hint">${controlHint}</div>
         </div>
+
+        <!-- Top-Center Objective Strip -->
+        <div class="wt-obj-strip">
+          <span>${missionType === MISSION_TYPES.NAVAL_STRIKE ? 'NAVAL STRIKE' : 'AIR INTERCEPT'}</span>
+          <strong>TARGETS <em id="hud-tgt-count">0/0</em></strong>
+          <span id="hud-timer">00:00</span>
+        </div>
+
+        <!-- Top-Right Utility Controls -->
+        <div class="hud-actions">
+          <button class="wt-btn wt-btn--sm" id="hud-btn-mute" type="button">${isMuted ? 'Sound: OFF' : 'Sound: ON'}</button>
+          <button class="wt-btn wt-btn--sm" id="hud-btn-pause" type="button">Menu</button>
+        </div>
+
+        <div class="hud-warnings" id="hud-warnings"></div>
+
+        <!-- Subtle Eagle Control Radio Strip -->
+        <div class="hud-radio" id="hud-radio">
+          <img class="hud-radio-avatar" src="./images/radar-operator.jpg" alt="Eagle Control" />
+          <div class="hud-radio-body">
+            <div class="hud-radio-header">
+              <span class="radio-dot"></span>
+              <span>EAGLE CONTROL · AM RADIO</span>
+            </div>
+            <div class="hud-radio-text" id="hud-radio-text">Radio link active.</div>
+          </div>
+        </div>
+
+        <div class="hud-bottom-hint">${controlHint}</div>
 
         <!-- Mobile Multi-Touch Flight Controls -->
         <div class="mobile-controls ${isTouch ? 'is-visible' : ''}" id="mobile-controls">
@@ -101,9 +91,9 @@ export class CombatHud {
             <div class="touch-knob" id="touch-knob"></div>
           </div>
           <div class="touch-buttons">
-            <button class="touch-btn touch-btn--sub" id="btn-touch-boost" type="button">BOOST</button>
+            <button class="touch-btn touch-btn--sub" id="btn-touch-boost" type="button">WEP</button>
             <button class="touch-btn touch-btn--sub" id="btn-touch-brake" type="button">BRAKE</button>
-            <button class="touch-btn touch-btn--gun" id="btn-touch-gun" type="button">GUN</button>
+            <button class="touch-btn touch-btn--gun" id="btn-touch-gun" type="button">GUNS</button>
             <button class="touch-btn touch-btn--bomb" id="btn-touch-bomb" type="button">BOMB</button>
           </div>
         </div>
@@ -116,7 +106,7 @@ export class CombatHud {
     this.root.querySelector('#hud-btn-pause')?.addEventListener('click', () => this.onPause?.());
     this.root.querySelector('#hud-btn-mute')?.addEventListener('click', (e) => {
       const muted = this.onToggleMute?.();
-      e.currentTarget.textContent = muted ? 'SES: KAPALI' : 'SES: AÇIK';
+      e.currentTarget.textContent = muted ? 'Sound: OFF' : 'Sound: ON';
     });
 
     return this.root.querySelector('#mobile-controls');
@@ -140,7 +130,7 @@ export class CombatHud {
   update(dt, { aircraft, camera, missionManager, weapons }) {
     if (!this.el) return;
 
-    // 1. Basic Avionics
+    const thrEl = this.root.querySelector('#hud-thr');
     const iasEl = this.root.querySelector('#hud-ias');
     const altEl = this.root.querySelector('#hud-alt');
     const hdgEl = this.root.querySelector('#hud-hdg');
@@ -150,29 +140,33 @@ export class CombatHud {
     const tgtEl = this.root.querySelector('#hud-tgt-count');
     const timerEl = this.root.querySelector('#hud-timer');
 
-    if (iasEl) iasEl.textContent = String(Math.round(aircraft.speed * 5.2)).padStart(3, '0');
-    if (altEl) altEl.textContent = String(Math.max(0, Math.round(aircraft.root.position.y * 4))).padStart(3, '0');
+    if (thrEl) {
+      const thr = aircraft.getThrottlePercent();
+      thrEl.textContent = thr > 100 ? 'WEP' : `${thr}%`;
+      thrEl.style.color = thr > 100 ? '#ff6b4a' : '#e6e2d6';
+    }
+    if (iasEl) iasEl.textContent = `${Math.round(aircraft.speed * 9.2)} km/h`;
+    if (altEl) altEl.textContent = `${Math.max(0, Math.round(aircraft.root.position.y * 4))} m`;
     if (hdgEl) hdgEl.textContent = `${String(Math.round(aircraft.getHeadingDegrees())).padStart(3, '0')}°`;
 
     if (wpnEl) {
       if (missionManager.missionType === MISSION_TYPES.NAVAL_STRIKE) {
         wpnEl.textContent = weapons.bombCooldown <= 0.05 ? 'RDY' : `${weapons.bombCooldown.toFixed(1)}s`;
         wpnEl.style.color = weapons.ccipLocked
-          ? 'var(--danger-red)'
+          ? '#ff4d4d'
           : weapons.bombCooldown <= 0.05
-            ? 'var(--phosphor-green)'
-            : 'var(--amber-gold)';
+            ? '#45e68b'
+            : '#ffb86c';
       } else {
         wpnEl.textContent = 'LIVE';
-        wpnEl.style.color = 'var(--phosphor-green)';
+        wpnEl.style.color = '#45e68b';
       }
     }
 
     const hpPct = Math.max(0, Math.round((aircraft.hp / aircraft.maxHp) * 100));
     if (hpFill) {
       hpFill.style.width = `${hpPct}%`;
-      hpFill.style.background =
-        hpPct < 30 ? 'var(--danger-red)' : hpPct < 60 ? 'var(--amber-gold)' : 'var(--phosphor-green)';
+      hpFill.style.background = hpPct < 30 ? '#d94336' : hpPct < 60 ? '#ffb86c' : '#45e68b';
     }
     if (hpVal) hpVal.textContent = String(Math.round(aircraft.hp));
 
@@ -187,17 +181,15 @@ export class CombatHud {
       timerEl.textContent = `${mm}:${ss}`;
     }
 
-    // 2. Warnings Stack
     const warnBox = this.root.querySelector('#hud-warnings');
     if (warnBox) {
       const warns = [];
-      if (aircraft.pullUpWarning) warns.push('<div class="warn-chip warn-chip--red">PULL UP · İRTİFA DÜŞÜK!</div>');
-      if (aircraft.outOfBoundsWarning) warns.push('<div class="warn-chip warn-chip--amber">RETURN TO COMBAT ZONE</div>');
-      if (weapons.ccipLocked) warns.push('<div class="warn-chip warn-chip--green">CCIP LOCK · BOMBA BIRAK (SPACE)</div>');
+      if (aircraft.pullUpWarning) warns.push('<div class="warn-chip warn-chip--red">PULL UP — LOW ALTITUDE</div>');
+      if (aircraft.outOfBoundsWarning) warns.push('<div class="warn-chip warn-chip--amber">RETURN TO BATTLEFIELD</div>');
+      if (weapons.ccipLocked) warns.push('<div class="warn-chip warn-chip--green">CCIP LOCK — DROP BOMB (SPACE)</div>');
       warnBox.innerHTML = warns.join('');
     }
 
-    // 3. Hitmarker & Radio Timers
     if (this.hitmarkerTimer > 0) {
       this.hitmarkerTimer -= dt;
       if (this.hitmarkerTimer <= 0) {
@@ -212,7 +204,6 @@ export class CombatHud {
       }
     }
 
-    // 4. Project Live 3D Enemy Markers, Off-screen Edge Arrows & Air Lead Indicators
     if (this.markersLayer) {
       const w = window.innerWidth;
       const h = window.innerHeight;
@@ -222,7 +213,7 @@ export class CombatHud {
       for (const t of targets) {
         if (!t.alive) continue;
         const dist = Math.round(aircraft.root.position.distanceTo(t.position));
-        this._projVec.copy(t.position).add(new THREE.Vector3(0, t.isAir ? 4 : 9, 0));
+        this._projVec.copy(t.position).add(new THREE.Vector3(0, t.isAir ? 4 : 11, 0));
         this._projVec.project(camera);
 
         const inFront = this._projVec.z < 1;
@@ -240,22 +231,20 @@ export class CombatHud {
             </div>
           `;
 
-          // 1940s Optical Lead Indicator Ring for Air Intercept targets!
-          if (t.isAir && dist < 380) {
+          if (t.isAir && dist < 400) {
             const leadWorld = weapons.computeLeadPoint(aircraft.root.position, t);
             this._leadVec.copy(leadWorld).project(camera);
             if (this._leadVec.z < 1) {
               const lx = (this._leadVec.x * 0.5 + 0.5) * w;
               const ly = (-this._leadVec.y * 0.5 + 0.5) * h;
               html += `
-                <div class="lead-ring" style="left:${lx.toFixed(1)}px; top:${ly.toFixed(1)}px;" title="Öngörü Nişangahı">
+                <div class="lead-ring" style="left:${lx.toFixed(1)}px; top:${ly.toFixed(1)}px;" title="Lead Indicator">
                   <span></span>
                 </div>
               `;
             }
           }
         } else {
-          // Off-screen directional edge arrow pointing toward the enemy!
           if (!inFront) {
             sx = w - sx;
             sy = h - sy;
@@ -263,7 +252,7 @@ export class CombatHud {
           const dx = sx - w / 2;
           const dy = sy - h / 2;
           const angle = Math.atan2(dy, dx);
-          const margin = 36;
+          const margin = 34;
           const ex = Math.max(margin, Math.min(w - margin, w / 2 + Math.cos(angle) * (w / 2 - margin)));
           const ey = Math.max(margin + 40, Math.min(h - margin, h / 2 + Math.sin(angle) * (h / 2 - margin)));
           const deg = (angle * 180) / Math.PI + 90;

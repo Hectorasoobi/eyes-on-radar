@@ -1,9 +1,9 @@
-// 2 Allied Wingmen ("Kanat 2" & "Kanat 3") flying in V-formation beside the player
-// right from the GTA V transition lock-in and firing visual support tracers at nearby targets.
+// 2 Allied Wingmen ("Wing 2" & "Wing 3") using real CC0 .glb fighters
+// flying in V-formation beside the player and firing visual support tracers.
 
 import * as THREE from 'three';
 import { COLORS } from '../config.js';
-import { createProceduralPropFighter } from '../core/assets.js';
+import { createHistoricalModel } from '../core/assets.js';
 
 export class WingmenManager {
   constructor(scene) {
@@ -12,25 +12,37 @@ export class WingmenManager {
     this.tracers = [];
 
     const offsets = [
-      new THREE.Vector3(-10.5, -0.7, -5.5),
-      new THREE.Vector3(10.5, -0.7, -5.5),
+      new THREE.Vector3(-11.5, -0.7, -5.5),
+      new THREE.Vector3(11.5, -0.7, -5.5),
     ];
 
     this.tracerGeo = new THREE.BoxGeometry(0.18, 0.18, 4.5);
     this.tracerMat = new THREE.MeshBasicMaterial({ color: COLORS.hex.phosphorGreen });
 
+    const keys = ['spitfire_mk7', 'ww2_fighter'];
     for (let i = 0; i < 2; i += 1) {
-      const mesh = createProceduralPropFighter({ isAlly: true });
-      mesh.visible = false;
-      scene.add(mesh);
+      const container = new THREE.Group();
+      container.visible = false;
+      scene.add(container);
 
       this.wingmen.push({
-        name: `Kanat ${i + 2}`,
-        mesh,
+        name: `Wing ${i + 2}`,
+        mesh: container,
+        modelLoaded: false,
+        modelKey: keys[i],
         localOffset: offsets[i],
         fireCooldown: 0.9 + i * 0.5,
       });
+
+      this._initWingmanModel(this.wingmen[i]);
     }
+  }
+
+  async _initWingmanModel(w) {
+    const model = await createHistoricalModel(w.modelKey, { inFlight: true });
+    w.mesh.add(model);
+    w.propeller = model.userData.propeller;
+    w.modelLoaded = true;
   }
 
   spawnWithPlayer(playerAircraft) {
@@ -64,7 +76,6 @@ export class WingmenManager {
       const w = this.wingmen[i];
       if (!w.mesh.visible) continue;
 
-      // Gentle dynamic weave in V-formation
       const weave = new THREE.Vector3(
         Math.sin(elapsed * 1.4 + i * 2.1) * 1.6,
         Math.cos(elapsed * 1.8 + i * 1.3) * 0.9,
@@ -79,24 +90,20 @@ export class WingmenManager {
 
       w.mesh.position.lerp(desiredPos, Math.min(1, dt * 4.5));
       w.mesh.quaternion.slerp(pQuat, Math.min(1, dt * 5.2));
-      w.mesh.rotateZ(playerAircraft.bank * 0.04);
+      w.mesh.rotateZ(playerAircraft.bank * 0.45);
 
-      if (w.mesh.userData.propeller) {
-        w.mesh.userData.propeller.rotation.z += dt * 30;
+      if (w.propeller) {
+        w.propeller.rotation.z += dt * 30;
       }
 
-      // Visual support tracer bursts toward nearest live target within 260m
       w.fireCooldown -= dt;
       if (w.fireCooldown <= 0 && activeTargets && activeTargets.length > 0) {
         const nearest = activeTargets.find(
           (t) => t.alive && t.position.distanceTo(w.mesh.position) < 260
         );
         if (nearest) {
-          w.fireCooldown = 0.65 + Math.random() * 0.6;
-          const dir = nearest.position
-            .clone()
-            .sub(w.mesh.position)
-            .normalize();
+          w.fireCooldown = 0.7 + Math.random() * 0.6;
+          const dir = nearest.position.clone().sub(w.mesh.position).normalize();
           const trMesh = new THREE.Mesh(this.tracerGeo, this.tracerMat);
           trMesh.position.copy(w.mesh.position);
           trMesh.lookAt(nearest.position);

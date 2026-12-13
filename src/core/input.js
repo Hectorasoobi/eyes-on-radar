@@ -1,5 +1,5 @@
-// Unified PC (Keyboard + Mouse) and Mobile (Multi-touch Virtual Joystick + Action Buttons) input layer.
-// Flight and Weapons modules read only normalized axes and flags — zero platform branching.
+// Unified WASD + Mouse + Mobile Touch Input Layer.
+// Primary flight controls use WASD (W/S elevator pitch, A/D aileron roll), with Arrow keys mirrored.
 
 export class InputManager {
   constructor() {
@@ -7,10 +7,11 @@ export class InputManager {
     this.invertY = false;
     this.mouseFireLeft = false;
     this.mouseFireRight = false;
+    this.primaryTapQueued = false;
+    this.secondaryTapQueued = false;
 
-    // Virtual mobile joystick state
     this.touchPitch = 0;
-    this.touchTurn = 0;
+    this.touchRoll = 0;
     this.touchBomb = false;
     this.touchGun = false;
     this.touchBoost = false;
@@ -18,7 +19,6 @@ export class InputManager {
     this.joystickPointerId = null;
     this.joystickOrigin = { x: 0, y: 0 };
 
-    this.rollImpulse = 0;
     this.pausePressed = false;
     this.enabled = false;
 
@@ -31,9 +31,9 @@ export class InputManager {
         if (this.enabled) e.preventDefault();
       }
       if (!this.keys.has(e.code)) {
-        if (e.code === 'KeyQ') this.rollImpulse = 1;
-        if (e.code === 'KeyE') this.rollImpulse = -1;
         if (e.code === 'Escape' || e.code === 'KeyP') this.pausePressed = true;
+        if (e.code === 'Space' && this.enabled) this.primaryTapQueued = true;
+        if ((e.code === 'KeyF' || e.code === 'KeyJ') && this.enabled) this.secondaryTapQueued = true;
       }
       this.keys.add(e.code);
     });
@@ -51,15 +51,21 @@ export class InputManager {
       this.touchBoost = false;
       this.touchBrake = false;
       this.touchPitch = 0;
-      this.touchTurn = 0;
+      this.touchRoll = 0;
     });
   }
 
   bindCanvasPointer(canvas) {
     canvas.addEventListener('pointerdown', (e) => {
       if (!this.enabled || e.pointerType === 'touch') return;
-      if (e.button === 0) this.mouseFireLeft = true;
-      if (e.button === 2) this.mouseFireRight = true;
+      if (e.button === 0) {
+        this.mouseFireLeft = true;
+        this.primaryTapQueued = true;
+      }
+      if (e.button === 2) {
+        this.mouseFireRight = true;
+        this.secondaryTapQueued = true;
+      }
     });
 
     window.addEventListener('pointerup', (e) => {
@@ -72,7 +78,6 @@ export class InputManager {
     });
   }
 
-  // Binds the responsive mobile touch overlay elements rendered inside the Combat HUD
   bindMobileControls(container) {
     if (!container) return;
     const stickZone = container.querySelector('#touch-joystick');
@@ -102,7 +107,7 @@ export class InputManager {
       const releaseStick = (e) => {
         if (e.pointerId !== this.joystickPointerId) return;
         this.joystickPointerId = null;
-        this.touchTurn = 0;
+        this.touchRoll = 0;
         this.touchPitch = 0;
         stickKnob.style.transform = 'translate(-50%, -50%)';
       };
@@ -143,8 +148,7 @@ export class InputManager {
     const nx = dist > 4 ? (Math.cos(angle) * clamped) / maxRadius : 0;
     const ny = dist > 4 ? (Math.sin(angle) * clamped) / maxRadius : 0;
 
-    this.touchTurn = nx;
-    // Pushing joystick up -> negative dy -> climb (+pitch) unless invertY is active
+    this.touchRoll = nx;
     this.touchPitch = -ny;
     knob.style.transform = `translate(calc(-50% + ${nx * maxRadius}px), calc(-50% + ${ny * maxRadius}px))`;
   }
@@ -157,15 +161,20 @@ export class InputManager {
 
   setEnabled(enabled) {
     this.enabled = enabled;
+    if (enabled && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     if (!enabled) {
       this.mouseFireLeft = false;
       this.mouseFireRight = false;
+      this.primaryTapQueued = false;
+      this.secondaryTapQueued = false;
       this.touchBomb = false;
       this.touchGun = false;
       this.touchBoost = false;
       this.touchBrake = false;
       this.touchPitch = 0;
-      this.touchTurn = 0;
+      this.touchRoll = 0;
     }
   }
 
@@ -173,12 +182,11 @@ export class InputManager {
     if (!this.enabled) {
       return {
         pitch: 0,
-        turn: 0,
+        roll: 0,
         boost: false,
         brake: false,
         fireBomb: false,
         fireGun: false,
-        rollImpulse: 0,
       };
     }
 
@@ -186,13 +194,13 @@ export class InputManager {
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) kbPitch += 1;
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) kbPitch -= 1;
 
-    let kbTurn = 0;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) kbTurn += 1;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) kbTurn -= 1;
+    let kbRoll = 0;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) kbRoll += 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) kbRoll -= 1;
 
     const rawPitch = Math.max(-1, Math.min(1, kbPitch + this.touchPitch));
     const pitch = this.invertY ? -rawPitch : rawPitch;
-    const turn = Math.max(-1, Math.min(1, kbTurn + this.touchTurn));
+    const roll = Math.max(-1, Math.min(1, kbRoll + this.touchRoll));
 
     const boost =
       this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchBoost;
@@ -202,27 +210,28 @@ export class InputManager {
       this.keys.has('KeyC') ||
       this.touchBrake;
 
-    const primaryFire = this.keys.has('Space') || this.mouseFireLeft;
-    const secondaryFire = this.keys.has('KeyF') || this.keys.has('KeyJ') || this.mouseFireRight;
+    const primaryTap = this.primaryTapQueued;
+    const secondaryTap = this.secondaryTapQueued;
+    this.primaryTapQueued = false;
+    this.secondaryTapQueued = false;
 
-    // In Air Intercept, Space/Left-Click conveniently fires guns so non-gamer players never get confused!
+    const primaryFire = this.keys.has('Space') || this.mouseFireLeft || primaryTap;
+    const secondaryFire =
+      this.keys.has('KeyF') || this.keys.has('KeyJ') || this.mouseFireRight || secondaryTap;
+
     const isAirMission = missionType === 'AIR_INTERCEPT';
     const fireBomb = isAirMission ? this.touchBomb : primaryFire || this.touchBomb;
     const fireGun = isAirMission
       ? primaryFire || secondaryFire || this.touchGun
       : secondaryFire || this.touchGun;
 
-    const rollImpulse = this.rollImpulse;
-    this.rollImpulse = 0;
-
     return {
       pitch,
-      turn,
+      roll,
       boost,
       brake,
       fireBomb,
       fireGun,
-      rollImpulse,
     };
   }
 }
