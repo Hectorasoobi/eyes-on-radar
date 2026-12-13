@@ -4,11 +4,11 @@
 import { AIRCRAFT_CATALOG, RESEARCH_TREE } from '../config.js';
 import { eventBus } from './eventBus.js';
 
-const STORAGE_KEY = 'eyes_on_radar_save_v3';
+const STORAGE_KEY = 'eyes_on_radar_save_v4';
 
 function createDefaultSave() {
   return {
-    selectedAircraftId: 'spitfire_mk7',
+    selectedAircraftId: 'bf109_g14',
     activeResearchId: 'fuselage_repair',
     freeRp: 0,
     totalRpEarned: 0,
@@ -187,7 +187,7 @@ export class ProgressionManager {
   getSelectedAircraft() {
     const id = this.isAircraftUnlocked(this.state.selectedAircraftId)
       ? this.state.selectedAircraftId
-      : 'spitfire_mk7';
+      : 'bf109_g14';
     return AIRCRAFT_CATALOG[id];
   }
 
@@ -215,7 +215,7 @@ export class ProgressionManager {
   }
 
   getEffectiveAircraftStats(aircraftId = this.state.selectedAircraftId) {
-    const base = (AIRCRAFT_CATALOG[aircraftId] || AIRCRAFT_CATALOG.spitfire_mk7).stats;
+    const base = (AIRCRAFT_CATALOG[aircraftId] || AIRCRAFT_CATALOG.bf109_g14).stats;
     const stats = { ...base };
 
     for (const node of RESEARCH_TREE) {

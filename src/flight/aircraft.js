@@ -25,7 +25,7 @@ export class PlayerAircraft {
     this.activeMesh = null;
     this.loadSeq = 0;
 
-    this.stats = { ...AIRCRAFT_CATALOG.spitfire_mk7.stats };
+    this.stats = { ...AIRCRAFT_CATALOG.bf109_g14.stats };
 
     this.yaw = 0;
     this.pitch = 0;
@@ -54,7 +54,7 @@ export class PlayerAircraft {
     this.maxHp = stats.maxHp;
     this.hp = stats.maxHp;
 
-    const spec = AIRCRAFT_CATALOG[aircraftId] || AIRCRAFT_CATALOG.spitfire_mk7;
+    const spec = AIRCRAFT_CATALOG[aircraftId] || AIRCRAFT_CATALOG.bf109_g14;
     if (this.aircraftId === spec.id && this.activeMesh) return;
 
     this.aircraftId = spec.id;
@@ -241,6 +241,10 @@ export class PlayerAircraft {
       if (this.activeMesh.userData.propeller) {
         const rpm = this.isBoosting ? 42 : this.isBraking ? 18 : 29;
         this.activeMesh.userData.propeller.rotation.z += dt * rpm;
+      }
+      if (this.activeMesh.userData.propellerRear) {
+        const rpm = this.isBoosting ? 42 : this.isBraking ? 18 : 29;
+        this.activeMesh.userData.propellerRear.rotation.z -= dt * rpm;
       }
       if (this.activeMesh.userData.afterburner) {
         const targetScale = this.isBoosting ? 1.65 : this.isBraking ? 0.45 : 0.95;

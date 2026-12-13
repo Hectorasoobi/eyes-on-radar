@@ -9,6 +9,14 @@ export const PSX_SHARED_UNIFORMS = {
 };
 
 export const PSX_PRESETS = {
+  ps1_450p: {
+    key: 'ps1_450p',
+    label: 'PS1 450p',
+    targetHeight: 450,
+    colorSteps: 44.0,
+    ditherStrength: 0.65,
+    snapScale: 0.96,
+  },
   ps1_cinematic: {
     key: 'ps1_cinematic',
     label: 'PS1 300p',
@@ -35,7 +43,7 @@ export const PSX_PRESETS = {
   },
 };
 
-const PRESET_ORDER = ['ps1_cinematic', 'ps1_classic', 'modern_hd'];
+const PRESET_ORDER = ['ps1_450p', 'ps1_cinematic', 'ps1_classic', 'modern_hd'];
 
 export function applyPsxMaterial(materialOrArray, { snap = true } = {}) {
   if (!materialOrArray) return materialOrArray;
@@ -142,14 +150,14 @@ const POST_FRAGMENT_SHADER = /* glsl */ `
 export class PsxRenderPipeline {
   constructor(renderer) {
     this.renderer = renderer;
-    this.modeKey = 'ps1_cinematic';
+    this.modeKey = 'ps1_450p';
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.jitterEnabled = !this.reducedMotion;
 
     this.width = window.innerWidth;
     this.height = window.innerHeight;
-    this.lowWidth = 480;
-    this.lowHeight = 300;
+    this.lowWidth = 720;
+    this.lowHeight = 450;
 
     const rtType = renderer.capabilities.isWebGL2 ? THREE.HalfFloatType : THREE.UnsignedByteType;
     this.psxTarget = new THREE.WebGLRenderTarget(this.lowWidth, this.lowHeight, {
@@ -180,12 +188,16 @@ export class PsxRenderPipeline {
     this.postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), quadMat);
     this.postScene.add(this.postQuad);
 
+    // Initialize shader uniforms with ps1_450p defaults before _applyPreset()
+    this.postUniforms.uColorSteps.value = PSX_PRESETS.ps1_450p.colorSteps;
+    this.postUniforms.uDitherStrength.value = PSX_PRESETS.ps1_450p.ditherStrength;
+
     this._applyPreset();
     this.resize(this.width, this.height);
   }
 
   _applyPreset() {
-    const preset = PSX_PRESETS[this.modeKey] || PSX_PRESETS.ps1_cinematic;
+    const preset = PSX_PRESETS[this.modeKey] || PSX_PRESETS.ps1_450p;
     this.postUniforms.uColorSteps.value = preset.colorSteps;
     this.postUniforms.uDitherStrength.value = preset.ditherStrength;
     const activeJitter =
@@ -213,13 +225,13 @@ export class PsxRenderPipeline {
   }
 
   getModeLabel() {
-    return (PSX_PRESETS[this.modeKey] || PSX_PRESETS.ps1_cinematic).label;
+    return (PSX_PRESETS[this.modeKey] || PSX_PRESETS.ps1_450p).label;
   }
 
   resize(width, height) {
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
-    const preset = PSX_PRESETS[this.modeKey] || PSX_PRESETS.ps1_cinematic;
+    const preset = PSX_PRESETS[this.modeKey] || PSX_PRESETS.ps1_450p;
 
     if (this.modeKey === 'modern_hd') {
       const isMobile =

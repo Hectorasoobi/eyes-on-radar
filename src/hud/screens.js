@@ -69,7 +69,7 @@ function renderResearchModal(activeTab = 'mods') {
             <div class="wt-pill">Free RP: <strong>${snap.freeRp}</strong></div>
             <div class="wt-tab-group">
               <button class="wt-btn wt-btn--sm ${activeTab === 'mods' ? 'is-selected' : ''}" data-rp-tab="mods" type="button">Modifications</button>
-              <button class="wt-btn wt-btn--sm ${activeTab === 'radar' ? 'is-selected' : ''}" data-rp-tab="radar" type="button">Radar &amp; 1950s Jets</button>
+              <button class="wt-btn wt-btn--sm ${activeTab === 'radar' ? 'is-selected' : ''}" data-rp-tab="radar" type="button">Radar &amp; 1944–45 Aircraft</button>
             </div>
             <button class="wt-btn wt-btn--sm" id="btn-close-rp" type="button">✕</button>
           </div>
@@ -103,7 +103,7 @@ function renderResearchModal(activeTab = 'mods') {
                     </div>
                   </div>
                   <div class="wt-mods-col">
-                    <div class="wt-col-head">1950s Early Jet Research</div>
+                    <div class="wt-col-head">1944–1945 Luftwaffe Tech Tree</div>
                     <div class="wt-mods-list">
                       ${aircraftNodes.map((n) => renderNodeCard(n, snap.freeRp)).join('')}
                     </div>
@@ -146,7 +146,7 @@ export function renderHangarScreen(
           <img class="wt-brand-emblem" src="./images/squadron-emblem.jpg" alt="Squadron Emblem" />
           <div>
             <div class="wt-brand-title">EYES ON RADAR</div>
-            <div class="wt-brand-sub">1943–1950 · Airfield Hangar</div>
+            <div class="wt-brand-sub">1940–1945 · Luftwaffe Airfield Hangar</div>
           </div>
         </div>
 
@@ -159,7 +159,7 @@ export function renderHangarScreen(
           <div class="wt-pill">Free RP: <strong>${snap.freeRp}</strong></div>
           <div class="wt-pill">Total RP: <strong>${snap.totalRpEarned}</strong></div>
           <button class="wt-btn wt-btn--sm" id="btn-gfx-mode" type="button">
-            GFX: ${handlers.getGraphicsLabel ? handlers.getGraphicsLabel() : 'PS1 300p'}
+            GFX: ${handlers.getGraphicsLabel ? handlers.getGraphicsLabel() : 'PS1 450p'}
           </button>
           <button class="wt-btn wt-btn--sm" id="btn-mute-hangar" type="button">
             ${handlers.isMuted() ? 'Sound: OFF' : 'Sound: ON'}

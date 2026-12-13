@@ -23,12 +23,12 @@ export class AlliedSquadronManager {
     const isNaval = missionType === MISSION_TYPES.NAVAL_STRIKE;
     const specs = isNaval
       ? [
-          { key: 'spitfire_mk7', name: 'Allied Strike 1', cx: contact.centerX + 45, cz: contact.centerZ - 40, rx: 165, rz: 145, alt: 78, speed: 0.24, phase: 0.4 },
-          { key: 'spitfire_mk7', name: 'Allied Strike 2', cx: contact.centerX - 35, cz: contact.centerZ + 55, rx: 185, rz: 155, alt: 92, speed: -0.21, phase: 2.3 },
+          { key: 'fw190_a8', name: 'Staffel Eins 1', cx: contact.centerX + 45, cz: contact.centerZ - 40, rx: 165, rz: 145, alt: 78, speed: 0.24, phase: 0.4 },
+          { key: 'bf109_g14', name: 'Staffel Eins 2', cx: contact.centerX - 35, cz: contact.centerZ + 55, rx: 185, rz: 155, alt: 92, speed: -0.21, phase: 2.3 },
         ]
       : [
-          { key: 'f86_sabre', name: 'Allied Patrol 1', cx: contact.centerX + 60, cz: contact.centerZ + 40, rx: 220, rz: 165, alt: 146, speed: 0.26, phase: 1.1 },
-          { key: 'spitfire_mk7', name: 'Allied Patrol 2', cx: contact.centerX - 70, cz: contact.centerZ - 35, rx: 210, rz: 175, alt: 128, speed: -0.23, phase: 3.6 },
+          { key: 'bf109_g14', name: 'Jagdgeschwader 1', cx: contact.centerX + 60, cz: contact.centerZ + 40, rx: 220, rz: 165, alt: 146, speed: 0.26, phase: 1.1 },
+          { key: 'fw190_a8', name: 'Jagdgeschwader 2', cx: contact.centerX - 70, cz: contact.centerZ - 35, rx: 210, rz: 175, alt: 128, speed: -0.23, phase: 3.6 },
         ];
 
     for (let i = 0; i < specs.length; i += 1) {
@@ -93,6 +93,9 @@ export class AlliedSquadronManager {
 
       if (a.mesh.userData.propeller) {
         a.mesh.userData.propeller.rotation.z += dt * 32;
+      }
+      if (a.mesh.userData.propellerRear) {
+        a.mesh.userData.propellerRear.rotation.z -= dt * 32;
       }
 
       a.fireCooldown -= dt;

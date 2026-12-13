@@ -19,10 +19,10 @@ export class CameraRig {
     this.mode = 'HANGAR_ORBIT';
 
     // Aircraft-only orbit parameters (strictly pivoted on the Hangar aircraft at y=0)
-    this.hangarYaw = 0.68;
-    this.hangarPitch = 0.24;
-    this.hangarDist = 14.5;
-    this.hangarTarget = new THREE.Vector3(0, 1.6, 0);
+    this.hangarYaw = 0.72;
+    this.hangarPitch = 0.23;
+    this.hangarDist = 13.8;
+    this.hangarTarget = new THREE.Vector3(0, 1.5, 0);
 
     // Inside-Tent Wooden Map Table view
     this.tentCamPos = new THREE.Vector3(TENT_ORIGIN.x, TENT_ORIGIN.y + 11.4, TENT_ORIGIN.z + 6.4);

@@ -166,7 +166,15 @@ export function createSkyAndOcean(scene) {
   const sunDirection = new THREE.Vector3(-0.72, 0.21, -0.66).normalize();
 
   const sunLight = new THREE.DirectionalLight(0xffcfa0, 2.65);
-  sunLight.position.copy(sunDirection).multiplyScalar(420);
+  sunLight.position.copy(sunDirection).multiplyScalar(320);
+  sunLight.shadow.mapSize.set(512, 512);
+  sunLight.shadow.camera.left = -26;
+  sunLight.shadow.camera.right = 26;
+  sunLight.shadow.camera.top = 26;
+  sunLight.shadow.camera.bottom = -26;
+  sunLight.shadow.camera.near = 140;
+  sunLight.shadow.camera.far = 520;
+  sunLight.shadow.bias = -0.0008;
   scene.add(sunLight);
 
   const hemiLight = new THREE.HemisphereLight(0xa4c8eb, 0x364234, 1.35);
@@ -278,12 +286,13 @@ export function createSkyAndOcean(scene) {
       skyUniforms.uCloudLight.value.set('#ffdcb4');
       skyUniforms.uCloudShadow.value.set('#5a627d');
 
-      sunLight.position.copy(sunDirection).multiplyScalar(420);
-      sunLight.color.setHex(0xffd2a4);
-      sunLight.intensity = 2.65;
-      hemiLight.color.setHex(0xa8ccf0);
-      hemiLight.groundColor.setHex(0x3b4838);
-      hemiLight.intensity = 1.38;
+      sunLight.position.set(170, 145, 220);
+      sunLight.color.setHex(0xffd6ac);
+      sunLight.intensity = 2.75;
+      sunLight.castShadow = true;
+      hemiLight.color.setHex(0xb4d6f4);
+      hemiLight.groundColor.setHex(0x465442);
+      hemiLight.intensity = 1.55;
       oceanMesh.visible = false;
       cloudGroup.visible = true;
     } else {
@@ -302,6 +311,7 @@ export function createSkyAndOcean(scene) {
       sunLight.position.copy(sunDirection).multiplyScalar(420);
       sunLight.color.setHex(0xffbe7a);
       sunLight.intensity = 2.6;
+      sunLight.castShadow = false;
       hemiLight.color.setHex(0xffc694);
       hemiLight.groundColor.setHex(0x24344c);
       hemiLight.intensity = 1.35;

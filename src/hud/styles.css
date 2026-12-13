@@ -394,11 +394,11 @@ body {
   transition: width 0.7s ease;
 }
 
-/* Crew Aircraft Lineup Cards */
+/* Crew Aircraft Lineup Cards (5-plane Luftwaffe Dock) */
 .wt-lineup {
   pointer-events: auto;
   display: grid;
-  grid-template-columns: repeat(4, minmax(150px, 210px));
+  grid-template-columns: repeat(5, minmax(132px, 196px));
   gap: 6px;
 }
 
@@ -1620,6 +1620,10 @@ body {
 
   .wt-lineup {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .wt-lineup .wt-slot:last-child {
+    grid-column: 1 / -1;
   }
 
   .wt-mods-columns {
