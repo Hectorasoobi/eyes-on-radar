@@ -1,0 +1,19 @@
+{
+  "name": "eyes-on-radar",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "1940s-1950s low-poly 3D arcade flight and radar command web game built with Three.js and Howler.js.",
+  "scripts": {
+    "dev": "node ./node_modules/vite/bin/vite.js",
+    "build": "node ./node_modules/vite/bin/vite.js build",
+    "preview": "node ./node_modules/vite/bin/vite.js preview --port 4173"
+  },
+  "dependencies": {
+    "howler": "^2.2.4",
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "vite": "^6.1.0"
+  }
+}

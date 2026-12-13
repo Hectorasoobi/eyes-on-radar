@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>EYES ON RADAR — 1940'lar 3D Hava &amp; Radar Komuta Oyunu</title>
+    <meta
+      name="description"
+      content="1940'lar-1950'ler atmosferinde 3D hava üssü hangarı, CRT radar komuta masası, GTA tarzı sinematik geçiş ve arcade hava-deniz görevleri."
+    />
+
+    <!-- Open Graph / Exhibition Share Card -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="EYES ON RADAR — 1940'lar 3D Hava &amp; Radar Oyunu" />
+    <meta
+      property="og:description"
+      content="Radar çadırından düşman filolarını yakala, 3 adımlı sinematik geçişle uçağına atla ve araştırma puanlarıyla (RP) 1950'ler jetine ulaş."
+    />
+    <meta property="og:image" content="./images/share-card.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="./images/share-card.jpg" />
+
+    <!-- Google Fonts (Turkish latin-ext verified: Şş Ğğ İı Öö Üü Çç) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <canvas id="game-canvas" aria-label="Eyes On Radar 3D Oyun Sahnesi"></canvas>
+
+    <!-- Main UI Overlay Root (Hangar, Radar Room, Combat HUD, Debrief) -->
+    <div id="ui-root"></div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
