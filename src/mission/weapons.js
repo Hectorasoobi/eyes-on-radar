@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { COLORS, FLIGHT, MISSION_TYPES } from '../config.js';
-import { getTerrainHeight } from '../world/islands.js';
+import { getTerrainHeight } from '../world/terrain.js';
 import { eventBus } from '../core/eventBus.js';
 
 const BULLET_SPEED = 270;

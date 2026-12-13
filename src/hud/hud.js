@@ -1,9 +1,64 @@
-// Minimal, authentic War Thunder-style English Combat HUD:
-// Clean top-left telemetry (THR / IAS / ALT / HDG / WPN / HULL), center gunsight & hitmarker,
-// target diamonds, green lead indicator, minimal Eagle Control radio strip, and mobile controls.
+// Authentic War Thunder Combat HUD:
+// - Top-left crisp green/white telemetry (THR, IAS, ALT, HDG, BOMB/GUNS)
+// - Top-center Blue vs Red Ticket Bar + timer
+// - Top-right live 2D Circular Minimap (Mainland coastline + white player arrow + blue allies + red enemies)
+// - Dual Mouse Aim Circle + Bore Crosshair (+) with connecting vector line
+// - Bottom-left Aircraft Hull Wireframe Silhouette + Kill Feed Pop-up + Mobile Controls
 
 import * as THREE from 'three';
 import { MISSION_TYPES } from '../config.js';
+import { getTerrainHeight } from '../world/terrain.js';
+
+function bakeMinimapBase() {
+  const size = 136;
+  const off = document.createElement('canvas');
+  off.width = size;
+  off.height = size;
+  const ctx = off.getContext('2d');
+  const cx = size / 2;
+  const cy = size / 2;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, cx - 2, 0, Math.PI * 2);
+  ctx.clip();
+
+  const img = ctx.createImageData(size, size);
+  const halfWorld = 820;
+  for (let py = 0; py < size; py += 1) {
+    const wz = ((py / size) * 2 - 1) * halfWorld;
+    for (let px = 0; px < size; px += 1) {
+      const wx = ((px / size) * 2 - 1) * halfWorld;
+      const h = getTerrainHeight(wx, wz);
+      const idx = (py * size + px) * 4;
+      if (h <= 0) {
+        img.data[idx] = 22;
+        img.data[idx + 1] = 52;
+        img.data[idx + 2] = 84;
+      } else if (h > 95) {
+        img.data[idx] = 148;
+        img.data[idx + 1] = 158;
+        img.data[idx + 2] = 166;
+      } else {
+        img.data[idx] = 68;
+        img.data[idx + 1] = 92;
+        img.data[idx + 2] = 60;
+      }
+      img.data[idx + 3] = 225;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  // Subtle radar rings
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(cx, cy, cx * 0.5, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.restore();
+  return off;
+}
 
 export class CombatHud {
   constructor(rootEl, { onPause, onToggleMute }) {
@@ -13,12 +68,18 @@ export class CombatHud {
 
     this.el = null;
     this.markersLayer = null;
+    this.minimapCanvas = null;
+    this.minimapCtx = null;
+    this.minimapBase = bakeMinimapBase();
+
     this.hitmarkerTimer = 0;
     this.radioTimer = 0;
+    this.killFeedTimer = 0;
     this.forceMobileControls = false;
 
     this._projVec = new THREE.Vector3();
     this._leadVec = new THREE.Vector3();
+    this._boreWorld = new THREE.Vector3();
   }
 
   mount(missionType, isMuted) {
@@ -29,49 +90,60 @@ export class CombatHud {
 
     const controlHint =
       missionType === MISSION_TYPES.NAVAL_STRIKE
-        ? 'W/S: Pitch · A/D: Roll · SPACE/LMB: Drop Bomb · F/RMB: Guns · SHIFT: WEP · CTRL: Airbrake'
-        : 'W/S: Pitch · A/D: Roll · SPACE/LMB: Cannons · SHIFT: WEP · CTRL: Airbrake';
+        ? 'MOUSE: Aim · WASD: Pitch/Roll · LMB: Cannons · SPACE/RMB: Bomb · WHEEL/SHIFT: Throttle'
+        : 'MOUSE: Aim · WASD: Pitch/Roll · LMB/SPACE: Cannons · WHEEL/SHIFT: Throttle · CTRL: Brake';
 
     this.root.innerHTML = `
       <div class="combat-hud">
         <div class="markers-layer" id="markers-layer"></div>
 
-        <div class="center-sight">
-          <div class="gunsight-ring"></div>
-          <div class="gunsight-dot"></div>
+        <!-- War Thunder Dual Mouse Aim Circle + Bore Crosshair Connector -->
+        <svg class="aim-overlay" id="aim-overlay" aria-hidden="true">
+          <line id="aim-connector" x1="50%" y1="50%" x2="50%" y2="50%" stroke="rgba(255,255,255,0.28)" stroke-width="1.2" stroke-dasharray="4 4" />
+        </svg>
+
+        <div class="mouse-aim-circle ${isTouch ? 'is-hidden' : ''}" id="mouse-aim-circle"></div>
+
+        <div class="bore-sight" id="bore-sight">
+          <div class="bore-plus"></div>
           <div class="hitmarker" id="hud-hitmarker"></div>
         </div>
 
-        <!-- War Thunder Top-Left Crisp Telemetry Block -->
+        <!-- Top-Left War Thunder Crisp Telemetry -->
         <div class="wt-telemetry">
-          <div class="wt-tel-row"><span>THR</span><strong id="hud-thr">82%</strong></div>
+          <div class="wt-tel-row"><span>THR</span><strong id="hud-thr">85%</strong></div>
           <div class="wt-tel-row"><span>IAS</span><strong id="hud-ias">000 km/h</strong></div>
           <div class="wt-tel-row"><span>ALT</span><strong id="hud-alt">000 m</strong></div>
           <div class="wt-tel-row"><span>HDG</span><strong id="hud-hdg">000°</strong></div>
           <div class="wt-tel-row"><span>${missionType === MISSION_TYPES.NAVAL_STRIKE ? 'BOMB' : 'GUNS'}</span><strong id="hud-wpn">RDY</strong></div>
-          <div class="wt-hp-bar">
-            <span>HULL</span>
-            <div class="hp-track"><div class="hp-fill" id="hud-hp-fill" style="width:100%"></div></div>
-            <strong id="hud-hp-val">100</strong>
+        </div>
+
+        <!-- Top-Center War Thunder Blue vs Red Ticket Bar -->
+        <div class="wt-tickets-wrap">
+          <div class="wt-tickets-row">
+            <span class="wt-tickets-tag is-blue">ALLIES</span>
+            <div class="wt-ticket-bar">
+              <div class="wt-ticket-blue" id="ticket-blue" style="width:100%"></div>
+            </div>
+            <span class="wt-timer-badge" id="hud-timer">00:00</span>
+            <div class="wt-ticket-bar is-right">
+              <div class="wt-ticket-red" id="ticket-red" style="width:100%"></div>
+            </div>
+            <span class="wt-tickets-tag is-red">HOSTILES <em id="hud-tgt-count">0/0</em></span>
           </div>
+          <div class="hud-warnings" id="hud-warnings"></div>
         </div>
 
-        <!-- Top-Center Objective Strip -->
-        <div class="wt-obj-strip">
-          <span>${missionType === MISSION_TYPES.NAVAL_STRIKE ? 'NAVAL STRIKE' : 'AIR INTERCEPT'}</span>
-          <strong>TARGETS <em id="hud-tgt-count">0/0</em></strong>
-          <span id="hud-timer">00:00</span>
+        <!-- Top-Right Live Tactical Minimap + Quick Controls -->
+        <div class="wt-topright-hud">
+          <div class="hud-actions">
+            <button class="wt-btn wt-btn--sm" id="hud-btn-mute" type="button">${isMuted ? 'Sound: OFF' : 'Sound: ON'}</button>
+            <button class="wt-btn wt-btn--sm" id="hud-btn-pause" type="button">Menu</button>
+          </div>
+          <canvas class="wt-minimap" id="wt-minimap" width="136" height="136"></canvas>
         </div>
 
-        <!-- Top-Right Utility Controls -->
-        <div class="hud-actions">
-          <button class="wt-btn wt-btn--sm" id="hud-btn-mute" type="button">${isMuted ? 'Sound: OFF' : 'Sound: ON'}</button>
-          <button class="wt-btn wt-btn--sm" id="hud-btn-pause" type="button">Menu</button>
-        </div>
-
-        <div class="hud-warnings" id="hud-warnings"></div>
-
-        <!-- Subtle Eagle Control Radio Strip -->
+        <!-- Eagle Control Radio Strip -->
         <div class="hud-radio" id="hud-radio">
           <img class="hud-radio-avatar" src="./images/radar-operator.jpg" alt="Eagle Control" />
           <div class="hud-radio-body">
@@ -81,6 +153,20 @@ export class CombatHud {
             </div>
             <div class="hud-radio-text" id="hud-radio-text">Radio link active.</div>
           </div>
+        </div>
+
+        <!-- War Thunder Golden Kill-Feed Banner -->
+        <div class="wt-killfeed" id="wt-killfeed">
+          <div class="wt-kill-title" id="kill-title">TARGET DESTROYED</div>
+          <div class="wt-kill-sub" id="kill-sub">+40 RP</div>
+        </div>
+
+        <!-- Bottom-Left Aircraft Damage Silhouette -->
+        <div class="wt-hull-diagram">
+          <svg viewBox="0 0 64 64" width="54" height="54" aria-hidden="true">
+            <path id="hull-svg-path" d="M32 6 L36 22 L58 32 L58 36 L36 34 L35 49 L44 55 L44 58 L32 55 L20 58 L20 55 L29 49 L28 34 L6 36 L6 32 L28 22 Z" fill="#45e68b" fill-opacity="0.32" stroke="#45e68b" stroke-width="2" />
+          </svg>
+          <div class="wt-hull-num"><span>HULL</span><strong id="hud-hp-val">100</strong></div>
         </div>
 
         <div class="hud-bottom-hint">${controlHint}</div>
@@ -102,6 +188,8 @@ export class CombatHud {
 
     this.el = this.root.querySelector('.combat-hud');
     this.markersLayer = this.root.querySelector('#markers-layer');
+    this.minimapCanvas = this.root.querySelector('#wt-minimap');
+    this.minimapCtx = this.minimapCanvas ? this.minimapCanvas.getContext('2d') : null;
 
     this.root.querySelector('#hud-btn-pause')?.addEventListener('click', () => this.onPause?.());
     this.root.querySelector('#hud-btn-mute')?.addEventListener('click', (e) => {
@@ -114,8 +202,18 @@ export class CombatHud {
 
   triggerHitmarker() {
     this.hitmarkerTimer = 0.22;
-    const hm = this.root.querySelector('#hud-hitmarker');
-    if (hm) hm.classList.add('is-active');
+    this.root.querySelector('#hud-hitmarker')?.classList.add('is-active');
+  }
+
+  showKillFeed({ title, subtitle, rpBonus }) {
+    const box = this.root.querySelector('#wt-killfeed');
+    const tEl = this.root.querySelector('#kill-title');
+    const sEl = this.root.querySelector('#kill-sub');
+    if (!box || !tEl || !sEl) return;
+    tEl.textContent = title;
+    sEl.textContent = `${subtitle} · +${rpBonus} RP`;
+    box.classList.add('is-visible');
+    this.killFeedTimer = 3.2;
   }
 
   showRadioMessage(text) {
@@ -127,23 +225,96 @@ export class CombatHud {
     this.radioTimer = 5.5;
   }
 
-  update(dt, { aircraft, camera, missionManager, weapons }) {
+  _drawMinimap(aircraft, allies, targets) {
+    const ctx = this.minimapCtx;
+    if (!ctx) return;
+
+    const size = 136;
+    const cx = size / 2;
+    const cy = size / 2;
+    const halfWorld = 820;
+
+    ctx.clearRect(0, 0, size, size);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, cx - 2, 0, Math.PI * 2);
+    ctx.clip();
+
+    ctx.drawImage(this.minimapBase, 0, 0);
+
+    const toMini = (wx, wz) => ({
+      x: ((wx + halfWorld) / (halfWorld * 2)) * size,
+      y: ((wz + halfWorld) / (halfWorld * 2)) * size,
+    });
+
+    // Blue Allied Squadron Dots
+    ctx.fillStyle = '#5ab4ff';
+    for (const a of allies) {
+      if (!a.alive) continue;
+      const p = toMini(a.position.x, a.position.z);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Red Hostile Target Dots
+    ctx.fillStyle = '#ff4242';
+    for (const t of targets) {
+      if (!t.alive) continue;
+      const p = toMini(t.position.x, t.position.z);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, t.isBoss ? 4.4 : 3.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // White Player Heading Arrow
+    const pp = toMini(aircraft.root.position.x, aircraft.root.position.z);
+    const hdgRad = (aircraft.getHeadingDegrees() * Math.PI) / 180;
+    ctx.save();
+    ctx.translate(pp.x, pp.y);
+    ctx.rotate(hdgRad);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(0, -6);
+    ctx.lineTo(4.5, 5);
+    ctx.lineTo(0, 2.5);
+    ctx.lineTo(-4.5, 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(200, 214, 229, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, cx - 1, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  update(dt, { aircraft, camera, missionManager, weapons, inputManager, allies = [] }) {
     if (!this.el) return;
 
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+
+    // 1. Telemetry & Ticket Bars
     const thrEl = this.root.querySelector('#hud-thr');
     const iasEl = this.root.querySelector('#hud-ias');
     const altEl = this.root.querySelector('#hud-alt');
     const hdgEl = this.root.querySelector('#hud-hdg');
     const wpnEl = this.root.querySelector('#hud-wpn');
-    const hpFill = this.root.querySelector('#hud-hp-fill');
     const hpVal = this.root.querySelector('#hud-hp-val');
+    const hullSvg = this.root.querySelector('#hull-svg-path');
     const tgtEl = this.root.querySelector('#hud-tgt-count');
     const timerEl = this.root.querySelector('#hud-timer');
+    const ticketBlue = this.root.querySelector('#ticket-blue');
+    const ticketRed = this.root.querySelector('#ticket-red');
 
     if (thrEl) {
       const thr = aircraft.getThrottlePercent();
       thrEl.textContent = thr > 100 ? 'WEP' : `${thr}%`;
-      thrEl.style.color = thr > 100 ? '#ff6b4a' : '#e6e2d6';
+      thrEl.style.color = thr > 100 ? '#ff6b4a' : '#8cff9e';
     }
     if (iasEl) iasEl.textContent = `${Math.round(aircraft.speed * 9.2)} km/h`;
     if (altEl) altEl.textContent = `${Math.max(0, Math.round(aircraft.root.position.y * 4))} m`;
@@ -155,23 +326,31 @@ export class CombatHud {
         wpnEl.style.color = weapons.ccipLocked
           ? '#ff4d4d'
           : weapons.bombCooldown <= 0.05
-            ? '#45e68b'
+            ? '#8cff9e'
             : '#ffb86c';
       } else {
         wpnEl.textContent = 'LIVE';
-        wpnEl.style.color = '#45e68b';
+        wpnEl.style.color = '#8cff9e';
       }
     }
 
     const hpPct = Math.max(0, Math.round((aircraft.hp / aircraft.maxHp) * 100));
-    if (hpFill) {
-      hpFill.style.width = `${hpPct}%`;
-      hpFill.style.background = hpPct < 30 ? '#d94336' : hpPct < 60 ? '#ffb86c' : '#45e68b';
-    }
     if (hpVal) hpVal.textContent = String(Math.round(aircraft.hp));
+    if (hullSvg) {
+      const col = hpPct < 35 ? '#d94336' : hpPct < 70 ? '#ffb86c' : '#45e68b';
+      hullSvg.setAttribute('fill', col);
+      hullSvg.setAttribute('stroke', col);
+    }
+
+    if (ticketBlue) ticketBlue.style.width = `${hpPct}%`;
+    const remainingFrac =
+      missionManager.totalTargets > 0
+        ? (missionManager.totalTargets - missionManager.destroyedCount) / missionManager.totalTargets
+        : 1;
+    if (ticketRed) ticketRed.style.width = `${Math.max(0, Math.round(remainingFrac * 100))}%`;
 
     if (tgtEl) {
-      tgtEl.textContent = `${missionManager.destroyedCount}/${missionManager.totalTargets}`;
+      tgtEl.textContent = `${missionManager.totalTargets - missionManager.destroyedCount}/${missionManager.totalTargets}`;
     }
 
     if (timerEl) {
@@ -181,6 +360,38 @@ export class CombatHud {
       timerEl.textContent = `${mm}:${ss}`;
     }
 
+    // 2. Dual Mouse Aim Circle + Bore Crosshair Projection
+    const boreEl = this.root.querySelector('#bore-sight');
+    const mouseCircleEl = this.root.querySelector('#mouse-aim-circle');
+    const connLine = this.root.querySelector('#aim-connector');
+
+    const fwd = aircraft.getForward(new THREE.Vector3());
+    this._boreWorld.copy(aircraft.root.position).addScaledVector(fwd, 180).project(camera);
+    let bx = w / 2;
+    let by = h / 2;
+    if (this._boreWorld.z < 1) {
+      bx = (this._boreWorld.x * 0.5 + 0.5) * w;
+      by = (-this._boreWorld.y * 0.5 + 0.5) * h;
+    }
+    if (boreEl) {
+      boreEl.style.left = `${bx.toFixed(1)}px`;
+      boreEl.style.top = `${by.toFixed(1)}px`;
+    }
+
+    if (mouseCircleEl && inputManager) {
+      const mx = inputManager.mouseAimActive ? inputManager.mouseScreenX : w / 2;
+      const my = inputManager.mouseAimActive ? inputManager.mouseScreenY : h / 2;
+      mouseCircleEl.style.left = `${mx.toFixed(1)}px`;
+      mouseCircleEl.style.top = `${my.toFixed(1)}px`;
+      if (connLine) {
+        connLine.setAttribute('x1', bx.toFixed(1));
+        connLine.setAttribute('y1', by.toFixed(1));
+        connLine.setAttribute('x2', mx.toFixed(1));
+        connLine.setAttribute('y2', my.toFixed(1));
+      }
+    }
+
+    // 3. Warnings, Hitmarker, KillFeed, Radio Timers
     const warnBox = this.root.querySelector('#hud-warnings');
     if (warnBox) {
       const warns = [];
@@ -196,7 +407,12 @@ export class CombatHud {
         this.root.querySelector('#hud-hitmarker')?.classList.remove('is-active');
       }
     }
-
+    if (this.killFeedTimer > 0) {
+      this.killFeedTimer -= dt;
+      if (this.killFeedTimer <= 0) {
+        this.root.querySelector('#wt-killfeed')?.classList.remove('is-visible');
+      }
+    }
     if (this.radioTimer > 0) {
       this.radioTimer -= dt;
       if (this.radioTimer <= 0) {
@@ -204,17 +420,37 @@ export class CombatHud {
       }
     }
 
+    // 4. Live Minimap & Projected Blue Ally / Red Hostile Markers
+    const targets = missionManager.getActiveTargets();
+    this._drawMinimap(aircraft, allies, targets);
+
     if (this.markersLayer) {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      const targets = missionManager.getActiveTargets();
       let html = '';
 
+      // Independent Blue Allied Squadron Markers
+      for (const a of allies) {
+        if (!a.alive) continue;
+        const dist = Math.round(aircraft.root.position.distanceTo(a.position));
+        this._projVec.copy(a.position).add(new THREE.Vector3(0, 4, 0)).project(camera);
+        if (this._projVec.z < 1) {
+          const sx = (this._projVec.x * 0.5 + 0.5) * w;
+          const sy = (-this._projVec.y * 0.5 + 0.5) * h;
+          if (sx > 24 && sx < w - 24 && sy > 24 && sy < h - 24) {
+            html += `
+              <div class="ally-box" style="left:${sx.toFixed(1)}px; top:${sy.toFixed(1)}px;">
+                <div class="ally-chevron"></div>
+                <div class="ally-label">${a.name} · ${dist}m</div>
+              </div>
+            `;
+          }
+        }
+      }
+
+      // Red Hostile Target Markers + Lead Rings + Offscreen Arrows
       for (const t of targets) {
         if (!t.alive) continue;
         const dist = Math.round(aircraft.root.position.distanceTo(t.position));
-        this._projVec.copy(t.position).add(new THREE.Vector3(0, t.isAir ? 4 : 11, 0));
-        this._projVec.project(camera);
+        this._projVec.copy(t.position).add(new THREE.Vector3(0, t.isAir ? 4 : 11, 0)).project(camera);
 
         const inFront = this._projVec.z < 1;
         let sx = (this._projVec.x * 0.5 + 0.5) * w;
@@ -231,7 +467,7 @@ export class CombatHud {
             </div>
           `;
 
-          if (t.isAir && dist < 400) {
+          if (t.isAir && dist < 420) {
             const leadWorld = weapons.computeLeadPoint(aircraft.root.position, t);
             this._leadVec.copy(leadWorld).project(camera);
             if (this._leadVec.z < 1) {

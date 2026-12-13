@@ -440,7 +440,7 @@ export function renderGtaTransitionOverlay(uiRoot, contact) {
       <div class="gta-stamp">
         <div class="gta-kicker">${isAir ? 'SCRAMBLE · AIR INTERCEPT' : 'SCRAMBLE · NAVAL STRIKE'}</div>
         <div class="gta-title">${contact.codename}</div>
-        <div class="gta-sub">SQUADRON AIRBORNE · WING 2 &amp; WING 3 IN FORMATION</div>
+        <div class="gta-sub">SQUADRON AIRBORNE · ALLIED SUPPORT IN SECTOR</div>
       </div>
     </div>
   `;

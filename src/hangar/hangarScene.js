@@ -1,17 +1,17 @@
-// Authentic War Thunder-style 1940s Airfield Hangar centered around the player's parked aircraft.
-// Features concrete tarmac apron, red-and-white angled blast deflector wall, corrugated hangar building,
-// aerial bomb ordnance rack, coastal pines, and a clickable 3D Radar Command Tent.
+// Dedicated War Thunder-style Alpine Daylight Airfield Hangar (independent scenic lobby).
+// Built with real CC0 Kenney/Quaternius airfield props (hangar building, fuel tank, military truck,
+// generator cart, command tent, radar dish, pine & autumn trees), surrounding alpine mountains,
+// red-and-white blast deflector baffle, and aerial bomb rack beside the parked hero aircraft.
 
 import * as THREE from 'three';
 import { AIRCRAFT_CATALOG, COLORS } from '../config.js';
-import { AIRFIELD_DECK_Y } from '../world/islands.js';
-import { createHistoricalModel } from '../core/assets.js';
+import { createHistoricalModel, loadPropModel } from '../core/assets.js';
 
 function flatMat(color, opts = {}) {
   return new THREE.MeshStandardMaterial({
     color,
-    roughness: opts.roughness ?? 0.82,
-    metalness: opts.metalness ?? 0.14,
+    roughness: opts.roughness ?? 0.85,
+    metalness: opts.metalness ?? 0.1,
     flatShading: true,
     emissive: opts.emissive ?? 0x000000,
     emissiveIntensity: opts.emissiveIntensity ?? 0,
@@ -20,35 +20,60 @@ function flatMat(color, opts = {}) {
 
 export function createHangarScene(scene) {
   const root = new THREE.Group();
-  root.position.set(0, AIRFIELD_DECK_Y, 0);
+  root.position.set(0, 0, 0);
 
-  // --- Wide Weathered Concrete Apron & Runway ---
-  const apronMat = flatMat(0x52575e, { roughness: 0.94, metalness: 0.04 });
-  const apron = new THREE.Mesh(new THREE.BoxGeometry(52, 0.2, 52), apronMat);
-  apron.position.set(0, 0.1, -2);
-  root.add(apron);
+  // --- Scenic Alpine Valley Floor & Encircling Snow-Capped Mountain Ring ---
+  const valleyGeo = new THREE.CircleGeometry(460, 48);
+  valleyGeo.rotateX(-Math.PI / 2);
+  const valleyFloor = new THREE.Mesh(valleyGeo, flatMat(0x4b5f3c, { roughness: 0.94 }));
+  valleyFloor.position.y = -0.05;
+  root.add(valleyFloor);
 
-  // Subtle tarmac expansion-joint lines
-  const jointMat = flatMat(0x3a3f46, { roughness: 0.95 });
-  for (let i = -20; i <= 20; i += 8) {
-    const lineX = new THREE.Mesh(new THREE.BoxGeometry(50, 0.22, 0.12), jointMat);
-    lineX.position.set(0, 0.1, i - 2);
-    root.add(lineX);
+  // Distant faceted alpine mountain ring with snow caps (Screenshot 1 backdrop!)
+  const rockMat = flatMat(0x525a63, { roughness: 0.92 });
+  const snowMat = flatMat(0xdce5ee, { roughness: 0.78 });
+  for (let i = 0; i < 28; i += 1) {
+    const a = (i / 28) * Math.PI * 2;
+    const dist = 205 + (i % 3) * 38;
+    const height = 42 + (i % 5) * 16;
+    const radius = 38 + (i % 4) * 12;
 
-    const lineZ = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 50), jointMat);
-    lineZ.position.set(i, 0.1, -2);
-    root.add(lineZ);
+    const peak = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 6), rockMat);
+    peak.position.set(Math.cos(a) * dist, height * 0.45, Math.sin(a) * dist);
+    peak.rotation.y = a * 1.7;
+    root.add(peak);
+
+    const snowCap = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.42, height * 0.42, 6), snowMat);
+    snowCap.position.set(Math.cos(a) * dist, height * 0.75, Math.sin(a) * dist);
+    snowCap.rotation.y = a * 1.7;
+    root.add(snowCap);
   }
 
-  // Main Runway Strip extending behind
-  const runway = new THREE.Mesh(new THREE.BoxGeometry(16, 0.18, 72), flatMat(0x41464d));
-  runway.position.set(-14, 0.09, -8);
+  // --- Concrete Airfield Apron & Expansion Joints ---
+  const apronMat = flatMat(0x64696e, { roughness: 0.92, metalness: 0.04 });
+  const apron = new THREE.Mesh(new THREE.BoxGeometry(74, 0.22, 68), apronMat);
+  apron.position.set(0, 0.08, -4);
+  root.add(apron);
+
+  const jointMat = flatMat(0x494e54, { roughness: 0.95 });
+  for (let i = -30; i <= 30; i += 10) {
+    const jx = new THREE.Mesh(new THREE.BoxGeometry(72, 0.24, 0.14), jointMat);
+    jx.position.set(0, 0.08, i - 4);
+    root.add(jx);
+    const jz = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 66), jointMat);
+    jz.position.set(i, 0.08, -4);
+    root.add(jz);
+  }
+
+  // Taxiway strip leading out
+  const runway = new THREE.Mesh(new THREE.BoxGeometry(18, 0.18, 120), flatMat(0x52575d));
+  runway.position.set(-18, 0.06, -32);
   root.add(runway);
 
-  // --- Aircraft Showcase Anchor at Exact Origin (0, 0, 0) so Orbit Camera pivots cleanly around it ---
+  // --- Parked Hero Aircraft at Exact Origin (0, 0.2, 0) ---
   const aircraftAnchor = new THREE.Group();
   aircraftAnchor.position.set(0, 0.2, 0);
-  aircraftAnchor.rotation.y = 0.55; // Classic 3/4 War Thunder hangar hero angle
+  aircraftAnchor.rotation.y = 0.52;
   root.add(aircraftAnchor);
 
   let activeAircraftId = null;
@@ -63,241 +88,97 @@ export function createHangarScene(scene) {
     activeAircraftId = aircraftId;
     const seq = ++loadSeq;
     const mesh = await createHistoricalModel(spec.modelKey, { inFlight: false });
-    if (seq !== loadSeq) return; // Discard stale async load
+    if (seq !== loadSeq) return;
 
-    if (activeMesh) {
-      aircraftAnchor.remove(activeMesh);
-    }
+    if (activeMesh) aircraftAnchor.remove(activeMesh);
     activeMesh = mesh;
     aircraftAnchor.add(activeMesh);
   }
 
-  // --- Signature Red-and-White Angled Blast Deflector Baffle (War Thunder Screenshot 1!) ---
+  // --- Signature Red-and-White Striped Angled Blast Deflector (Screenshot 1!) ---
   const baffleGroup = new THREE.Group();
-  baffleGroup.position.set(-3.5, 0.2, -13.5);
+  baffleGroup.position.set(-3.2, 0.18, -12.6);
   baffleGroup.rotation.y = 0.22;
   root.add(baffleGroup);
 
-  const redMat = flatMat(0x7d3230, { roughness: 0.78 });
-  const whiteMat = flatMat(0xcac4b8, { roughness: 0.78 });
-  const steelMat = flatMat(0x2f363e, { roughness: 0.65, metalness: 0.45 });
+  const redMat = flatMat(0x7c3432, { roughness: 0.8 });
+  const whiteMat = flatMat(0xcac4b8, { roughness: 0.8 });
+  const steelMat = flatMat(0x323941, { roughness: 0.65, metalness: 0.45 });
 
-  for (let i = 0; i < 14; i += 1) {
+  for (let i = 0; i < 16; i += 1) {
     const panel = new THREE.Mesh(
-      new THREE.BoxGeometry(1.45, 3.6, 0.22),
+      new THREE.BoxGeometry(1.42, 3.8, 0.22),
       i % 2 === 0 ? whiteMat : redMat
     );
-    panel.position.set((i - 6.5) * 1.48, 1.55, 0);
+    panel.position.set((i - 7.5) * 1.46, 1.65, 0);
     panel.rotation.x = -0.34;
     baffleGroup.add(panel);
 
     if (i % 2 === 0) {
-      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.0, 0.18), steelMat);
-      strut.position.set((i - 6.5) * 1.48, 1.35, -0.9);
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.1, 0.18), steelMat);
+      strut.position.set((i - 7.5) * 1.46, 1.4, -0.92);
       strut.rotation.x = 0.36;
       baffleGroup.add(strut);
     }
   }
 
-  // --- Corrugated Aircraft Hangar Building (Background-Left) ---
-  const hangarBldg = new THREE.Group();
-  hangarBldg.position.set(-22, 0.2, -16);
-  hangarBldg.rotation.y = 0.28;
-  root.add(hangarBldg);
-
-  const wallMat = flatMat(0x4f565e, { roughness: 0.8, metalness: 0.32 });
-  const doorMat = flatMat(0x283038, { roughness: 0.75, metalness: 0.38 });
-  const roofMat = flatMat(0x3a424a, { roughness: 0.75, metalness: 0.4 });
-
-  const bldgBody = new THREE.Mesh(new THREE.BoxGeometry(16, 7.6, 18), wallMat);
-  bldgBody.position.y = 3.8;
-  hangarBldg.add(bldgBody);
-
-  const bldgDoor = new THREE.Mesh(new THREE.BoxGeometry(12.5, 6.2, 0.4), doorMat);
-  bldgDoor.position.set(0, 3.1, 9.05);
-  hangarBldg.add(bldgDoor);
-
-  const bldgRoof = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 8.5, 18.4, 8, 1, false, 0, Math.PI), roofMat);
-  bldgRoof.rotation.z = Math.PI / 2;
-  bldgRoof.rotation.y = Math.PI / 2;
-  bldgRoof.scale.set(1, 0.32, 1);
-  bldgRoof.position.y = 7.6;
-  hangarBldg.add(bldgRoof);
-
-  // --- WWII Bomb Ordnance Row on Wooden Chocks (Right of Parked Aircraft, War Thunder style) ---
+  // --- Aerial Bomb Ordnance Row on Wooden Chocks (Screenshot 1!) ---
   const bombGroup = new THREE.Group();
-  bombGroup.position.set(8.2, 0.2, 2.2);
-  bombGroup.rotation.y = -0.35;
+  bombGroup.position.set(8.2, 0.2, 2.5);
+  bombGroup.rotation.y = -0.38;
   root.add(bombGroup);
 
-  const bombBodyMat = flatMat(0x525d49, { roughness: 0.7, metalness: 0.25 });
-  const bombFinMat = flatMat(0x343a3e, { roughness: 0.65, metalness: 0.35 });
+  const bombBodyMat = flatMat(0x55614c, { roughness: 0.72, metalness: 0.22 });
+  const bombFinMat = flatMat(0x343a3e, { roughness: 0.68, metalness: 0.35 });
   const woodMat = flatMat(0x5d442d, { roughness: 0.9 });
 
   for (let b = 0; b < 4; b += 1) {
     const item = new THREE.Group();
-    item.position.set(0, 0.34, (b - 1.5) * 1.15);
+    item.position.set(0, 0.35, (b - 1.5) * 1.15);
 
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 1.55, 8), bombBodyMat);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 1.58, 8), bombBodyMat);
     body.rotation.z = Math.PI / 2;
     item.add(body);
 
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.52, 8), bombBodyMat);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.54, 8), bombBodyMat);
     nose.rotation.z = Math.PI / 2;
-    nose.position.x = -1.0;
+    nose.position.x = -1.02;
     item.add(nose);
 
-    const fins = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.62, 0.62), bombFinMat);
-    fins.position.x = 0.82;
+    const fins = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.64, 0.64), bombFinMat);
+    fins.position.x = 0.84;
     item.add(fins);
 
-    const chock = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.14, 0.56), woodMat);
-    chock.position.y = -0.27;
+    const chock = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.14, 0.56), woodMat);
+    chock.position.y = -0.28;
     item.add(chock);
 
     bombGroup.add(item);
   }
 
-  // --- Pine Trees around Airfield Perimeter ---
-  const treeMat = flatMat(0x2d4232, { roughness: 0.9 });
-  const trunkMat = flatMat(0x4b3828, { roughness: 0.95 });
-  const treePositions = [
-    [-31, 4], [-34, -8], [-28, -28], [-12, -31], [4, -29], [28, -26], [33, -12], [29, 8],
-  ];
-  for (const [tx, tz] of treePositions) {
-    const tree = new THREE.Group();
-    tree.position.set(tx, 0, tz);
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.44, 2.2, 5), trunkMat);
-    trunk.position.y = 1.1;
-    tree.add(trunk);
-    const cone1 = new THREE.Mesh(new THREE.ConeGeometry(2.3, 5.4, 6), treeMat);
-    cone1.position.y = 4.4;
-    tree.add(cone1);
-    const cone2 = new THREE.Mesh(new THREE.ConeGeometry(1.7, 4.2, 6), treeMat);
-    cone2.position.y = 6.8;
-    tree.add(cone2);
-    root.add(tree);
-  }
+  // --- Clickable 3D Command Tent + Rotating Radar Dish Tower ---
+  const tentAnchor = new THREE.Group();
+  tentAnchor.position.set(19.5, 0.2, -10.5);
+  tentAnchor.rotation.y = -0.68;
+  root.add(tentAnchor);
 
-  // --- Clickable 3D Radar Command Tent (Right-Rear of Apron) ---
-  const tentGroup = new THREE.Group();
-  tentGroup.position.set(17.5, 0.2, -10.5);
-  tentGroup.rotation.y = -0.62;
-  root.add(tentGroup);
+  const crtLight = new THREE.PointLight(COLORS.hex.phosphorGreen, 3.2, 14);
+  crtLight.position.set(0, 2.0, 0);
+  tentAnchor.add(crtLight);
 
-  const canvasMat = flatMat(0x64654d, { roughness: 0.92, metalness: 0.04 });
-  const canvasRoofMat = flatMat(0x757459, { roughness: 0.9, metalness: 0.04 });
-  const sandbagMat = flatMat(0x97866b, { roughness: 0.95 });
-  const crtMat = flatMat(COLORS.hex.phosphorGreen, {
-    emissive: COLORS.hex.phosphorGreen,
-    emissiveIntensity: 1.4,
-  });
-  const lanternMat = flatMat(COLORS.hex.amberGold, {
-    emissive: COLORS.hex.amberGold,
-    emissiveIntensity: 1.8,
-  });
+  const warmLight = new THREE.PointLight(COLORS.hex.amberGold, 4.4, 20);
+  warmLight.position.set(0, 2.8, 3.6);
+  tentAnchor.add(warmLight);
 
-  const wallLeft = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.2, 7.6), canvasMat);
-  wallLeft.position.set(-4.0, 1.6, 0);
-  tentGroup.add(wallLeft);
-
-  const wallRight = wallLeft.clone();
-  wallRight.position.x = 4.0;
-  tentGroup.add(wallRight);
-
-  const wallBack = new THREE.Mesh(new THREE.BoxGeometry(8.2, 3.2, 0.35), canvasMat);
-  wallBack.position.set(0, 1.6, -3.7);
-  tentGroup.add(wallBack);
-
-  const roofGeo = new THREE.CylinderGeometry(0.05, 5.9, 8.2, 4, 1);
-  roofGeo.rotateY(Math.PI / 4);
-  roofGeo.scale(1.02, 0.34, 1.0);
-  const roof = new THREE.Mesh(roofGeo, canvasRoofMat);
-  roof.position.set(0, 4.15, 0);
-  tentGroup.add(roof);
-
-  // Map table glimpse & glowing CRT unit inside doorway
-  const innerTable = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.0, 2.2), woodMat);
-  innerTable.position.set(0, 0.5, -1.3);
-  tentGroup.add(innerTable);
-
-  const innerScope = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.85, 0.8), steelMat);
-  innerScope.position.set(-1.3, 1.4, -1.6);
-  tentGroup.add(innerScope);
-
-  const innerScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.6), crtMat);
-  innerScreen.position.set(-1.3, 1.45, -1.19);
-  tentGroup.add(innerScreen);
-
-  const crtLight = new THREE.PointLight(COLORS.hex.phosphorGreen, 3.0, 14);
-  crtLight.position.set(0, 2.0, -0.4);
-  tentGroup.add(crtLight);
-
-  const lanternL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.46, 0.3), lanternMat);
-  lanternL.position.set(-3.7, 2.55, 3.85);
-  tentGroup.add(lanternL);
-  const lanternR = lanternL.clone();
-  lanternR.position.x = 3.7;
-  tentGroup.add(lanternR);
-
-  const warmLight = new THREE.PointLight(COLORS.hex.amberGold, 4.5, 22);
-  warmLight.position.set(0, 3.1, 4.6);
-  tentGroup.add(warmLight);
-
-  for (let i = 0; i < 6; i += 1) {
-    const bag = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.5, 0.7), sandbagMat);
-    bag.position.set(-5.4 + i * 0.4, 0.25 + (i % 2) * 0.4, -2.3 + i * 0.7);
-    bag.rotation.y = 0.4;
-    tentGroup.add(bag);
-  }
-
-  // Rotating Radar Dish Tower beside Command Tent
-  const towerGroup = new THREE.Group();
-  towerGroup.position.set(22.5, 0.2, -17.5);
-  root.add(towerGroup);
-
-  const towerBase = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 2.1, 8.2, 4), steelMat);
-  towerBase.position.y = 4.1;
-  towerGroup.add(towerBase);
-
-  const dishPivot = new THREE.Group();
-  dishPivot.position.set(0, 8.9, 0);
-  towerGroup.add(dishPivot);
-
-  const dishFrame = new THREE.Mesh(
-    new THREE.BoxGeometry(5.6, 2.5, 0.3),
-    flatMat(COLORS.hex.brass, { roughness: 0.5, metalness: 0.6 })
-  );
-  dishPivot.add(dishFrame);
-
-  const dishGrid = new THREE.Mesh(
-    new THREE.BoxGeometry(5.2, 2.1, 0.46),
-    new THREE.MeshBasicMaterial({ color: COLORS.hex.phosphorGreen, wireframe: true })
-  );
-  dishPivot.add(dishGrid);
-
-  // Windsock Pole
-  const sockPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 6.0, 6), steelMat);
-  sockPole.position.set(-13.5, 3.0, 9.5);
-  root.add(sockPole);
-  const windsock = new THREE.Mesh(
-    new THREE.ConeGeometry(0.42, 2.2, 7),
-    flatMat(COLORS.hex.sunsetCoral, { emissive: COLORS.hex.sunsetCoral, emissiveIntensity: 0.2 })
-  );
-  windsock.rotation.z = -Math.PI / 2;
-  windsock.position.set(-12.3, 5.6, 9.5);
-  root.add(windsock);
-
-  // Generous invisible hitbox for Command Tent Raycaster click
   const tentHitbox = new THREE.Mesh(
-    new THREE.BoxGeometry(11.5, 7.8, 11.5),
+    new THREE.BoxGeometry(10.5, 7.2, 10.5),
     new THREE.MeshBasicMaterial({ visible: false })
   );
-  tentHitbox.position.set(0, 3.6, 0.4);
-  tentGroup.add(tentHitbox);
+  tentHitbox.position.set(0, 3.3, 0);
+  tentAnchor.add(tentHitbox);
 
   const tentHoverRing = new THREE.Mesh(
-    new THREE.RingGeometry(5.5, 6.1, 24),
+    new THREE.RingGeometry(4.8, 5.4, 24),
     new THREE.MeshBasicMaterial({
       color: COLORS.hex.phosphorGreen,
       transparent: true,
@@ -307,39 +188,131 @@ export function createHangarScene(scene) {
     })
   );
   tentHoverRing.rotation.x = -Math.PI / 2;
-  tentHoverRing.position.set(0, 0.14, 0.4);
-  tentGroup.add(tentHoverRing);
+  tentHoverRing.position.set(0, 0.1, 0);
+  tentAnchor.add(tentHoverRing);
 
+  const dishPivot = new THREE.Group();
+  dishPivot.position.set(24.5, 8.6, -17.5);
+  root.add(dishPivot);
+
+  const towerBase = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.9, 8.4, 4), steelMat);
+  towerBase.position.set(24.5, 4.2, -17.5);
+  root.add(towerBase);
+
+  // --- Populate Real CC0 Kenney & Quaternius Airfield Props Asynchronously ---
+  async function populateAirfieldProps() {
+    const [
+      hangarBldg,
+      fuelTank,
+      milTruck,
+      genCart,
+      tentMesh,
+      dishMesh,
+      crate1,
+      barrel1,
+    ] = await Promise.all([
+      loadPropModel('hangar_bldg', 11.5),
+      loadPropModel('fuel_tank', 4.6),
+      loadPropModel('mil_truck', 3.4),
+      loadPropModel('generator_cart', 1.85),
+      loadPropModel('mil_tent', 4.6),
+      loadPropModel('radar_dish', 4.4),
+      loadPropModel('supply_crate', 1.5),
+      loadPropModel('fuel_barrel', 1.25),
+    ]);
+
+    // Large Hangar Building behind-left
+    hangarBldg.position.set(-25, 0.15, -20);
+    hangarBldg.rotation.y = 0.26;
+    root.add(hangarBldg);
+
+    // Fuel Tank, Military Truck & Ground Power Generator Cart (framed in initial Hangar view)
+    fuelTank.position.set(-11.0, 0.18, -16.5);
+    root.add(fuelTank);
+
+    milTruck.position.set(10.5, 0.18, -11.8);
+    milTruck.rotation.y = -0.85;
+    root.add(milTruck);
+
+    genCart.position.set(7.4, 0.18, -5.8);
+    genCart.rotation.y = 0.45;
+    root.add(genCart);
+
+    // Command Tent CC0 Model + Radar Dish
+    tentMesh.scale.multiplyScalar(1.35);
+    tentAnchor.add(tentMesh);
+
+    dishPivot.add(dishMesh);
+
+    // Crates & Barrels near Tent & Hangar
+    crate1.position.set(14.0, 0.18, -5.2);
+    crate1.rotation.y = 0.3;
+    root.add(crate1);
+
+    const crate2 = crate1.clone();
+    crate2.position.set(-14.5, 0.18, -11.5);
+    root.add(crate2);
+
+    for (let i = 0; i < 3; i += 1) {
+      const b = barrel1.clone();
+      b.position.set(12.8 + i * 1.1, 0.18, -7.8 - (i % 2) * 0.9);
+      root.add(b);
+    }
+
+    // Perimeter Evergreen & Autumn Pine Trees (War Thunder Screenshot 1 vibe!)
+    const treePlacements = [
+      [-38, -26, true, 12.5], [-43, -12, false, 10.8], [-40, 8, true, 13.0],
+      [-34, 24, false, 11.4], [-18, -38, false, 12.0], [-4, -39, true, 14.0],
+      [12, -37, false, 11.6], [28, -32, true, 13.2], [40, -18, false, 11.2],
+      [42, -2, true, 12.6], [38, 16, false, 10.5], [26, 28, true, 12.0],
+      [-55, -36, true, 15.0], [52, -32, false, 14.2], [-56, 22, false, 13.5],
+      [54, 18, true, 14.5], [0, -52, true, 15.2], [-28, -48, false, 13.8],
+    ];
+
+    const [pineGreenTpl, pineAutumnTpl] = await Promise.all([
+      loadPropModel('pine_green', 1.0),
+      loadPropModel('pine_autumn', 1.0),
+    ]);
+
+    for (let i = 0; i < treePlacements.length; i += 1) {
+      const [tx, tz, isGreen, h] = treePlacements[i];
+      const tree = (isGreen ? pineGreenTpl : pineAutumnTpl).clone(true);
+      tree.scale.setScalar(h);
+      tree.position.set(tx, 0, tz);
+      tree.rotation.y = i * 1.1;
+      root.add(tree);
+    }
+  }
+
+  populateAirfieldProps();
   scene.add(root);
 
   let isTentHovered = false;
 
   function setTentHover(hovered) {
     isTentHovered = hovered;
-    tentHoverRing.material.opacity = hovered ? 0.82 : 0.24;
-    crtLight.intensity = hovered ? 6.0 : 3.0;
-    warmLight.intensity = hovered ? 6.5 : 4.5;
+    tentHoverRing.material.opacity = hovered ? 0.85 : 0.24;
+    crtLight.intensity = hovered ? 6.0 : 3.2;
+    warmLight.intensity = hovered ? 6.6 : 4.4;
   }
 
   function setVisible(visible) {
-    // Only hide the parked showcase aircraft while flying; keep the airfield base visible in the world
-    aircraftAnchor.visible = visible;
-    tentHoverRing.visible = visible;
+    root.visible = visible;
   }
 
   function getTentWorldPosition(target = new THREE.Vector3()) {
-    return tentGroup.getWorldPosition(target).add(new THREE.Vector3(0, 4.8, 0));
+    return tentAnchor.getWorldPosition(target).add(new THREE.Vector3(0, 5.2, 0));
   }
 
   function update(dt, elapsed, sweepMult = 1) {
     dishPivot.rotation.y += dt * 1.15 * sweepMult;
-    windsock.rotation.y = Math.sin(elapsed * 3.1) * 0.16;
 
-    const pulse = 1 + Math.sin(elapsed * (isTentHovered ? 6 : 2.4)) * 0.04;
-    tentHoverRing.scale.setScalar(pulse);
-
-    if (aircraftAnchor.visible && activeMesh && activeMesh.userData.propeller) {
-      activeMesh.userData.propeller.rotation.z += dt * 5.2;
+    if (root.visible) {
+      const pulse = 1 + Math.sin(elapsed * (isTentHovered ? 6 : 2.4)) * 0.04;
+      tentHoverRing.scale.setScalar(pulse);
+      if (activeMesh && activeMesh.userData.propeller) {
+        activeMesh.userData.propeller.rotation.z += dt * 5.2;
+      }
     }
   }
 

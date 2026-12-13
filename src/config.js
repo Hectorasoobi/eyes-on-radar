@@ -1,5 +1,5 @@
-// Central configuration: Historical 1940s-1950s Aircraft, War Thunder RP Modifications & Research Tree,
-// palette constants, and flight aerodynamics parameters.
+// Central configuration: Cohesive CC0 1940s-1950s Aircraft Roster, War Thunder RP Tree,
+// Mainland Continent world dimensions, and realistic aerodynamic constants.
 
 export const COLORS = {
   deepNavy: '#0D1B2A',
@@ -42,7 +42,7 @@ export const MISSION_TYPES = {
   AIR_INTERCEPT: 'AIR_INTERCEPT',
 };
 
-// Historical 1940s-1950s Aircraft Lineup (backed by real CC0 1.0 .glb models!)
+// 100% Cohesive Hand-Modeled Low-Poly CC0 1.0 Aircraft Roster (Zuujis CC0 Pack)
 export const AIRCRAFT_CATALOG = {
   spitfire_mk7: {
     id: 'spitfire_mk7',
@@ -60,43 +60,15 @@ export const AIRCRAFT_CATALOG = {
     description:
       'High-altitude British interceptor with elliptical wings, crisp roll authority, and reliable dive-bombing stability.',
     stats: {
-      cruiseSpeed: 50,
+      cruiseSpeed: 52,
       minSpeed: 28,
-      maxSpeed: 84,
-      boostSpeed: 68,
-      rollRate: 2.35,
-      pitchRate: 1.45,
+      maxSpeed: 86,
+      boostSpeed: 70,
+      rollRate: 2.4,
+      pitchRate: 1.5,
       maxHp: 100,
       bombCooldown: 1.75,
       gunDamage: 20,
-      gunFireRate: 0.1,
-    },
-  },
-  yak_3: {
-    id: 'yak_3',
-    name: 'Yak-3',
-    nation: 'USSR',
-    flag: 'SU',
-    year: 1944,
-    br: '4.3',
-    role: 'Lightweight Fighter',
-    type: 'prop',
-    unlockedByDefault: true,
-    researchId: null,
-    modelKey: 'ww2_fighter',
-    armament: '1x 20mm ShVAK, 2x 12.7mm UBS, 1x FAB-250',
-    description:
-      'Agile low-altitude 1944 Soviet air-superiority fighter built for tight energy turns and rapid climbs.',
-    stats: {
-      cruiseSpeed: 53,
-      minSpeed: 29,
-      maxSpeed: 88,
-      boostSpeed: 72,
-      rollRate: 2.6,
-      pitchRate: 1.6,
-      maxHp: 95,
-      bombCooldown: 1.85,
-      gunDamage: 22,
       gunFireRate: 0.1,
     },
   },
@@ -109,8 +81,8 @@ export const AIRCRAFT_CATALOG = {
     br: '8.0',
     role: 'Early Swept-Wing Jet',
     type: 'jet',
-    unlockedByDefault: false,
-    researchId: 'f86_sabre',
+    unlockedByDefault: true,
+    researchId: null,
     modelKey: 'f86_sabre',
     armament: '6x 12.7mm M3 Browning, 2x 1000 lb Bombs',
     description:
@@ -122,9 +94,9 @@ export const AIRCRAFT_CATALOG = {
       boostSpeed: 94,
       rollRate: 2.8,
       pitchRate: 1.6,
-      maxHp: 120,
-      bombCooldown: 1.35,
-      gunDamage: 26,
+      maxHp: 115,
+      bombCooldown: 1.45,
+      gunDamage: 25,
       gunFireRate: 0.085,
     },
   },
@@ -144,23 +116,51 @@ export const AIRCRAFT_CATALOG = {
     description:
       'High-thrust 1950 jet interceptor engineered to shred heavy bomber formations with devastating cannon punches.',
     stats: {
-      cruiseSpeed: 70,
+      cruiseSpeed: 72,
       minSpeed: 39,
-      maxSpeed: 116,
+      maxSpeed: 118,
       boostSpeed: 98,
-      rollRate: 2.55,
+      rollRate: 2.6,
       pitchRate: 1.7,
       maxHp: 125,
-      bombCooldown: 1.45,
+      bombCooldown: 1.4,
       gunDamage: 32,
-      gunFireRate: 0.11,
+      gunFireRate: 0.1,
+    },
+  },
+  f4_phantom: {
+    id: 'f4_phantom',
+    name: 'F-4B Phantom II',
+    nation: 'USA',
+    flag: 'US',
+    year: 1958,
+    br: '9.3',
+    role: 'Supersonic Strike Fighter',
+    type: 'jet',
+    unlockedByDefault: false,
+    researchId: 'f4_phantom',
+    modelKey: 'f4_phantom',
+    armament: '20mm M61 Vulcan, 4x 1000 lb Bombs',
+    description:
+      'Twin-engine Cold War strike fighter with massive thrust, rapid climb rate, and devastating coastal strike payload.',
+    stats: {
+      cruiseSpeed: 78,
+      minSpeed: 42,
+      maxSpeed: 128,
+      boostSpeed: 108,
+      rollRate: 2.85,
+      pitchRate: 1.72,
+      maxHp: 135,
+      bombCooldown: 1.2,
+      gunDamage: 34,
+      gunFireRate: 0.08,
     },
   },
 };
 
-export const AIRCRAFT_ORDER = ['spitfire_mk7', 'yak_3', 'f86_sabre', 'mig_15'];
+export const AIRCRAFT_ORDER = ['spitfire_mk7', 'f86_sabre', 'mig_15', 'f4_phantom'];
 
-// War Thunder-style discrete RP Modifications & Research Tree (NO generic level numbers)
+// War Thunder-style discrete RP Modifications & Research Tree
 export const RESEARCH_TREE = [
   // --- FLIGHT PERFORMANCE MODIFICATIONS (Tiers I-III) ---
   {
@@ -241,7 +241,7 @@ export const RESEARCH_TREE = [
     shortCode: 'SCR-270',
     rpCost: 140,
     requires: null,
-    summary: 'Expands coastal radar range (+35%) across the sea chart.',
+    summary: 'Expands coastal radar range (+35%) across the mainland chart.',
     effects: { radarRangeMult: 1.35 },
   },
   {
@@ -267,28 +267,28 @@ export const RESEARCH_TREE = [
     effects: { iffIntel: true, rpBonusMult: 1.2, reticleAssistMult: 1.15 },
   },
 
-  // --- AIRCRAFT TECH TREE (1950s Early Jets) ---
-  {
-    id: 'f86_sabre',
-    category: 'aircraft',
-    tier: 3,
-    name: 'F-86A-5 Sabre (1949)',
-    shortCode: 'F-86A',
-    rpCost: 380,
-    requires: null,
-    summary: 'Unlocks the 1949 US swept-wing jet fighter in the Hangar lineup.',
-    effects: { unlocksAircraft: 'f86_sabre' },
-  },
+  // --- AIRCRAFT TECH TREE ---
   {
     id: 'mig_15',
     category: 'aircraft',
-    tier: 4,
+    tier: 3,
     name: 'MiG-15bis (1950)',
     shortCode: 'MiG-15',
-    rpCost: 460,
-    requires: 'f86_sabre',
+    rpCost: 340,
+    requires: null,
     summary: 'Unlocks the 1950 Soviet jet interceptor with heavy 37mm/23mm cannons.',
     effects: { unlocksAircraft: 'mig_15' },
+  },
+  {
+    id: 'f4_phantom',
+    category: 'aircraft',
+    tier: 4,
+    name: 'F-4B Phantom II (1958)',
+    shortCode: 'F-4B',
+    rpCost: 480,
+    requires: 'mig_15',
+    summary: 'Unlocks the twin-engine F-4B Phantom II strike fighter in the Hangar.',
+    effects: { unlocksAircraft: 'f4_phantom' },
   },
 ];
 
@@ -297,16 +297,19 @@ export const FLIGHT = {
   minPitchRad: (-62 * Math.PI) / 180,
   maxBankRad: (74 * Math.PI) / 180,
   gravity: 38,
-  bombBlastRadius: 24,
-  seaSkimWarnAltitude: 10,
-  seaSkimBounceAltitude: 2.4,
-  combatZoneWarnRadius: 560,
-  combatZoneMaxRadius: 700,
-  maxAltitude: 260,
+  bombBlastRadius: 26,
+  seaSkimWarnAltitude: 12,
+  seaSkimBounceAltitude: 2.8,
+  combatZoneWarnRadius: 820,
+  combatZoneMaxRadius: 980,
+  maxAltitude: 320,
 };
 
 export const WORLD = {
-  oceanSize: 2800,
-  skyRadius: 1800,
+  mapSize: 2800,
+  oceanSize: 3400,
+  skyRadius: 2200,
   waterLevel: 0,
+  airfieldPos: { x: -240, z: -80 },
+  airfieldY: 22.0,
 };

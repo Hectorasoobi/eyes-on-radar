@@ -1,5 +1,5 @@
-// Eyes On Radar — Main Entry Point & 5-Stage Game State Machine:
-// HANGAR -> RADAR_ROOM (Inside Tent 3D Wooden Map Table) -> GTA_TRANSITION -> PLAYING -> DEBRIEF.
+// Eyes On Radar — Main Entry Point & 5-Stage War Thunder Game State Machine:
+// Alpine Lobby Hangar -> Command Tent Wooden Map -> GTA V Transition -> Mainland Air/Naval Battles -> Debrief.
 
 import * as THREE from 'three';
 import './hud/styles.css';
@@ -9,7 +9,7 @@ import { progression } from './core/progression.js';
 import { preloadAllModels } from './core/assets.js';
 import { InputManager } from './core/input.js';
 import { createSkyAndOcean } from './world/skyAndOcean.js';
-import { createArchipelago } from './world/islands.js';
+import { createMainlandWorld } from './world/terrain.js';
 import { createHangarScene } from './hangar/hangarScene.js';
 import { createTentMapScene } from './tent/tentMapScene.js';
 import { RadarSystem } from './radar/radarSystem.js';
@@ -18,7 +18,7 @@ import { CameraRig } from './flight/cameraRig.js';
 import { ExplosionManager } from './vfx/explosions.js';
 import { NavalTargetManager } from './mission/navalTargets.js';
 import { AirTargetManager } from './mission/airTargets.js';
-import { WingmenManager } from './mission/wingmen.js';
+import { AlliedSquadronManager } from './mission/alliedSquadron.js';
 import { WeaponsSystem } from './mission/weapons.js';
 import { MissionManager } from './mission/missionManager.js';
 import { SoundEngine } from './audio/soundEngine.js';
@@ -46,11 +46,12 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.0 : 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.1;
+renderer.toneMappingExposure = 1.08;
 
 const scene = new THREE.Scene();
-const outdoorFog = new THREE.FogExp2(0x9a5d5b, 0.00052);
-scene.fog = outdoorFog;
+const hangarFog = new THREE.FogExp2(0xc4d4e0, 0.00085);
+const combatFog = new THREE.FogExp2(0xa57468, 0.00042);
+scene.fog = hangarFog;
 
 const camera = new THREE.PerspectiveCamera(
   46,
@@ -61,7 +62,7 @@ const camera = new THREE.PerspectiveCamera(
 
 // --- Core Subsystems ---
 const skyAndOcean = createSkyAndOcean(scene);
-createArchipelago(scene);
+const mainland = createMainlandWorld(scene);
 const hangar = createHangarScene(scene);
 const radarSystem = new RadarSystem();
 const tentMap = createTentMapScene(scene, radarSystem.canvas);
@@ -73,14 +74,14 @@ const sound = new SoundEngine();
 const explosions = new ExplosionManager(scene);
 const playerAircraft = new PlayerAircraft(scene);
 const cameraRig = new CameraRig(camera);
-const wingmen = new WingmenManager(scene);
+const alliedSquadron = new AlliedSquadronManager(scene);
 const navalTargets = new NavalTargetManager(scene, explosions);
 const airTargets = new AirTargetManager(scene, explosions);
 const weapons = new WeaponsSystem(scene, explosions);
 
 const missionManager = new MissionManager({
   aircraft: playerAircraft,
-  wingmen,
+  alliedSquadron,
   navalTargets,
   airTargets,
   weapons,
@@ -121,6 +122,9 @@ eventBus.on('target:destroyed', () => {
   sound.playExplosion(true);
   cameraRig.addShake(0.65);
 });
+eventBus.on('hud:killFeed', (payload) => {
+  hud.showKillFeed(payload);
+});
 eventBus.on('player:damaged', () => {
   sound.playExplosion(false);
   cameraRig.addShake(0.55);
@@ -156,7 +160,6 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  // Direct click on enemy icon painted on the 3D wooden map table inside the tent!
   if (gameState === GAME_STATES.RADAR_ROOM && !rpModalOpen) {
     updatePointerNdc(e);
     raycaster.setFromCamera(pointerNdc, camera);
@@ -188,7 +191,7 @@ window.addEventListener('pointermove', (e) => {
   }
 
   if (gameState !== GAME_STATES.HANGAR || rpModalOpen) {
-    canvas.style.cursor = 'default';
+    canvas.style.cursor = gameState === GAME_STATES.PLAYING ? 'crosshair' : 'default';
     return;
   }
 
@@ -303,11 +306,14 @@ function enterHangar() {
   input.setEnabled(false);
   sound.setEngineActive(false);
   missionManager.abort();
+
   tentMap.setVisible(false);
-  scene.fog = outdoorFog;
+  mainland.setVisible(false);
+  hangar.setVisible(true);
+  skyAndOcean.setAtmosphere('hangar');
+  scene.fog = hangarFog;
 
   hangar.setAircraft(progression.getSelectedAircraft().id);
-  hangar.setVisible(true);
   cameraRig.setMode('HANGAR_ORBIT');
   renderHangarScreen(uiRoot, sharedUiHandlers, { rpModalOpen, rpTab: rpModalTab });
 }
@@ -319,9 +325,9 @@ function enterRadarRoom() {
   input.setEnabled(false);
   sound.setEngineActive(false);
 
-  // Switch cleanly into the enclosed 3D Command Tent wooden map room!
   scene.fog = null;
   hangar.setVisible(false);
+  mainland.setVisible(false);
   tentMap.setVisible(true);
   tentMap.setPowerLed(radarSystem.poweredOn);
   cameraRig.setMode('RADAR_VIEW');
@@ -342,9 +348,12 @@ async function startGtaMissionLaunch(contact) {
   gameState = GAME_STATES.GTA_TRANSITION;
   rpModalOpen = false;
   input.setEnabled(false);
+
   tentMap.setVisible(false);
   hangar.setVisible(false);
-  scene.fog = outdoorFog;
+  mainland.setVisible(true);
+  skyAndOcean.setAtmosphere('combat');
+  scene.fog = combatFog;
 
   renderGtaTransitionOverlay(uiRoot, contact);
   await missionManager.prepareMission(contact, (summary) => enterDebrief(summary));
@@ -463,7 +472,7 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// --- Preload CC0 Historical Models & Enter War Thunder Hangar ---
+// --- Preload CC0 Models & Enter War Thunder Alpine Lobby Hangar ---
 preloadAllModels();
 enterHangar();
 
@@ -488,7 +497,7 @@ function animate() {
     cameraRig.update(dt, elapsed, { aircraft: null, isDraggingHangar: false });
   } else if (gameState === GAME_STATES.GTA_TRANSITION) {
     playerAircraft.update(dt * 0.25, elapsed, {});
-    wingmen.update(dt * 0.25, elapsed, playerAircraft, missionManager.getActiveTargets());
+    alliedSquadron.update(dt * 0.25, elapsed, missionManager.getActiveTargets());
     cameraRig.update(dt, elapsed, { aircraft: playerAircraft, isDraggingHangar: false });
   } else if (gameState === GAME_STATES.PLAYING) {
     if (input.consumePause()) {
@@ -516,6 +525,8 @@ function animate() {
         camera,
         missionManager,
         weapons,
+        inputManager: input,
+        allies: alliedSquadron.allies,
       });
     }
   } else if (gameState === GAME_STATES.DEBRIEF) {

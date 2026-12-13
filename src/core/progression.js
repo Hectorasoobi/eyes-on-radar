@@ -4,7 +4,7 @@
 import { AIRCRAFT_CATALOG, RESEARCH_TREE } from '../config.js';
 import { eventBus } from './eventBus.js';
 
-const STORAGE_KEY = 'eyes_on_radar_save_v2';
+const STORAGE_KEY = 'eyes_on_radar_save_v3';
 
 function createDefaultSave() {
   return {

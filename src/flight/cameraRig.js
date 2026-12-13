@@ -6,7 +6,6 @@
 // 5. VICTORY_ORBIT (Slow-mo post-mission celebration orbit)
 
 import * as THREE from 'three';
-import { AIRFIELD_DECK_Y } from '../world/islands.js';
 
 function easeOutExpo(t) {
   return t >= 1 ? 1 : 1 - Math.pow(2, -10 * t);
@@ -19,11 +18,11 @@ export class CameraRig {
     this.camera = camera;
     this.mode = 'HANGAR_ORBIT';
 
-    // Aircraft-only orbit parameters (strictly pivoted at (0, AIRFIELD_DECK_Y + 1.4, 0))
+    // Aircraft-only orbit parameters (strictly pivoted on the Hangar aircraft at y=0)
     this.hangarYaw = 0.68;
-    this.hangarPitch = 0.25;
-    this.hangarDist = 14.8;
-    this.hangarTarget = new THREE.Vector3(0, AIRFIELD_DECK_Y + 1.4, 0);
+    this.hangarPitch = 0.24;
+    this.hangarDist = 14.5;
+    this.hangarTarget = new THREE.Vector3(0, 1.6, 0);
 
     // Inside-Tent Wooden Map Table view
     this.tentCamPos = new THREE.Vector3(TENT_ORIGIN.x, TENT_ORIGIN.y + 11.4, TENT_ORIGIN.z + 6.4);
@@ -68,7 +67,7 @@ export class CameraRig {
   }
 
   zoomHangar(deltaY) {
-    this.hangarDist = THREE.MathUtils.clamp(this.hangarDist + deltaY * 0.008, 11.0, 22.0);
+    this.hangarDist = THREE.MathUtils.clamp(this.hangarDist + deltaY * 0.008, 10.5, 22.0);
   }
 
   setTentParallax(nx, ny) {
@@ -99,9 +98,9 @@ export class CameraRig {
     g.onBeat = onBeat;
     g.onComplete = onComplete;
 
-    // Snap immediately outside above the airfield tent so we never transition through the subterranean tent room!
-    g.startPos.set(22, 165, 95);
-    g.startLook.set(0, 12, 0);
+    // Snap immediately outside above the mainland airfield before 3-beat dive
+    g.startPos.set(-240, 210, -80);
+    g.startLook.set(0, 40, 0);
     this.camera.position.copy(g.startPos);
     this.currentLook.copy(g.startLook);
 
@@ -133,7 +132,7 @@ export class CameraRig {
         this.hangarTarget.z +
         Math.cos(this.hangarYaw) * Math.cos(this.hangarPitch) * this.hangarDist;
 
-      this._desiredPos.set(x, Math.max(AIRFIELD_DECK_Y + 2.2, y), z);
+      this._desiredPos.set(x, Math.max(2.0, y), z);
       this.camera.position.lerp(this._desiredPos, Math.min(1, dt * 8));
       this.currentLook.lerp(this.hangarTarget, Math.min(1, dt * 8));
       this.camera.lookAt(this.currentLook);

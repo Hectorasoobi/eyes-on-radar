@@ -1,15 +1,16 @@
-// Orchestrates active mission lifecycle for NAVAL_STRIKE & AIR_INTERCEPT,
-// configures real CC0 aircraft & fleets, spawns squadron facing target, and calculates RP + Rank.
+// Orchestrates active mission lifecycle for NAVAL_STRIKE (Eastern Coastal Bay) & AIR_INTERCEPT (Mainland Valleys).
+// Spawns player SOLO facing the enemy formation, while independent Allied Squadrons patrol separately.
 
 import * as THREE from 'three';
 import { MISSION_TYPES } from '../config.js';
 import { progression } from '../core/progression.js';
+import { AIRFIELD_POS, getTerrainHeight } from '../world/terrain.js';
 import { eventBus } from '../core/eventBus.js';
 
 export class MissionManager {
-  constructor({ aircraft, wingmen, navalTargets, airTargets, weapons, explosions }) {
+  constructor({ aircraft, alliedSquadron, navalTargets, airTargets, weapons, explosions }) {
     this.aircraft = aircraft;
-    this.wingmen = wingmen;
+    this.alliedSquadron = alliedSquadron;
     this.navalTargets = navalTargets;
     this.airTargets = airTargets;
     this.weapons = weapons;
@@ -42,6 +43,7 @@ export class MissionManager {
 
     this.navalTargets.clear();
     this.airTargets.clear();
+    this.alliedSquadron.clear();
     this.weapons.resetStats();
     this.explosions.clear();
 
@@ -53,6 +55,7 @@ export class MissionManager {
       this.missionType === MISSION_TYPES.NAVAL_STRIKE
         ? this.navalTargets.spawnFleet(contact)
         : this.airTargets.spawnSquadron(contact),
+      this.alliedSquadron.spawnForMission(this.missionType, contact),
     ]);
 
     this.totalTargets = spawnedTargets.length;
@@ -62,26 +65,31 @@ export class MissionManager {
       ? leadTarget.position.clone()
       : new THREE.Vector3(contact.worldX, 0, contact.worldZ);
 
-    const radialDir = new THREE.Vector3(targetCenter.x, 0, targetCenter.z).normalize();
-    if (radialDir.lengthSq() < 0.01) radialDir.set(0, 0, -1);
+    // Approach from the direction of our Mainland Airfield so player flies solo cleanly toward target
+    const approachDir = new THREE.Vector3(
+      targetCenter.x - AIRFIELD_POS.x,
+      0,
+      targetCenter.z - AIRFIELD_POS.z
+    ).normalize();
+    if (approachDir.lengthSq() < 0.01) approachDir.set(1, 0, 0);
 
-    const spawnPos = targetCenter.clone().addScaledVector(radialDir, -220);
-    const spawnAlt = this.missionType === MISSION_TYPES.AIR_INTERCEPT ? 72 : 66;
+    const spawnPos = targetCenter.clone().addScaledVector(approachDir, -245);
+    const groundBelow = Math.max(0, getTerrainHeight(spawnPos.x, spawnPos.z));
+    const spawnAlt =
+      this.missionType === MISSION_TYPES.AIR_INTERCEPT
+        ? Math.max(groundBelow + 58, 138)
+        : Math.max(groundBelow + 54, 88);
 
-    const toTargetX = targetCenter.x - spawnPos.x;
-    const toTargetZ = targetCenter.z - spawnPos.z;
-    const headingYaw = Math.atan2(-toTargetX, -toTargetZ);
-
+    const headingYaw = Math.atan2(-(targetCenter.x - spawnPos.x), -(targetCenter.z - spawnPos.z));
     this.aircraft.spawn(spawnPos, headingYaw, spawnAlt);
-    this.wingmen.spawnWithPlayer(this.aircraft);
   }
 
   activateCombat() {
     this.active = true;
     const msg =
       this.missionType === MISSION_TYPES.NAVAL_STRIKE
-        ? 'Eagle Control: Enemy battleship convoy dead ahead. Roll into your dive and drop on the CCIP ring.'
-        : 'Eagle Control: Heavy bomber formation spotted ahead. Align with the lead ring and open fire!';
+        ? 'Eagle Control: Coastal battleship group sighted in the eastern bay. Allied strike planes are engaging independently!'
+        : 'Eagle Control: Heavy bomber wing crossing the northern mainland valley. Allied interceptors are sweeping the ridge!';
     eventBus.emit('radio:say', { text: msg, priority: 'high' });
   }
 
@@ -89,7 +97,7 @@ export class MissionManager {
     this.active = false;
     this.finishing = false;
     this.aircraft.hide();
-    this.wingmen.hide();
+    this.alliedSquadron.clear();
     this.navalTargets.clear();
     this.airTargets.clear();
     this.weapons.clearProjectiles();
@@ -114,6 +122,12 @@ export class MissionManager {
     const killed = manager.damageTarget(target, amount);
     if (killed) {
       this.destroyedCount += 1;
+      eventBus.emit('hud:killFeed', {
+        title: 'TARGET DESTROYED',
+        subtitle: target.name,
+        rpBonus: target.isBoss ? 50 : 35,
+      });
+
       const remaining = this.getAliveCount();
       if (remaining === 1) {
         eventBus.emit('radio:say', {
@@ -137,8 +151,8 @@ export class MissionManager {
 
     eventBus.emit('radio:say', {
       text: victory
-        ? 'Eagle Control: All targets neutralized! RTB to coastal airfield, well flown.'
-        : 'Eagle Control: Critical airframe damage! Bail out, rescue launch inbound.',
+        ? 'Eagle Control: Sector clear! Return to mainland airfield, well flown.'
+        : 'Eagle Control: Critical airframe damage! Bail out, rescue convoy dispatched.',
       priority: 'high',
     });
   }
@@ -157,8 +171,8 @@ export class MissionManager {
     }
 
     const rankMult = rank === 'S' ? 1.35 : rank === 'A' ? 1.15 : rank === 'B' ? 1.0 : 0.45;
-    const baseContactRp = this.contact ? this.contact.baseRp : 180;
-    const killBonus = this.destroyedCount * 20;
+    const baseContactRp = this.contact ? this.contact.baseRp : 185;
+    const killBonus = this.destroyedCount * 25;
     const rawRp = victory
       ? Math.round(baseContactRp * rankMult + killBonus)
       : Math.max(45, Math.round(this.destroyedCount * 40 + 40));
@@ -191,7 +205,7 @@ export class MissionManager {
     const activeTargets = this.getActiveTargets();
 
     this.aircraft.update(simDt, elapsed, this.finishing ? {} : input);
-    this.wingmen.update(simDt, elapsed, this.aircraft, activeTargets);
+    this.alliedSquadron.update(simDt, elapsed, activeTargets);
 
     if (this.missionType === MISSION_TYPES.NAVAL_STRIKE) {
       this.navalTargets.update(simDt, elapsed, this.aircraft);

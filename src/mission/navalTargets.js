@@ -1,8 +1,9 @@
-// Historical WWII Naval Convoy using real CC0 .glb Battleship + Escort Aircraft Carrier
-// with trailing ocean wakes and atmospheric anti-aircraft flak bursts.
+// Historical WWII Naval Convoy sailing strictly inside the open Eastern Coastal Bay
+// (Battleship + Escort Carrier) with trailing wakes and anti-aircraft flak bursts.
 
 import * as THREE from 'three';
 import { createHistoricalModel } from '../core/assets.js';
+import { getTerrainHeight } from '../world/terrain.js';
 import { eventBus } from '../core/eventBus.js';
 
 export class NavalTargetManager {
@@ -16,21 +17,20 @@ export class NavalTargetManager {
   async spawnFleet(contact) {
     this.clear();
 
-    const specs = [
-      { key: 'ww2_battleship', name: 'Battleship Yamato-Class', hp: 220, radius: 24, isBoss: true, speed: 0.022, dr: 0, da: 0 },
-      { key: 'ww2_carrier', name: 'Escort Carrier', hp: 150, radius: 22, isBoss: false, speed: 0.022, dr: 42, da: -0.22 },
-    ];
+    const cx = contact.centerX ?? 465;
+    const cz = contact.centerZ ?? 85;
 
-    const centerAngle = Math.atan2(contact.worldZ, contact.worldX);
-    const baseRadius = Math.max(220, Math.min(400, contact.dist));
+    const specs = [
+      { key: 'ww2_battleship', name: 'Battleship Yamato-Class', hp: 220, radius: 24, isBoss: true, ox: 0, oz: 0, phase: 0 },
+      { key: 'ww2_carrier', name: 'Escort Carrier', hp: 150, radius: 22, isBoss: false, ox: 75, oz: -65, phase: 0.4 },
+    ];
 
     for (let i = 0; i < specs.length; i += 1) {
       const sp = specs[i];
       const model = await createHistoricalModel(sp.key, { inFlight: false });
 
-      // Add subtle trailing ocean wake ribbon behind the ship
       const wake = new THREE.Mesh(
-        new THREE.PlaneGeometry(11, 44),
+        new THREE.PlaneGeometry(11, 46),
         new THREE.MeshBasicMaterial({
           color: 0xdbeeff,
           transparent: true,
@@ -43,9 +43,9 @@ export class NavalTargetManager {
       wake.position.set(0, 0.35, 48);
       model.add(wake);
 
-      const angle = centerAngle + sp.da;
-      const r = baseRadius + sp.dr;
-      model.position.set(Math.cos(angle) * r, 0, Math.sin(angle) * r);
+      const startX = Math.max(410, cx + sp.ox);
+      const startZ = cz + sp.oz;
+      model.position.set(startX, 0, startZ);
       this.scene.add(model);
 
       this.targets.push({
@@ -62,9 +62,9 @@ export class NavalTargetManager {
         maxHp: sp.hp,
         alive: true,
         sinkingAge: 0,
-        orbitAngle: angle,
-        orbitRadius: r,
-        orbitSpeed: sp.speed,
+        patrolCenterX: Math.max(445, cx + sp.ox),
+        patrolCenterZ: cz + sp.oz,
+        patrolAngle: sp.phase,
       });
     }
 
@@ -106,10 +106,16 @@ export class NavalTargetManager {
         const prevX = t.mesh.position.x;
         const prevZ = t.mesh.position.z;
 
-        t.orbitAngle += t.orbitSpeed * dt;
-        const nx = Math.cos(t.orbitAngle) * t.orbitRadius;
-        const nz = Math.sin(t.orbitAngle) * t.orbitRadius;
-        t.mesh.position.set(nx, Math.sin(elapsed * 1.2 + t.orbitAngle * 3) * 0.3, nz);
+        t.patrolAngle += 0.055 * dt;
+        let nx = t.patrolCenterX + Math.cos(t.patrolAngle) * 45;
+        const nz = t.patrolCenterZ + Math.sin(t.patrolAngle) * 110;
+
+        // Safety clamp: never let ships touch mainland coastline
+        if (getTerrainHeight(nx, nz) > -1) {
+          nx = Math.max(nx, 430);
+        }
+
+        t.mesh.position.set(nx, Math.sin(elapsed * 1.2 + t.patrolAngle * 3) * 0.3, nz);
 
         if (dt > 0.0001) {
           t.velocity.set((nx - prevX) / dt, 0, (nz - prevZ) / dt);
@@ -130,7 +136,7 @@ export class NavalTargetManager {
       if (this.flakTimer <= 0) {
         this.flakTimer = 0.9 + Math.random() * 0.9;
         const shooter = this.targets.find(
-          (t) => t.alive && t.position.distanceTo(playerAircraft.root.position) < 350
+          (t) => t.alive && t.position.distanceTo(playerAircraft.root.position) < 360
         );
         if (shooter) {
           const pFwd = playerAircraft.getForward(new THREE.Vector3());
@@ -144,7 +150,7 @@ export class NavalTargetManager {
                 (Math.random() - 0.5) * 44
               )
             );
-          flakPos.y = Math.max(12, flakPos.y);
+          flakPos.y = Math.max(18, flakPos.y);
           this.explosions.spawnFlakBurst(flakPos);
 
           if (flakPos.distanceTo(playerAircraft.root.position) < 15) {

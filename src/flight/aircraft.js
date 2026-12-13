@@ -1,12 +1,12 @@
-// Realistic-yet-accessible 1940s Aerodynamic WASD Flight Controller (Gimbal-Lock-Free Quaternion).
-// - A/D applies realistic aileron roll inertia (bank up to ±74°); lift vector carves turns naturally.
-// - W/S applies elevator pitch inertia with climb/dive energy exchange (diving gains speed, climbing bleeds speed).
-// - Uses real downloaded CC0 .glb aircraft models with retracted gear in flight.
+// War Thunder Mouse Aim Instructor + Realistic WASD Aerodynamic Flight Controller.
+// - Moving cursor steers smoothly toward the Mouse Aim circle (PD bank & pitch instructor).
+// - Pressing W/S/A/D immediately overrides Mouse Aim with direct realistic roll & elevator inertia.
+// - Energy-airspeed physics + mainland terrain collision bounce guard.
 
 import * as THREE from 'three';
 import { AIRCRAFT_CATALOG, FLIGHT } from '../config.js';
 import { createHistoricalModel } from '../core/assets.js';
-import { getTerrainHeight } from '../world/islands.js';
+import { getTerrainHeight } from '../world/terrain.js';
 import { eventBus } from '../core/eventBus.js';
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
@@ -27,17 +27,17 @@ export class PlayerAircraft {
 
     this.stats = { ...AIRCRAFT_CATALOG.spitfire_mk7.stats };
 
-    // Realistic flight kinematics state
     this.yaw = 0;
     this.pitch = 0;
     this.pitchVel = 0;
     this.bank = 0;
     this.rollVel = 0;
-    this.speed = 50;
+    this.speed = 52;
     this.hp = 100;
     this.maxHp = 100;
     this.alive = true;
     this.lowestAltitude = 999;
+    this.throttlePercent = 85;
 
     this.isBoosting = false;
     this.isBraking = false;
@@ -69,10 +69,10 @@ export class PlayerAircraft {
     this.visualPivot.add(this.activeMesh);
   }
 
-  spawn(position, headingYaw, altitude = 62) {
+  spawn(position, headingYaw, altitude = 115) {
     this.root.position.set(position.x, altitude, position.z);
     this.yaw = headingYaw;
-    this.pitch = -0.04;
+    this.pitch = -0.02;
     this.pitchVel = 0;
     this.bank = 0;
     this.rollVel = 0;
@@ -119,9 +119,7 @@ export class PlayerAircraft {
   }
 
   getThrottlePercent() {
-    if (this.isBoosting) return 110; // WEP!
-    if (this.isBraking) return 35;
-    return 82;
+    return this.throttlePercent;
   }
 
   update(dt, elapsed, input) {
@@ -129,52 +127,72 @@ export class PlayerAircraft {
 
     if (this.bounceCooldown > 0) this.bounceCooldown -= dt;
 
-    // 1. Engine Thrust + Gravity Energy-Airspeed Exchange (Realistic feel!)
+    // 1. Engine Throttle + Energy-Airspeed Exchange
     this.isBoosting = Boolean(input.boost);
     this.isBraking = Boolean(input.brake && !input.boost);
+    const thr = input.throttle ?? 0.85;
+    this.throttlePercent = this.isBoosting ? 110 : Math.round(thr * 100);
+
     const engineTarget = this.isBoosting
       ? this.stats.boostSpeed
       : this.isBraking
         ? this.stats.minSpeed
-        : this.stats.cruiseSpeed;
+        : THREE.MathUtils.lerp(this.stats.minSpeed, this.stats.boostSpeed, THREE.MathUtils.clamp((thr - 0.3) / 0.8, 0, 1));
 
-    // Drag & engine thrust pull speed toward throttle setting, while pitch exchanges gravity energy
-    this.speed += (engineTarget - this.speed) * Math.min(1, dt * 1.45);
+    this.speed += (engineTarget - this.speed) * Math.min(1, dt * 1.5);
     this.speed += -Math.sin(this.pitch) * 24.0 * dt;
     this.speed = THREE.MathUtils.clamp(this.speed, this.stats.minSpeed * 0.88, this.stats.maxSpeed);
 
-    // 2. Aerodynamic Aileron Roll Inertia + Lift-Vector Turning (WASD)
-    const rollInput = input.roll || 0;
-    const pitchInput = input.pitch || 0;
+    // 2. Hybrid War Thunder Flight: WASD Direct Override vs Mouse Aim Instructor
+    if (input.hasManualControl) {
+      const rollInput = input.roll || 0;
+      const pitchInput = input.pitch || 0;
 
-    if (Math.abs(rollInput) > 0.02) {
-      // Negative bank rolls right wing down (+D)
-      this.rollVel += (-rollInput * this.stats.rollRate * 4.2 - this.rollVel * 3.2) * dt;
+      if (Math.abs(rollInput) > 0.02) {
+        this.rollVel += (-rollInput * this.stats.rollRate * 4.2 - this.rollVel * 3.2) * dt;
+      } else {
+        this.rollVel += (-this.bank * 0.85 - this.rollVel * 4.8) * dt;
+      }
+
+      if (Math.abs(pitchInput) > 0.02) {
+        this.pitchVel += (pitchInput * this.stats.pitchRate * 3.8 - this.pitchVel * 3.8) * dt;
+      } else {
+        this.pitchVel += (-this.pitch * 0.25 - this.pitchVel * 5.2) * dt;
+      }
+    } else if (input.mouseAimActive) {
+      // Smooth War Thunder Mouse Aim PD controller!
+      const mx = Math.abs(input.mouseAimX) > 0.03 ? input.mouseAimX : 0;
+      const my = Math.abs(input.mouseAimY) > 0.03 ? input.mouseAimY : 0;
+
+      const targetBank = THREE.MathUtils.clamp(
+        -mx * FLIGHT.maxBankRad * 1.15,
+        -FLIGHT.maxBankRad,
+        FLIGHT.maxBankRad
+      );
+      this.rollVel += ((targetBank - this.bank) * 7.5 - this.rollVel * 4.2) * dt;
+
+      // Cursor above center (negative mouseAimY) -> Climb (+pitchVel)
+      const desiredPitchRate = -my * this.stats.pitchRate * 1.55;
+      this.pitchVel += (desiredPitchRate - this.pitchVel) * Math.min(1, dt * 6.5);
     } else {
-      // Mild natural dihedral self-righting + rotational damping when A/D released
-      this.rollVel += (-this.bank * 0.85 - this.rollVel * 4.8) * dt;
+      // Level flight trim when idle
+      this.rollVel += (-this.bank * 0.9 - this.rollVel * 5.0) * dt;
+      this.pitchVel += (-this.pitch * 0.3 - this.pitchVel * 5.0) * dt;
     }
+
     this.bank = THREE.MathUtils.clamp(this.bank + this.rollVel * dt, -FLIGHT.maxBankRad, FLIGHT.maxBankRad);
-
-    // Turning force comes directly from banked lift vector (carving smooth realistic turns!)
-    const speedAuthority = THREE.MathUtils.clamp(this.speed / this.stats.cruiseSpeed, 0.65, 1.35);
-    this.yaw += Math.sin(this.bank) * 1.25 * speedAuthority * dt;
-
-    // 3. Elevator Pitch Inertia + Gentle Stall Nose-Drop
-    if (Math.abs(pitchInput) > 0.02) {
-      this.pitchVel += (pitchInput * this.stats.pitchRate * 3.8 - this.pitchVel * 3.8) * dt;
-    } else {
-      // Slight nose trim stability when W/S released
-      this.pitchVel += (-this.pitch * 0.28 - this.pitchVel * 5.2) * dt;
-    }
     this.pitch = THREE.MathUtils.clamp(this.pitch + this.pitchVel * dt, FLIGHT.minPitchRad, FLIGHT.maxPitchRad);
 
-    // Mild stall prevention if climbing steeply at low airspeed
+    // Aerodynamic lift-vector turning from current bank angle
+    const speedAuthority = THREE.MathUtils.clamp(this.speed / this.stats.cruiseSpeed, 0.65, 1.35);
+    this.yaw += Math.sin(this.bank) * 1.28 * speedAuthority * dt;
+
+    // Gentle stall recovery if climbing steeply below stall margin
     if (this.speed < this.stats.minSpeed * 0.96 && this.pitch > 0.15) {
       this.pitch -= dt * 0.45;
     }
 
-    // 4. Soft Combat Zone Return
+    // 3. Soft Combat Zone Return for Mainland Theater
     const distFromCenter = Math.hypot(this.root.position.x, this.root.position.z);
     this.outOfBoundsWarning = distFromCenter > FLIGHT.combatZoneWarnRadius;
     if (distFromCenter > FLIGHT.combatZoneMaxRadius) {
@@ -185,7 +203,7 @@ export class PlayerAircraft {
       this.yaw += Math.sign(diff) * Math.min(Math.abs(diff), dt * 2.0);
     }
 
-    // 5. Apply Quaternion & Forward Translation (-Z)
+    // 4. Apply Quaternion & Forward Translation (-Z)
     this._syncQuaternion();
     this.root.translateZ(-this.speed * dt);
 
@@ -194,8 +212,8 @@ export class PlayerAircraft {
       if (this.pitch > 0) this.pitch *= 0.65;
     }
 
-    // 6. Sea-Skim & Terrain Bounce Guard
-    const groundY = getTerrainHeight(this.root.position.x, this.root.position.z);
+    // 5. Mainland Terrain & Ocean Bounce Guard
+    const groundY = Math.max(0, getTerrainHeight(this.root.position.x, this.root.position.z));
     const altitudeAGL = this.root.position.y - groundY;
     this.pullUpWarning = altitudeAGL < FLIGHT.seaSkimWarnAltitude;
 
@@ -204,16 +222,18 @@ export class PlayerAircraft {
     }
 
     if (altitudeAGL <= FLIGHT.seaSkimBounceAltitude) {
-      this.root.position.y = groundY + FLIGHT.seaSkimBounceAltitude + 1.4;
-      this.pitch = Math.max(this.pitch, 0.28);
+      this.root.position.y = groundY + FLIGHT.seaSkimBounceAltitude + 2.2;
+      this.pitch = Math.max(this.pitch, 0.34);
       if (this.bounceCooldown <= 0) {
         this.bounceCooldown = 1.25;
         this.takeDamage(14, groundY > 0.5 ? 'TERRAIN' : 'SEA_SKIM');
-        eventBus.emit('vfx:waterSplash', { position: this.root.position.clone() });
+        if (groundY <= 0.5) {
+          eventBus.emit('vfx:waterSplash', { position: this.root.position.clone() });
+        }
       }
     }
 
-    // 7. Visual Bank Roll + Propeller / Afterburner Animation
+    // 6. Visual Bank & Propeller/Afterburner Animation
     this.visualPivot.rotation.z = this.bank;
     this.visualPivot.position.y = this.isBoosting ? Math.sin(elapsed * 45) * 0.04 : 0;
 

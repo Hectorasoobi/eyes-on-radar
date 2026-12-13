@@ -1,8 +1,9 @@
-// Historical WWII Four-Engine Heavy Bomber Wing using real CC0 .glb bomber model
-// flying in clean V-formation sweeps with defensive fire and smoking spiral crashes.
+// Historical WWII Four-Engine Heavy Bomber Wing cruising high over the Mainland Valleys
+// & Alpine Ridges in clean V-formation sweeps with defensive fire and spiral crashes.
 
 import * as THREE from 'three';
 import { createHistoricalModel } from '../core/assets.js';
+import { getTerrainHeight } from '../world/terrain.js';
 import { eventBus } from '../core/eventBus.js';
 
 export class AirTargetManager {
@@ -17,23 +18,25 @@ export class AirTargetManager {
     this.clear();
 
     const count = contact.unitCount || 3;
-    const centerAngle = Math.atan2(contact.worldZ, contact.worldX);
-    const orbitRadius = Math.max(210, Math.min(380, contact.dist));
+    const cx = contact.centerX ?? -65;
+    const cz = contact.centerZ ?? -290;
 
     const slots = [
       [0, 0, 0],
-      [-32, 3.5, 24],
-      [32, -2.5, 24],
+      [-34, 4, 24],
+      [34, -3, 24],
     ];
 
     for (let i = 0; i < count; i += 1) {
       const mesh = await createHistoricalModel('ww2_bomber', { inFlight: true });
       const slot = slots[i % slots.length];
-      const angle = centerAngle - slot[2] * 0.003;
-      const radius = orbitRadius + slot[0];
-      const alt = 68 + slot[1];
+      const alt = 132 + slot[1];
+      const angle = (contact.orbitAngle ?? 1.9) - slot[2] * 0.0025;
 
-      mesh.position.set(Math.cos(angle) * radius, alt, Math.sin(angle) * radius);
+      const x = cx + Math.cos(angle) * (160 + slot[0]);
+      const z = cz + Math.sin(angle) * (95 + slot[0] * 0.6);
+
+      mesh.position.set(x, alt, z);
       this.scene.add(mesh);
 
       this.targets.push({
@@ -45,16 +48,19 @@ export class AirTargetManager {
         mesh,
         position: mesh.position,
         velocity: new THREE.Vector3(),
-        radius: 13.5,
+        radius: 14.0,
         hp: 85,
         maxHp: 85,
         alive: true,
         crashing: false,
         crashTimer: 0,
+        cx,
+        cz,
+        rx: 165 + slot[0],
+        rz: 105 + slot[0] * 0.5,
         orbitAngle: angle,
-        orbitRadius: radius,
         baseAlt: alt,
-        orbitSpeed: -0.088,
+        orbitSpeed: -0.14,
         altPhase: i * 1.2,
       });
     }
@@ -71,7 +77,7 @@ export class AirTargetManager {
       target.alive = false;
       target.crashing = true;
       target.crashTimer = 0;
-      this.explosions.spawnExplosion(target.position.clone(), { scale: 1.35, isWater: false });
+      this.explosions.spawnExplosion(target.position.clone(), { scale: 1.4, isWater: false });
       eventBus.emit('target:destroyed', { target });
       return true;
     }
@@ -95,9 +101,10 @@ export class AirTargetManager {
       if (t.alive) {
         const prev = t.mesh.position.clone();
         t.orbitAngle += t.orbitSpeed * dt;
-        const nx = Math.cos(t.orbitAngle) * t.orbitRadius;
-        const nz = Math.sin(t.orbitAngle) * t.orbitRadius;
-        const ny = t.baseAlt + Math.sin(elapsed * 0.65 + t.altPhase) * 5.0;
+        const nx = t.cx + Math.cos(t.orbitAngle) * t.rx;
+        const nz = t.cz + Math.sin(t.orbitAngle) * t.rz;
+        const ground = Math.max(0, getTerrainHeight(nx, nz));
+        const ny = Math.max(ground + 45, t.baseAlt + Math.sin(elapsed * 0.65 + t.altPhase) * 5.0);
 
         t.mesh.position.set(nx, ny, nz);
         if (dt > 0.0001) {
@@ -120,12 +127,13 @@ export class AirTargetManager {
           this.explosions.spawnFlakBurst(t.mesh.position.clone());
         }
 
-        if (t.mesh.position.y <= 1.5 || t.crashTimer > 3.5) {
+        const ground = Math.max(0, getTerrainHeight(t.mesh.position.x, t.mesh.position.z));
+        if (t.mesh.position.y <= ground + 1.5 || t.crashTimer > 3.6) {
           t.crashing = false;
           t.mesh.visible = false;
           this.explosions.spawnExplosion(
-            new THREE.Vector3(t.mesh.position.x, 1, t.mesh.position.z),
-            { scale: 1.6, isWater: true }
+            new THREE.Vector3(t.mesh.position.x, ground + 1.5, t.mesh.position.z),
+            { scale: 1.65, isWater: ground <= 0.2 }
           );
         }
       }
