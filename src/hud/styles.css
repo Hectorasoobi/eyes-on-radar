@@ -16,6 +16,7 @@
   --font-display: 'Barlow Condensed', sans-serif;
   --font-body: 'Inter', sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
+  --font-pixel: 'Silkscreen', 'JetBrains Mono', monospace;
 }
 
 *,
@@ -45,6 +46,8 @@ body {
   width: 100%;
   height: 100%;
   display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 
 #ui-root {
@@ -70,10 +73,13 @@ body {
   font-weight: 600;
   letter-spacing: 0.04em;
   padding: 7px 14px;
-  border-radius: 2px;
+  border-radius: 0;
   border: 1px solid var(--wt-border);
+  border-top-color: #5a6d82;
+  border-left-color: #5a6d82;
   background: linear-gradient(180deg, #2b3642 0%, #1d252e 100%);
   color: var(--wt-text);
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.72);
   transition: border-color 0.12s ease, background 0.12s ease;
 }
 
@@ -101,16 +107,19 @@ body {
 .wt-battle-btn {
   pointer-events: auto;
   cursor: pointer;
-  font-family: var(--font-display);
-  font-size: 1.35rem;
+  font-family: var(--font-pixel);
+  font-size: 1.08rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  padding: 8px 44px;
-  border-radius: 2px;
-  border: 1px solid #eb7c5c;
+  letter-spacing: 0.04em;
+  padding: 9px 40px;
+  border-radius: 0;
+  border: 2px solid #f08868;
+  border-right-color: #6b1a0c;
+  border-bottom-color: #6b1a0c;
   background: linear-gradient(180deg, #cf4629 0%, #982c18 100%);
   color: #fff;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.85);
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.85);
   transition: filter 0.12s ease, transform 0.1s ease;
 }
 
@@ -191,12 +200,13 @@ body {
 }
 
 .wt-brand-title {
-  font-family: var(--font-display);
-  font-size: 1.25rem;
+  font-family: var(--font-pixel);
+  font-size: 1.02rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.04em;
   color: var(--wt-text);
-  line-height: 1;
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.88);
+  line-height: 1.05;
 }
 
 .wt-brand-sub {
@@ -1048,17 +1058,18 @@ body {
   border-bottom: 14px solid #ff3b3b;
 }
 
-/* Top-Left Crisp War Thunder Telemetry (borderless, crisp shadow) */
+/* Top-Left Crisp PS1 War Thunder Telemetry */
 .wt-telemetry {
   position: fixed;
   top: 12px;
   left: 16px;
-  width: 176px;
-  padding: 6px 8px;
-  background: rgba(12, 18, 26, 0.36);
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+  width: 204px;
+  padding: 7px 10px;
+  background: rgba(10, 15, 22, 0.52);
+  border: 1px solid rgba(143, 163, 184, 0.35);
+  font-family: var(--font-pixel);
+  font-size: 0.68rem;
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.95);
 }
 
 .wt-tel-row {
@@ -1097,9 +1108,10 @@ body {
 }
 
 .wt-tickets-tag {
-  font-family: var(--font-mono);
-  font-size: 0.66rem;
+  font-family: var(--font-pixel);
+  font-size: 0.62rem;
   font-weight: 700;
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.9);
 }
 
 .wt-tickets-tag.is-blue {
@@ -1264,11 +1276,12 @@ body {
 }
 
 .wt-kill-title {
-  font-family: var(--font-display);
-  font-size: 1.15rem;
+  font-family: var(--font-pixel);
+  font-size: 0.98rem;
   font-weight: 700;
   color: var(--wt-gold);
-  letter-spacing: 0.08em;
+  letter-spacing: 0.04em;
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.92);
 }
 
 .wt-kill-sub {
@@ -1316,6 +1329,87 @@ body {
   font-size: 0.65rem;
   color: rgba(230, 226, 214, 0.8);
   white-space: nowrap;
+}
+
+/* WEP Radial Speed Lines Vignette */
+.wep-speedlines {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: repeating-conic-gradient(
+    from 0deg at 50% 50%,
+    rgba(255, 214, 150, 0.18) 0deg 1.4deg,
+    transparent 1.4deg 11deg
+  );
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent 46%, rgba(0, 0, 0, 0.92) 96%);
+  mask-image: radial-gradient(circle at 50% 50%, transparent 46%, rgba(0, 0, 0, 0.92) 96%);
+  transition: opacity 0.22s ease;
+}
+
+.wep-speedlines.is-active {
+  opacity: 0.55;
+}
+
+/* 1999 PS1 War Thunder Critical Hit / Damage Report PiP Box */
+.psx-hitcam {
+  position: fixed;
+  top: 12px;
+  right: 164px;
+  width: 168px;
+  padding: 6px 8px;
+  background: rgba(12, 16, 22, 0.88);
+  border: 2px solid #8fa3b8;
+  border-right-color: #24303c;
+  border-bottom-color: #24303c;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.85);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.psx-hitcam.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.psx-hitcam-head {
+  font-family: var(--font-pixel);
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: #ff6154;
+  text-align: center;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  padding-bottom: 3px;
+  margin-bottom: 5px;
+  text-shadow: 1px 1px 0 #000;
+}
+
+.psx-hitcam-svg {
+  display: block;
+  margin: 0 auto 4px;
+  width: 96px;
+  height: 54px;
+}
+
+.psx-hitcam-part {
+  font-family: var(--font-pixel);
+  font-size: 0.56rem;
+  color: #ffd38c;
+  text-align: center;
+  text-shadow: 1px 1px 0 #000;
+}
+
+.psx-hitcam-tgt {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  color: #c2ceda;
+  text-align: center;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Mobile Touch Controls */
@@ -1453,12 +1547,75 @@ body {
 
 /* ==================== MOBILE RESPONSIVE ==================== */
 @media (max-width: 900px) {
+  .wt-topbar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .wt-top-left {
+    order: 1;
+    padding: 4px 8px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .wt-brand-emblem {
+    width: 26px;
+    height: 26px;
+  }
+
+  .wt-brand-title {
+    font-size: 0.78rem;
+  }
+
+  .wt-brand-sub {
+    font-size: 0.56rem;
+  }
+
+  .wt-top-right {
+    order: 2;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+
+  .wt-top-right .wt-pill {
+    font-size: 0.6rem;
+    padding: 3px 6px;
+  }
+
+  .wt-top-right .wt-btn--sm {
+    font-size: 0.66rem;
+    padding: 4px 6px;
+  }
+
+  .wt-top-center {
+    order: 3;
+    width: 100%;
+  }
+
+  .wt-battle-btn {
+    width: 100%;
+    padding: 6px 14px;
+    font-size: 0.9rem;
+  }
+
+  .wt-battle-mode {
+    display: none;
+  }
+
   .wt-spec-card {
     display: none;
   }
 
   .wt-tent-banner {
     display: none;
+  }
+
+  .wt-tent-hint {
+    font-size: 0.62rem;
+    gap: 8px;
+    padding: 5px 8px;
+    flex-wrap: wrap;
   }
 
   .wt-lineup {
@@ -1482,7 +1639,8 @@ body {
 
   .hud-bottom-hint,
   .wt-minimap,
-  .wt-hull-diagram {
+  .wt-hull-diagram,
+  .psx-hitcam {
     display: none;
   }
 

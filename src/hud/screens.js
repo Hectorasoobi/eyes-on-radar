@@ -158,6 +158,9 @@ export function renderHangarScreen(
         <div class="wt-top-right">
           <div class="wt-pill">Free RP: <strong>${snap.freeRp}</strong></div>
           <div class="wt-pill">Total RP: <strong>${snap.totalRpEarned}</strong></div>
+          <button class="wt-btn wt-btn--sm" id="btn-gfx-mode" type="button">
+            GFX: ${handlers.getGraphicsLabel ? handlers.getGraphicsLabel() : 'PS1 300p'}
+          </button>
           <button class="wt-btn wt-btn--sm" id="btn-mute-hangar" type="button">
             ${handlers.isMuted() ? 'Sound: OFF' : 'Sound: ON'}
           </button>
@@ -252,6 +255,7 @@ export function renderHangarScreen(
   uiRoot.querySelector('#btn-open-mods')?.addEventListener('click', () =>
     handlers.onToggleRpModal(true, 'mods')
   );
+  uiRoot.querySelector('#btn-gfx-mode')?.addEventListener('click', () => handlers.onCycleGraphics?.());
   uiRoot.querySelector('#btn-mute-hangar')?.addEventListener('click', () => handlers.onToggleMute());
 
   uiRoot.querySelectorAll('[data-select-craft]').forEach((btn) => {
@@ -469,7 +473,8 @@ export function renderPauseOverlay(uiRoot, state, handlers) {
       <div class="wt-window-body pause-actions">
         <button class="wt-battle-btn wt-battle-btn--full" id="p-resume" type="button">Resume Flight</button>
         <button class="wt-btn" id="p-invert" type="button">Invert Pitch (Sim Y): ${state.invertY ? 'ON' : 'OFF'}</button>
-        <button class="wt-btn" id="p-lowgfx" type="button">Low Graphics Mode: ${state.lowGraphics ? 'ON' : 'OFF'}</button>
+        <button class="wt-btn" id="p-lowgfx" type="button">Visual Mode: ${state.graphicsLabel || 'PS1 300p'}</button>
+        <button class="wt-btn" id="p-jitter" type="button">PS1 Vertex Jitter: ${state.jitterEnabled ? 'ON' : 'OFF'}</button>
         <button class="wt-btn" id="p-touch" type="button">Touch Controls: ${state.forceTouch ? 'ON' : 'AUTO'}</button>
         <button class="wt-btn" id="p-hangar" type="button">Return to Hangar</button>
       </div>
@@ -479,7 +484,8 @@ export function renderPauseOverlay(uiRoot, state, handlers) {
 
   wrapper.querySelector('#p-resume')?.addEventListener('click', () => handlers.onResume());
   wrapper.querySelector('#p-invert')?.addEventListener('click', () => handlers.onToggleInvertY());
-  wrapper.querySelector('#p-lowgfx')?.addEventListener('click', () => handlers.onToggleLowGfx());
+  wrapper.querySelector('#p-lowgfx')?.addEventListener('click', () => handlers.onCycleGraphics());
+  wrapper.querySelector('#p-jitter')?.addEventListener('click', () => handlers.onToggleJitter());
   wrapper.querySelector('#p-touch')?.addEventListener('click', () => handlers.onToggleForceTouch());
   wrapper.querySelector('#p-hangar')?.addEventListener('click', () => handlers.onAbortToHangar());
 }

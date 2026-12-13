@@ -1,37 +1,85 @@
-// Dedicated War Thunder-style Alpine Daylight Airfield Hangar (independent scenic lobby).
-// Built with real CC0 Kenney/Quaternius airfield props (hangar building, fuel tank, military truck,
-// generator cart, command tent, radar dish, pine & autumn trees), surrounding alpine mountains,
-// red-and-white blast deflector baffle, and aerial bomb rack beside the parked hero aircraft.
+// Dedicated War Thunder-style Golden-Hour Sunset Airfield Hangar (independent scenic lobby).
+// Built with PS1 nearest-neighbor textured CC0 Kenney/Quaternius airfield props, surrounding
+// snow-capped alpine mountains, concrete tarmac apron, red-white blast baffle, aerial bombs,
+// and a ground contact shadow under the parked aircraft.
 
 import * as THREE from 'three';
 import { AIRCRAFT_CATALOG, COLORS } from '../config.js';
 import { createHistoricalModel, loadPropModel } from '../core/assets.js';
+import { getPsxTextures } from '../vfx/psxTextures.js';
+import { applyPsxMaterial } from '../vfx/psxPipeline.js';
 
-function flatMat(color, opts = {}) {
-  return new THREE.MeshStandardMaterial({
+function psxMat(color, map = null, opts = {}) {
+  const mat = new THREE.MeshStandardMaterial({
     color,
-    roughness: opts.roughness ?? 0.85,
-    metalness: opts.metalness ?? 0.1,
-    flatShading: true,
+    map,
+    roughness: opts.roughness ?? 0.9,
+    metalness: opts.metalness ?? 0.08,
+    flatShading: false,
     emissive: opts.emissive ?? 0x000000,
     emissiveIntensity: opts.emissiveIntensity ?? 0,
   });
+  return applyPsxMaterial(mat, { snap: opts.snap !== false });
+}
+
+function makeScaledTex(baseTex, rx, ry) {
+  const cloned = baseTex.clone();
+  cloned.repeat.set(rx, ry);
+  cloned.needsUpdate = true;
+  return cloned;
+}
+
+function buildContactShadowTexture() {
+  const size = 32;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const idx = (y * size + x) * 4;
+      const nx = (x + 0.5 - size / 2) / (size / 2);
+      const ny = (y + 0.5 - size / 2) / (size / 2);
+      const d = Math.hypot(nx * 0.95, ny * 1.15);
+      if (d > 0.94 || (d > 0.52 && (x + y) % 2 === 1)) {
+        img.data[idx + 3] = 0;
+        continue;
+      }
+      img.data[idx] = 10;
+      img.data[idx + 1] = 14;
+      img.data[idx + 2] = 20;
+      img.data[idx + 3] = d < 0.45 ? 165 : 105;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 export function createHangarScene(scene) {
   const root = new THREE.Group();
   root.position.set(0, 0, 0);
+  const tex = getPsxTextures();
 
   // --- Scenic Alpine Valley Floor & Encircling Snow-Capped Mountain Ring ---
   const valleyGeo = new THREE.CircleGeometry(460, 48);
   valleyGeo.rotateX(-Math.PI / 2);
-  const valleyFloor = new THREE.Mesh(valleyGeo, flatMat(0x4b5f3c, { roughness: 0.94 }));
+  const valleyFloor = new THREE.Mesh(
+    valleyGeo,
+    psxMat(0x556b44, makeScaledTex(tex.terrainDetail, 18, 18), { roughness: 0.95 })
+  );
   valleyFloor.position.y = -0.05;
   root.add(valleyFloor);
 
-  // Distant faceted alpine mountain ring with snow caps (Screenshot 1 backdrop!)
-  const rockMat = flatMat(0x525a63, { roughness: 0.92 });
-  const snowMat = flatMat(0xdce5ee, { roughness: 0.78 });
+  // Distant faceted alpine mountain ring with snow caps
+  const rockTex = makeScaledTex(tex.terrainDetail, 4, 4);
+  const rockMat = psxMat(0x5f6872, rockTex, { roughness: 0.94 });
+  const snowMat = psxMat(0xe8eef4, rockTex, { roughness: 0.82 });
   for (let i = 0; i < 28; i += 1) {
     const a = (i / 28) * Math.PI * 2;
     const dist = 205 + (i % 3) * 38;
@@ -50,12 +98,15 @@ export function createHangarScene(scene) {
   }
 
   // --- Concrete Airfield Apron & Expansion Joints ---
-  const apronMat = flatMat(0x64696e, { roughness: 0.92, metalness: 0.04 });
+  const apronMat = psxMat(0x747a80, makeScaledTex(tex.concreteApron, 10, 10), {
+    roughness: 0.94,
+    metalness: 0.04,
+  });
   const apron = new THREE.Mesh(new THREE.BoxGeometry(74, 0.22, 68), apronMat);
   apron.position.set(0, 0.08, -4);
   root.add(apron);
 
-  const jointMat = flatMat(0x494e54, { roughness: 0.95 });
+  const jointMat = psxMat(0x4b5158, null, { roughness: 0.95 });
   for (let i = -30; i <= 30; i += 10) {
     const jx = new THREE.Mesh(new THREE.BoxGeometry(72, 0.24, 0.14), jointMat);
     jx.position.set(0, 0.08, i - 4);
@@ -65,16 +116,32 @@ export function createHangarScene(scene) {
     root.add(jz);
   }
 
-  // Taxiway strip leading out
-  const runway = new THREE.Mesh(new THREE.BoxGeometry(18, 0.18, 120), flatMat(0x52575d));
+  const runwayMat = psxMat(0x60666d, makeScaledTex(tex.concreteApron, 3, 16), {
+    roughness: 0.94,
+  });
+  const runway = new THREE.Mesh(new THREE.BoxGeometry(18, 0.18, 120), runwayMat);
   runway.position.set(-18, 0.06, -32);
   root.add(runway);
 
-  // --- Parked Hero Aircraft at Exact Origin (0, 0.2, 0) ---
+  // --- Parked Hero Aircraft at Exact Origin (0, 0.2, 0) + PS1 Contact Shadow ---
   const aircraftAnchor = new THREE.Group();
   aircraftAnchor.position.set(0, 0.2, 0);
   aircraftAnchor.rotation.y = 0.52;
   root.add(aircraftAnchor);
+
+  const shadowDisc = new THREE.Mesh(
+    new THREE.PlaneGeometry(11.8, 10.6),
+    new THREE.MeshBasicMaterial({
+      map: buildContactShadowTexture(),
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.72,
+    })
+  );
+  shadowDisc.rotation.x = -Math.PI / 2;
+  shadowDisc.position.set(0, 0.23, 0);
+  shadowDisc.rotation.z = 0.52;
+  root.add(shadowDisc);
 
   let activeAircraftId = null;
   let activeMesh = null;
@@ -95,15 +162,15 @@ export function createHangarScene(scene) {
     aircraftAnchor.add(activeMesh);
   }
 
-  // --- Signature Red-and-White Striped Angled Blast Deflector (Screenshot 1!) ---
+  // --- Signature Red-and-White Striped Angled Blast Deflector ---
   const baffleGroup = new THREE.Group();
   baffleGroup.position.set(-3.2, 0.18, -12.6);
   baffleGroup.rotation.y = 0.22;
   root.add(baffleGroup);
 
-  const redMat = flatMat(0x7c3432, { roughness: 0.8 });
-  const whiteMat = flatMat(0xcac4b8, { roughness: 0.8 });
-  const steelMat = flatMat(0x323941, { roughness: 0.65, metalness: 0.45 });
+  const redMat = psxMat(0x943b38, tex.baffleStripe, { roughness: 0.86 });
+  const whiteMat = psxMat(0xdcd5c8, tex.baffleStripe, { roughness: 0.86 });
+  const steelMat = psxMat(0x3a424b, tex.militaryProp, { roughness: 0.72, metalness: 0.35 });
 
   for (let i = 0; i < 16; i += 1) {
     const panel = new THREE.Mesh(
@@ -122,15 +189,15 @@ export function createHangarScene(scene) {
     }
   }
 
-  // --- Aerial Bomb Ordnance Row on Wooden Chocks (Screenshot 1!) ---
+  // --- Aerial Bomb Ordnance Row on Wooden Chocks ---
   const bombGroup = new THREE.Group();
   bombGroup.position.set(8.2, 0.2, 2.5);
   bombGroup.rotation.y = -0.38;
   root.add(bombGroup);
 
-  const bombBodyMat = flatMat(0x55614c, { roughness: 0.72, metalness: 0.22 });
-  const bombFinMat = flatMat(0x343a3e, { roughness: 0.68, metalness: 0.35 });
-  const woodMat = flatMat(0x5d442d, { roughness: 0.9 });
+  const bombBodyMat = psxMat(0x637159, tex.militaryProp, { roughness: 0.78, metalness: 0.18 });
+  const bombFinMat = psxMat(0x3f464b, tex.militaryProp, { roughness: 0.74, metalness: 0.28 });
+  const woodMat = psxMat(0x6c4f35, tex.woodPlanks, { roughness: 0.92 });
 
   for (let b = 0; b < 4; b += 1) {
     const item = new THREE.Group();
@@ -221,12 +288,10 @@ export function createHangarScene(scene) {
       loadPropModel('fuel_barrel', 1.25),
     ]);
 
-    // Large Hangar Building behind-left
     hangarBldg.position.set(-25, 0.15, -20);
     hangarBldg.rotation.y = 0.26;
     root.add(hangarBldg);
 
-    // Fuel Tank, Military Truck & Ground Power Generator Cart (framed in initial Hangar view)
     fuelTank.position.set(-11.0, 0.18, -16.5);
     root.add(fuelTank);
 
@@ -238,13 +303,11 @@ export function createHangarScene(scene) {
     genCart.rotation.y = 0.45;
     root.add(genCart);
 
-    // Command Tent CC0 Model + Radar Dish
     tentMesh.scale.multiplyScalar(1.35);
     tentAnchor.add(tentMesh);
 
     dishPivot.add(dishMesh);
 
-    // Crates & Barrels near Tent & Hangar
     crate1.position.set(14.0, 0.18, -5.2);
     crate1.rotation.y = 0.3;
     root.add(crate1);
@@ -259,7 +322,6 @@ export function createHangarScene(scene) {
       root.add(b);
     }
 
-    // Perimeter Evergreen & Autumn Pine Trees (War Thunder Screenshot 1 vibe!)
     const treePlacements = [
       [-38, -26, true, 12.5], [-43, -12, false, 10.8], [-40, 8, true, 13.0],
       [-34, 24, false, 11.4], [-18, -38, false, 12.0], [-4, -39, true, 14.0],

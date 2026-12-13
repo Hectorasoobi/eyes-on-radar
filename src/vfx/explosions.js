@@ -1,83 +1,107 @@
-// Object-pooled low-poly explosions (fireball + shockwave ring + debris + water plume)
-// and 1940s anti-aircraft flak cloud bursts for solid 60 FPS without GC stutters.
+// Authentic PS1 Pixelated Sprite Explosions, Water Spray Plumes, Starburst AA Flak,
+// Shockwave Rings, Debris Chunks, and Damaged Target Smoke/Fire Puffs.
 
 import * as THREE from 'three';
 import { COLORS } from '../config.js';
+import { getPsxTextures } from './psxTextures.js';
+import { applyPsxMaterial } from './psxPipeline.js';
+
+const MAX_SMOKE_PUFFS = 90;
 
 export class ExplosionManager {
   constructor(scene) {
     this.scene = scene;
     this.activeExplosions = [];
     this.activeFlak = [];
+    this.activePuffs = [];
 
-    this.fireGeo = new THREE.IcosahedronGeometry(1, 0);
-    this.ringGeo = new THREE.RingGeometry(0.72, 1.0, 24);
+    this.tex = getPsxTextures();
+    this.ringGeo = new THREE.RingGeometry(0.68, 1.0, 20);
     this.ringGeo.rotateX(-Math.PI / 2);
     this.debrisGeo = new THREE.TetrahedronGeometry(0.75, 0);
-    this.plumeGeo = new THREE.ConeGeometry(1.1, 3.8, 7);
-    this.flakGeo = new THREE.DodecahedronGeometry(1, 0);
+    this.debrisMat = applyPsxMaterial(
+      new THREE.MeshBasicMaterial({
+        color: 0x22242a,
+        transparent: true,
+        opacity: 0.95,
+      })
+    );
+  }
+
+  _makeSprite(map, { color = 0xffffff, opacity = 1.0, blending = THREE.NormalBlending } = {}) {
+    const mat = new THREE.SpriteMaterial({
+      map,
+      color,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      blending,
+    });
+    return new THREE.Sprite(mat);
   }
 
   spawnExplosion(position, { scale = 1.0, isWater = false } = {}) {
     const group = new THREE.Group();
     group.position.copy(position);
 
-    // Core glowing amber-coral fireball
-    const coreMat = new THREE.MeshBasicMaterial({
-      color: COLORS.hex.amberGold,
-      transparent: true,
-      opacity: 0.95,
-    });
-    const core = new THREE.Mesh(this.fireGeo, coreMat);
-    group.add(core);
+    // Staggered PS1 pixelated fireball sprites
+    const fireballs = [];
+    for (let i = 0; i < 3; i += 1) {
+      const sp = this._makeSprite(this.tex.spriteFireball, { opacity: 0.98 });
+      const ang = (i / 3) * Math.PI * 2 + Math.random() * 0.6;
+      const rad = i === 0 ? 0 : 2.6 * scale;
+      sp.position.set(Math.cos(ang) * rad, 1.2 + i * 1.1 * scale, Math.sin(ang) * rad);
+      sp.material.rotation = Math.random() * Math.PI * 2;
+      group.add(sp);
+      fireballs.push({
+        sprite: sp,
+        delay: i * 0.06,
+        baseSize: (i === 0 ? 18 : 13) * scale,
+      });
+    }
 
-    const outerMat = new THREE.MeshBasicMaterial({
-      color: COLORS.hex.sunsetCoral,
-      transparent: true,
-      opacity: 0.72,
-    });
-    const outer = new THREE.Mesh(this.fireGeo, outerMat);
-    group.add(outer);
+    // Layered billowing dark PS1 smoke sprites
+    const smokes = [];
+    for (let i = 0; i < 3; i += 1) {
+      const sp = this._makeSprite(this.tex.spriteSmoke, { opacity: 0.92 });
+      const ang = (i / 3) * Math.PI * 2 + 0.5;
+      sp.position.set(Math.cos(ang) * 2.2 * scale, 2.0 * scale, Math.sin(ang) * 2.2 * scale);
+      sp.material.rotation = Math.random() * Math.PI * 2;
+      group.add(sp);
+      smokes.push({
+        sprite: sp,
+        riseSpeed: (8 + i * 3.5) * scale,
+        baseSize: (14 + i * 2.5) * scale,
+      });
+    }
 
-    // Expanding horizontal shockwave ring
+    // Translucent expanding shockwave ring (1:19 battleship gun / impact ring!)
     const ringMat = new THREE.MeshBasicMaterial({
-      color: isWater ? COLORS.hex.warmPaper : COLORS.hex.amberGold,
+      color: isWater ? 0xeef8ff : COLORS.hex.amberGold,
       transparent: true,
       opacity: 0.85,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     const ring = new THREE.Mesh(this.ringGeo, ringMat);
-    ring.position.y = 0.6;
+    ring.position.y = 0.7;
     group.add(ring);
 
-    // Rising water plume when hitting ocean or ships
-    let plume = null;
-    let plumeMat = null;
+    // Columnar PS1 checkerboard-dithered water spray sprites (1:44 battleship blast!)
+    const plumes = [];
     if (isWater) {
-      plumeMat = new THREE.MeshStandardMaterial({
-        color: 0xe6f2f8,
-        emissive: COLORS.hex.amberGold,
-        emissiveIntensity: 0.25,
-        roughness: 0.8,
-        flatShading: true,
-        transparent: true,
-        opacity: 0.88,
-      });
-      plume = new THREE.Mesh(this.plumeGeo, plumeMat);
-      plume.position.y = 1.4;
-      group.add(plume);
+      for (let i = 0; i < 2; i += 1) {
+        const sp = this._makeSprite(this.tex.spriteWaterSpray, { opacity: 0.96 });
+        sp.position.set((i - 0.5) * 3.2 * scale, 2.0 * scale, 0);
+        group.add(sp);
+        plumes.push({ sprite: sp, baseX: (9 + i * 2) * scale, baseY: (18 + i * 4) * scale });
+      }
     }
 
-    // Low-poly flying debris chunks
+    // Spinning low-poly debris chunks
     const debris = [];
-    const debrisMat = new THREE.MeshBasicMaterial({
-      color: 0x262930,
-      transparent: true,
-      opacity: 0.95,
-    });
     for (let i = 0; i < 8; i += 1) {
-      const chunk = new THREE.Mesh(this.debrisGeo, debrisMat);
+      const chunk = new THREE.Mesh(this.debrisGeo, this.debrisMat);
       const a = (i / 8) * Math.PI * 2 + Math.random() * 0.4;
       const spd = (14 + Math.random() * 18) * scale;
       debris.push({
@@ -95,69 +119,89 @@ export class ExplosionManager {
     this.scene.add(group);
     this.activeExplosions.push({
       group,
-      core,
-      coreMat,
-      outer,
-      outerMat,
+      fireballs,
+      smokes,
       ring,
       ringMat,
-      plume,
-      plumeMat,
+      plumes,
       debris,
-      debrisMat,
       scale,
       age: 0,
-      duration: 1.35,
+      duration: 1.45,
     });
   }
 
   spawnWaterSplash(position) {
-    this.spawnExplosion(position, { scale: 0.55, isWater: true });
+    this.spawnExplosion(position, { scale: 0.58, isWater: true });
   }
 
   spawnFlakBurst(position) {
     const group = new THREE.Group();
     group.position.copy(position);
 
-    const flashMat = new THREE.MeshBasicMaterial({
-      color: COLORS.hex.sunsetCoral,
-      transparent: true,
-      opacity: 0.9,
-    });
-    const flash = new THREE.Mesh(this.fireGeo, flashMat);
+    const flash = this._makeSprite(this.tex.spriteFireball, { opacity: 0.92 });
+    flash.material.rotation = Math.random() * Math.PI * 2;
     group.add(flash);
 
-    const smokeMat = new THREE.MeshStandardMaterial({
-      color: 0x222024,
-      roughness: 1,
-      flatShading: true,
-      transparent: true,
-      opacity: 0.85,
-    });
-    const smoke = new THREE.Mesh(this.flakGeo, smokeMat);
+    const smoke = this._makeSprite(this.tex.spriteFlak, { opacity: 0.94 });
+    smoke.material.rotation = Math.random() * Math.PI * 2;
     group.add(smoke);
 
     this.scene.add(group);
     this.activeFlak.push({
       group,
       flash,
-      flashMat,
       smoke,
-      smokeMat,
       age: 0,
-      duration: 2.2,
+      duration: 2.3,
+    });
+  }
+
+  // Lightweight smoke/fire trail puff for burning bombers & damaged warships
+  spawnSmokePuff(position, { onFire = false, scale = 1.0 } = {}) {
+    if (this.activePuffs.length >= MAX_SMOKE_PUFFS) {
+      const oldest = this.activePuffs.shift();
+      this.scene.remove(oldest.sprite);
+      oldest.sprite.material.dispose();
+    }
+
+    const map = onFire ? this.tex.spriteFireball : this.tex.spriteSmoke;
+    const sp = this._makeSprite(map, { opacity: onFire ? 0.92 : 0.78 });
+    sp.position.copy(position);
+    sp.material.rotation = Math.random() * Math.PI * 2;
+    const baseSize = (onFire ? 5.2 : 6.4) * scale;
+    sp.scale.set(baseSize, baseSize, 1);
+
+    this.scene.add(sp);
+    this.activePuffs.push({
+      sprite: sp,
+      baseSize,
+      riseSpeed: (onFire ? 5.5 : 8.0) * scale,
+      age: 0,
+      duration: onFire ? 0.65 : 1.35,
     });
   }
 
   clear() {
     for (const ex of this.activeExplosions) {
+      for (const f of ex.fireballs) f.sprite.material.dispose();
+      for (const s of ex.smokes) s.sprite.material.dispose();
+      for (const p of ex.plumes) p.sprite.material.dispose();
+      ex.ringMat.dispose();
       this.scene.remove(ex.group);
     }
     for (const f of this.activeFlak) {
+      f.flash.material.dispose();
+      f.smoke.material.dispose();
       this.scene.remove(f.group);
+    }
+    for (const p of this.activePuffs) {
+      p.sprite.material.dispose();
+      this.scene.remove(p.sprite);
     }
     this.activeExplosions = [];
     this.activeFlak = [];
+    this.activePuffs = [];
   }
 
   update(dt) {
@@ -167,12 +211,11 @@ export class ExplosionManager {
       const t = ex.age / ex.duration;
 
       if (t >= 1) {
-        this.scene.remove(ex.group);
-        ex.coreMat.dispose();
-        ex.outerMat.dispose();
+        for (const f of ex.fireballs) f.sprite.material.dispose();
+        for (const s of ex.smokes) s.sprite.material.dispose();
+        for (const p of ex.plumes) p.sprite.material.dispose();
         ex.ringMat.dispose();
-        ex.debrisMat.dispose();
-        if (ex.plumeMat) ex.plumeMat.dispose();
+        this.scene.remove(ex.group);
         this.activeExplosions.splice(i, 1);
         continue;
       }
@@ -180,23 +223,36 @@ export class ExplosionManager {
       const easeOut = 1 - Math.pow(1 - t, 3);
       const s = ex.scale;
 
-      ex.core.scale.setScalar((1.2 + easeOut * 8.5) * s);
-      ex.coreMat.opacity = Math.max(0, 1 - t * 1.45);
+      for (const fb of ex.fireballs) {
+        const ft = Math.max(0, (ex.age - fb.delay) / (ex.duration * 0.62));
+        if (ft >= 1) {
+          fb.sprite.visible = false;
+        } else {
+          fb.sprite.visible = true;
+          const sz = fb.baseSize * (0.35 + Math.sin(ft * Math.PI * 0.75) * 0.85);
+          fb.sprite.scale.set(sz, sz, 1);
+          fb.sprite.material.opacity = Math.max(0, 1 - ft * 1.15);
+        }
+      }
 
-      ex.outer.scale.setScalar((1.6 + easeOut * 12.5) * s);
-      ex.outerMat.opacity = Math.max(0, 0.8 - t * 1.05);
+      for (const sm of ex.smokes) {
+        const st = Math.min(1, t * 1.15);
+        const sz = sm.baseSize * (0.45 + easeOut * 1.25);
+        sm.sprite.scale.set(sz, sz, 1);
+        sm.sprite.position.y += sm.riseSpeed * dt;
+        sm.sprite.material.opacity = Math.max(0, 0.9 * (1 - st));
+      }
 
       ex.ring.scale.setScalar((2 + easeOut * 28) * s);
       ex.ringMat.opacity = Math.max(0, 0.85 * (1 - t));
 
-      if (ex.plume && ex.plumeMat) {
-        const rise = Math.sin(Math.min(1, t * 1.25) * Math.PI);
-        ex.plume.scale.set((1.4 + t * 2.4) * s, Math.max(0.2, rise * 5.8 * s), (1.4 + t * 2.4) * s);
-        ex.plume.position.y = rise * 7.5 * s;
-        ex.plumeMat.opacity = Math.max(0, 0.9 * (1 - t));
+      for (const pl of ex.plumes) {
+        const rise = Math.sin(Math.min(1, t * 1.15) * Math.PI);
+        pl.sprite.scale.set(pl.baseX * (0.7 + t * 0.6), Math.max(1, pl.baseY * rise), 1);
+        pl.sprite.position.y = rise * 10.5 * s;
+        pl.sprite.material.opacity = Math.max(0, 0.95 * (1 - t * 0.95));
       }
 
-      ex.debrisMat.opacity = Math.max(0, 1 - t);
       for (const d of ex.debris) {
         d.vel.y -= 32 * dt;
         d.mesh.position.addScaledVector(d.vel, dt);
@@ -211,19 +267,36 @@ export class ExplosionManager {
       const t = f.age / f.duration;
 
       if (t >= 1) {
+        f.flash.material.dispose();
+        f.smoke.material.dispose();
         this.scene.remove(f.group);
-        f.flashMat.dispose();
-        f.smokeMat.dispose();
         this.activeFlak.splice(i, 1);
         continue;
       }
 
-      f.flash.scale.setScalar(1.5 + t * 5.5);
-      f.flashMat.opacity = Math.max(0, 1 - t * 4.5);
+      const fScale = 5.5 + t * 9.0;
+      f.flash.scale.set(fScale, fScale, 1);
+      f.flash.material.opacity = Math.max(0, 1 - t * 5.2);
 
-      const smokeScale = 2.4 + Math.min(1, t * 2.5) * 4.2;
-      f.smoke.scale.setScalar(smokeScale);
-      f.smokeMat.opacity = Math.max(0, 0.82 * (1 - t));
+      const sScale = 7.5 + Math.min(1, t * 2.4) * 11.5;
+      f.smoke.scale.set(sScale, sScale, 1);
+      f.smoke.material.opacity = Math.max(0, 0.9 * (1 - t));
+    }
+
+    for (let i = this.activePuffs.length - 1; i >= 0; i -= 1) {
+      const p = this.activePuffs[i];
+      p.age += dt;
+      const t = p.age / p.duration;
+      if (t >= 1) {
+        p.sprite.material.dispose();
+        this.scene.remove(p.sprite);
+        this.activePuffs.splice(i, 1);
+        continue;
+      }
+      p.sprite.position.y += p.riseSpeed * dt;
+      const sz = p.baseSize * (1 + t * 1.45);
+      p.sprite.scale.set(sz, sz, 1);
+      p.sprite.material.opacity = Math.max(0, (1 - t) * 0.85);
     }
   }
 }

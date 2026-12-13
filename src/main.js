@@ -16,6 +16,8 @@ import { RadarSystem } from './radar/radarSystem.js';
 import { PlayerAircraft } from './flight/aircraft.js';
 import { CameraRig } from './flight/cameraRig.js';
 import { ExplosionManager } from './vfx/explosions.js';
+import { FlightTrailsManager } from './vfx/trails.js';
+import { PsxRenderPipeline } from './vfx/psxPipeline.js';
 import { NavalTargetManager } from './mission/navalTargets.js';
 import { AirTargetManager } from './mission/airTargets.js';
 import { AlliedSquadronManager } from './mission/alliedSquadron.js';
@@ -37,20 +39,22 @@ const uiRoot = document.getElementById('ui-root');
 const isMobileDevice =
   window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 860;
 
-// --- WebGL Renderer & Scene ---
+// --- WebGL Renderer & PS1 Pipeline ---
 const renderer = new THREE.WebGLRenderer({
   canvas,
-  antialias: !isMobileDevice,
+  antialias: false,
   powerPreference: 'high-performance',
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.0 : 1.5));
+renderer.setPixelRatio(1);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
 
+const psxPipeline = new PsxRenderPipeline(renderer);
+
 const scene = new THREE.Scene();
-const hangarFog = new THREE.FogExp2(0xc4d4e0, 0.00085);
-const combatFog = new THREE.FogExp2(0xa57468, 0.00042);
+const hangarFog = new THREE.FogExp2(0xcfa88d, 0.00105);
+const combatFog = new THREE.FogExp2(0xc97b5d, 0.00058);
 scene.fog = hangarFog;
 
 const camera = new THREE.PerspectiveCamera(
@@ -72,6 +76,7 @@ input.bindCanvasPointer(canvas);
 
 const sound = new SoundEngine();
 const explosions = new ExplosionManager(scene);
+const trails = new FlightTrailsManager(scene, explosions);
 const playerAircraft = new PlayerAircraft(scene);
 const cameraRig = new CameraRig(camera);
 const alliedSquadron = new AlliedSquadronManager(scene);
@@ -110,9 +115,12 @@ eventBus.on('weapon:bombDropped', () => {
 eventBus.on('weapon:gunFired', () => {
   sound.playGunShot();
 });
-eventBus.on('weapon:hit', ({ isBomb }) => {
+eventBus.on('weapon:hit', ({ isBomb, target }) => {
   sound.playHitMarker();
   hud.triggerHitmarker();
+  if (target) {
+    hud.showHitCam({ target, isBomb });
+  }
   if (isBomb) {
     sound.playExplosion(true);
     cameraRig.addShake(0.5);
@@ -241,6 +249,12 @@ canvas.addEventListener(
 // --- UI Handlers ---
 const sharedUiHandlers = {
   isMuted: () => sound.muted,
+  getGraphicsLabel: () => psxPipeline.getModeLabel(),
+  onCycleGraphics: () => {
+    sound.unlock();
+    psxPipeline.cycleMode();
+    refreshCurrentScreen();
+  },
   onToggleMute: () => {
     sound.unlock();
     sound.toggleMute();
@@ -306,6 +320,7 @@ function enterHangar() {
   input.setEnabled(false);
   sound.setEngineActive(false);
   missionManager.abort();
+  trails.clear();
 
   tentMap.setVisible(false);
   mainland.setVisible(false);
@@ -356,6 +371,7 @@ async function startGtaMissionLaunch(contact) {
   scene.fog = combatFog;
 
   renderGtaTransitionOverlay(uiRoot, contact);
+  trails.clear();
   await missionManager.prepareMission(contact, (summary) => enterDebrief(summary));
 
   cameraRig.startGtaTransition({
@@ -392,7 +408,8 @@ function enterPause() {
       uiRoot,
       {
         invertY: input.invertY,
-        lowGraphics,
+        graphicsLabel: psxPipeline.getModeLabel(),
+        jitterEnabled: psxPipeline.jitterEnabled,
         forceTouch: hud.forceMobileControls,
       },
       {
@@ -406,10 +423,14 @@ function enterPause() {
           input.invertY = !input.invertY;
           showPause();
         },
-        onToggleLowGfx: () => {
-          lowGraphics = !lowGraphics;
+        onCycleGraphics: () => {
+          psxPipeline.cycleMode();
+          lowGraphics = psxPipeline.modeKey === 'ps1_classic';
           cameraRig.lowGraphics = lowGraphics;
-          renderer.setPixelRatio(lowGraphics ? 1.0 : Math.min(window.devicePixelRatio || 1, 1.5));
+          showPause();
+        },
+        onToggleJitter: () => {
+          psxPipeline.setJitterEnabled(!psxPipeline.jitterEnabled);
           showPause();
         },
         onToggleForceTouch: () => {
@@ -458,8 +479,9 @@ function updateHangarTentTag() {
     tag.style.display = 'none';
     return;
   }
+  const minTop = window.innerWidth <= 900 ? 156 : 82;
   const sx = Math.max(96, Math.min(window.innerWidth - 96, (tentProjVec.x * 0.5 + 0.5) * window.innerWidth));
-  const sy = Math.max(82, Math.min(window.innerHeight - 130, (-tentProjVec.y * 0.5 + 0.5) * window.innerHeight));
+  const sy = Math.max(minTop, Math.min(window.innerHeight - 130, (-tentProjVec.y * 0.5 + 0.5) * window.innerHeight));
   tag.style.display = 'inline-flex';
   tag.style.left = `${sx.toFixed(1)}px`;
   tag.style.top = `${sy.toFixed(1)}px`;
@@ -469,7 +491,7 @@ function updateHangarTentTag() {
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  psxPipeline.resize(window.innerWidth, window.innerHeight);
 });
 
 // --- Preload CC0 Models & Enter War Thunder Alpine Lobby Hangar ---
@@ -506,6 +528,7 @@ function animate() {
       const frameInput = input.getState(missionManager.missionType);
       missionManager.update(dt, elapsed, frameInput);
       explosions.update(dt);
+      trails.update(dt, elapsed, playerAircraft, missionManager.getActiveTargets());
 
       const isJet = progression.getSelectedAircraft().type === 'jet';
       const speedSpan = Math.max(1, playerAircraft.stats.maxSpeed - playerAircraft.stats.minSpeed);
@@ -531,11 +554,12 @@ function animate() {
     }
   } else if (gameState === GAME_STATES.DEBRIEF) {
     explosions.update(dt);
+    trails.update(dt, elapsed, playerAircraft, missionManager.getActiveTargets());
     cameraRig.update(dt, elapsed, { aircraft: playerAircraft, isDraggingHangar: false });
   }
 
   skyAndOcean.update(dt, elapsed, camera.position);
-  renderer.render(scene, camera);
+  psxPipeline.render(scene, camera);
 }
 
 animate();

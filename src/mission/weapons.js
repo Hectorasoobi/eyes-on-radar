@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { COLORS, FLIGHT, MISSION_TYPES } from '../config.js';
 import { getTerrainHeight } from '../world/terrain.js';
 import { eventBus } from '../core/eventBus.js';
+import { getPsxTextures } from '../vfx/psxTextures.js';
+import { applyPsxMaterial } from '../vfx/psxPipeline.js';
 
 const BULLET_SPEED = 270;
 
@@ -68,15 +70,19 @@ export class WeaponsSystem {
     // Shared projectile geometries
     this.bombGeo = new THREE.CylinderGeometry(0.28, 0.18, 1.8, 6);
     this.bombGeo.rotateX(Math.PI / 2);
-    this.bombMat = new THREE.MeshStandardMaterial({
-      color: 0x262930,
-      emissive: COLORS.hex.amberGold,
-      emissiveIntensity: 0.35,
-      flatShading: true,
-    });
+    this.bombMat = applyPsxMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0x333942,
+        emissive: COLORS.hex.amberGold,
+        emissiveIntensity: 0.4,
+        flatShading: false,
+      })
+    );
 
-    this.bulletGeo = new THREE.BoxGeometry(0.22, 0.22, 5.2);
-    this.bulletMat = new THREE.MeshBasicMaterial({ color: COLORS.hex.amberGold });
+    const tex = getPsxTextures();
+    this.tracerTex = tex.spriteTracer;
+    this.bulletGeo = new THREE.BoxGeometry(0.32, 0.32, 5.6);
+    this.bulletMat = new THREE.MeshBasicMaterial({ color: 0xfff0b2 });
   }
 
   resetStats() {
@@ -89,7 +95,10 @@ export class WeaponsSystem {
 
   clearProjectiles() {
     for (const b of this.bombs) this.scene.remove(b.mesh);
-    for (const t of this.bullets) this.scene.remove(t.mesh);
+    for (const t of this.bullets) {
+      t.mesh.children[0]?.material?.dispose();
+      this.scene.remove(t.mesh);
+    }
     this.bombs = [];
     this.bullets = [];
     this.ccipGroup.visible = false;
@@ -219,6 +228,18 @@ export class WeaponsSystem {
       const mesh = new THREE.Mesh(this.bulletGeo, this.bulletMat);
       mesh.position.copy(origin);
       mesh.lookAt(origin.clone().add(aimDir));
+
+      const sparkle = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: this.tracerTex,
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.95,
+          depthWrite: false,
+        })
+      );
+      sparkle.scale.set(1.6, 1.6, 1);
+      mesh.add(sparkle);
       this.scene.add(mesh);
 
       this.bullets.push({
@@ -251,12 +272,14 @@ export class WeaponsSystem {
         const impactPos = b.mesh.position.clone();
         const isWater = terrainY < 0.25;
         let hitAny = false;
+        let primaryHitTarget = null;
 
         for (const t of targets) {
           if (!t.alive) continue;
           const dist = impactPos.distanceTo(t.position);
           if (dist <= blastRadius + t.radius * 0.5) {
             hitAny = true;
+            if (!primaryHitTarget) primaryHitTarget = t;
             this.shotsHit += 1;
             damageCallback(t, 115);
           }
@@ -265,7 +288,7 @@ export class WeaponsSystem {
         if (!hitAny) {
           this.explosions.spawnExplosion(impactPos, { scale: 0.95, isWater });
         } else {
-          eventBus.emit('weapon:hit', { isBomb: true });
+          eventBus.emit('weapon:hit', { isBomb: true, target: primaryHitTarget });
         }
 
         this.scene.remove(b.mesh);
@@ -286,7 +309,8 @@ export class WeaponsSystem {
         if (tr.mesh.position.distanceTo(t.position) <= hitRadius) {
           this.shotsHit += 1;
           damageCallback(t, tr.damage);
-          eventBus.emit('weapon:hit', { isBomb: false });
+          eventBus.emit('weapon:hit', { isBomb: false, target: t });
+          tr.mesh.children[0]?.material?.dispose();
           this.scene.remove(tr.mesh);
           this.bullets.splice(i, 1);
           removed = true;
@@ -295,6 +319,7 @@ export class WeaponsSystem {
       }
 
       if (!removed && (tr.life <= 0 || tr.mesh.position.y <= 0)) {
+        tr.mesh.children[0]?.material?.dispose();
         this.scene.remove(tr.mesh);
         this.bullets.splice(i, 1);
       }

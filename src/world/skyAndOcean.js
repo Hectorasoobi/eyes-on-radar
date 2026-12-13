@@ -1,10 +1,12 @@
-// Atmospheric Sky Dome, Faceted Low-Poly Coastal Ocean, and Stylized Cloud Layer.
-// Supports two lighting presets:
-// - 'hangar': Crisp War Thunder Alpine Late-Afternoon Daylight (clear blue-gold sky, no ocean)
-// - 'combat': Warm Golden Dusk over the Mainland Continent & Eastern Coastal Bay
+// Aesthetic Sunset Sky Dome with Quantized Painted PS1 Cloud Bands,
+// Pixelated Retro Coastal Ocean with Sunset Glint & Distance Haze, and Stylized Low-Poly Cloud Deck.
+// Supports two atmospheric presets:
+// - 'hangar': Golden-Hour Alpine Sunset (crisp sunset glow over encircling alpine mountains)
+// - 'combat': Dramatic Coral-Gold Dusk over Mainland Continent & Eastern Bay
 
 import * as THREE from 'three';
 import { COLORS, WORLD } from '../config.js';
+import { applyPsxMaterial } from '../vfx/psxPipeline.js';
 
 const SKY_VERTEX_SHADER = /* glsl */ `
   varying vec3 vWorldPos;
@@ -20,22 +22,68 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uMidColor;
   uniform vec3 uHorizonColor;
   uniform vec3 uSunColor;
+  uniform vec3 uCloudLight;
+  uniform vec3 uCloudShadow;
   uniform vec3 uSunDir;
+  uniform float uTime;
   varying vec3 vWorldPos;
 
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+
+  float noise2(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  }
+
+  float fbm3(vec2 p) {
+    float v = 0.0;
+    v += 0.55 * noise2(p);
+    v += 0.28 * noise2(p * 2.05 + vec2(11.3, 4.7));
+    v += 0.17 * noise2(p * 4.15 - vec2(5.1, 8.9));
+    return v;
+  }
+
   void main() {
-    vec3 dir = normalize(vWorldPos);
+    vec3 dir = normalize(vWorldPos - cameraPosition);
     float h = clamp(dir.y, -0.15, 1.0);
 
-    vec3 sky = mix(uHorizonColor, uMidColor, smoothstep(-0.02, 0.25, h));
-    sky = mix(sky, uTopColor, smoothstep(0.18, 0.78, h));
+    vec3 sky = mix(uHorizonColor, uMidColor, smoothstep(-0.02, 0.22, h));
+    sky = mix(sky, uTopColor, smoothstep(0.16, 0.72, h));
 
-    float sunAmt = max(dot(dir, normalize(uSunDir)), 0.0);
-    sky += uSunColor * pow(sunAmt, 12.0) * 0.42;
-    sky += vec3(1.0, 0.94, 0.8) * smoothstep(0.9965, 0.9988, sunAmt) * 1.4;
+    vec3 sunDir = normalize(uSunDir);
+    float sunAmt = max(dot(dir, sunDir), 0.0);
 
-    float horizonGlow = pow(1.0 - abs(dir.y), 7.5) * (0.28 + 0.72 * pow(sunAmt, 2.0));
-    sky += uHorizonColor * horizonGlow * 0.22;
+    // Broad warm sunset glow & bold stepped sun disc
+    sky += uSunColor * pow(sunAmt, 7.0) * 0.42;
+    sky += vec3(1.0, 0.92, 0.72) * smoothstep(0.9945, 0.9982, sunAmt) * 1.45;
+
+    float horizonGlow = pow(1.0 - abs(dir.y), 6.5) * (0.32 + 0.68 * pow(sunAmt, 1.8));
+    sky += uHorizonColor * horizonGlow * 0.28;
+
+    // Quantized painted PS1 sky cloud bands projected across upper hemisphere
+    if (dir.y > 0.02) {
+      vec2 cloudUv = dir.xz / (max(dir.y, 0.08) + 0.14) * 1.45 + vec2(uTime * 0.008, uTime * 0.003);
+      // Slight coarse texel snap to evoke 1999 painted skybox texture
+      cloudUv = floor(cloudUv * 42.0) / 42.0;
+      float rawCloud = fbm3(cloudUv);
+      float mask = smoothstep(0.46, 0.80, rawCloud) * smoothstep(0.02, 0.18, dir.y);
+      float banded = floor(mask * 3.5 + 0.25) / 3.5;
+
+      // Sunlit lower edge vs plum shadow tone
+      float sunRim = clamp(pow(sunAmt, 2.2) * 0.85 + (1.0 - smoothstep(0.05, 0.48, dir.y)) * 0.35, 0.0, 1.0);
+      vec3 cloudCol = mix(uCloudShadow, uCloudLight, sunRim);
+      sky = mix(sky, cloudCol, banded * 0.72);
+    }
 
     gl_FragColor = vec4(sky, 1.0);
     #include <tonemapping_fragment>
@@ -52,8 +100,8 @@ const OCEAN_VERTEX_SHADER = /* glsl */ `
     vec3 pos = position;
     vec4 wp = modelMatrix * vec4(pos, 1.0);
 
-    float w1 = sin(wp.x * 0.032 + uTime * 1.15) * cos(wp.z * 0.026 + uTime * 0.85) * 1.25;
-    float w2 = sin((wp.x * 0.065 - wp.z * 0.055) + uTime * 1.65) * 0.5;
+    float w1 = sin(wp.x * 0.032 + uTime * 1.15) * cos(wp.z * 0.026 + uTime * 0.85) * 1.15;
+    float w2 = sin((wp.x * 0.065 - wp.z * 0.055) + uTime * 1.65) * 0.45;
     float wave = w1 + w2;
 
     wp.y += wave;
@@ -71,6 +119,7 @@ const OCEAN_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uSunColor;
   uniform vec3 uSunDir;
   uniform vec3 uFogColor;
+  uniform float uTime;
   varying vec3 vWorldPos;
   varying float vWaveHeight;
 
@@ -82,22 +131,29 @@ const OCEAN_FRAGMENT_SHADER = /* glsl */ `
     vec3 viewDir = normalize(cameraPosition - vWorldPos);
     vec3 sunDir = normalize(uSunDir);
 
-    float crest = smoothstep(-1.2, 1.5, vWaveHeight);
-    vec3 color = mix(uDeepColor, uMidColor, crest * 0.85);
-    color = mix(color, uCrestColor, smoothstep(0.95, 1.7, vWaveHeight) * 0.32);
+    // Coarse pixelated PS1 sea texel pattern
+    vec2 seaCell = floor(vWorldPos.xz * 0.28 + vec2(uTime * 0.35, -uTime * 0.2));
+    float rippleTex = fract(sin(dot(seaCell, vec2(12.9898, 78.233))) * 43758.5453);
+
+    float crest = smoothstep(-1.1, 1.35, vWaveHeight + (rippleTex - 0.5) * 0.28);
+    vec3 color = mix(uDeepColor, uMidColor, crest * 0.88);
+    color = mix(color, uCrestColor, smoothstep(0.9, 1.55, vWaveHeight) * 0.35);
 
     float diff = max(dot(normal, sunDir), 0.0);
-    color += uSunColor * diff * 0.16;
+    color += uSunColor * diff * 0.18;
 
+    // Stepped sunset glitter path on water
     vec3 halfVec = normalize(sunDir + viewDir);
-    float spec = pow(max(dot(normal, halfVec), 0.0), 42.0);
-    color += uSunColor * spec * 1.1;
+    float rawSpec = pow(max(dot(normal, halfVec), 0.0), 34.0);
+    float spec = floor(rawSpec * 4.0) / 4.0;
+    color += uSunColor * spec * 1.15;
 
     float fresnel = pow(1.0 - max(dot(normal, viewDir), 0.0), 3.0);
-    color = mix(color, uFogColor, fresnel * 0.35);
+    color = mix(color, uFogColor, fresnel * 0.42);
 
+    // Atmospheric coastal distance fog (reference coastal battle haze)
     float dist = length(cameraPosition - vWorldPos);
-    float fogFactor = smoothstep(550.0, 1650.0, dist);
+    float fogFactor = smoothstep(380.0, 1380.0, dist);
     color = mix(color, uFogColor, fogFactor);
 
     gl_FragColor = vec4(color, 1.0);
@@ -107,25 +163,28 @@ const OCEAN_FRAGMENT_SHADER = /* glsl */ `
 `;
 
 export function createSkyAndOcean(scene) {
-  const sunDirection = new THREE.Vector3(-0.62, 0.34, -0.71).normalize();
+  const sunDirection = new THREE.Vector3(-0.72, 0.21, -0.66).normalize();
 
-  const sunLight = new THREE.DirectionalLight(0xffe1b5, 2.5);
+  const sunLight = new THREE.DirectionalLight(0xffcfa0, 2.65);
   sunLight.position.copy(sunDirection).multiplyScalar(420);
   scene.add(sunLight);
 
-  const hemiLight = new THREE.HemisphereLight(0xaad0ef, 0x3b4d3e, 1.35);
+  const hemiLight = new THREE.HemisphereLight(0xa4c8eb, 0x364234, 1.35);
   scene.add(hemiLight);
 
-  const fillLight = new THREE.DirectionalLight(0x95bee0, 0.85);
-  fillLight.position.set(200, 140, 260);
+  const fillLight = new THREE.DirectionalLight(0x88acd4, 0.82);
+  fillLight.position.set(220, 140, 260);
   scene.add(fillLight);
 
   const skyUniforms = {
-    uTopColor: { value: new THREE.Color('#2c5885') },
-    uMidColor: { value: new THREE.Color('#7ca3c4') },
-    uHorizonColor: { value: new THREE.Color('#e6c298') },
-    uSunColor: { value: new THREE.Color('#ffdf9e') },
+    uTopColor: { value: new THREE.Color('#1f3c63') },
+    uMidColor: { value: new THREE.Color('#8a7e96') },
+    uHorizonColor: { value: new THREE.Color('#f49c5e') },
+    uSunColor: { value: new THREE.Color('#ffcf84') },
+    uCloudLight: { value: new THREE.Color('#ffd3a8') },
+    uCloudShadow: { value: new THREE.Color('#5b617a') },
     uSunDir: { value: sunDirection.clone() },
+    uTime: { value: 0 },
   };
 
   const skyGeo = new THREE.SphereGeometry(WORLD.skyRadius, 32, 20);
@@ -141,12 +200,12 @@ export function createSkyAndOcean(scene) {
 
   const oceanUniforms = {
     uTime: { value: 0 },
-    uDeepColor: { value: new THREE.Color('#10263f') },
-    uMidColor: { value: new THREE.Color('#1d4166') },
-    uCrestColor: { value: new THREE.Color('#5a88b0') },
-    uSunColor: { value: new THREE.Color('#ffd08a') },
+    uDeepColor: { value: new THREE.Color('#10233b') },
+    uMidColor: { value: new THREE.Color('#1d4062') },
+    uCrestColor: { value: new THREE.Color('#6a8fb0') },
+    uSunColor: { value: new THREE.Color('#ffc278') },
     uSunDir: { value: sunDirection.clone() },
-    uFogColor: { value: new THREE.Color('#b6796e') },
+    uFogColor: { value: new THREE.Color('#c97b5d') },
   };
 
   const oceanGeo = new THREE.PlaneGeometry(WORLD.oceanSize, WORLD.oceanSize, 108, 108);
@@ -161,26 +220,28 @@ export function createSkyAndOcean(scene) {
   oceanMesh.visible = false;
   scene.add(oceanMesh);
 
-  // Stylized Low-Poly Cloud Deck (high altitude over mainland combat)
+  // Stylized Low-Poly 3D Cloud Deck over Mainland Theater
   const cloudGroup = new THREE.Group();
-  const cloudMat = new THREE.MeshStandardMaterial({
-    color: 0xf6ebe0,
-    emissive: COLORS.hex.sunsetCoral,
-    emissiveIntensity: 0.08,
-    roughness: 0.92,
-    flatShading: true,
-    transparent: true,
-    opacity: 0.88,
-  });
+  const cloudMat = applyPsxMaterial(
+    new THREE.MeshStandardMaterial({
+      color: 0xf4e4d6,
+      emissive: COLORS.hex.sunsetCoral,
+      emissiveIntensity: 0.12,
+      roughness: 0.94,
+      flatShading: false,
+      transparent: true,
+      opacity: 0.88,
+    })
+  );
 
   const clouds = [];
   const puffGeo = new THREE.DodecahedronGeometry(1, 0);
 
-  for (let i = 0; i < 28; i += 1) {
+  for (let i = 0; i < 24; i += 1) {
     const cluster = new THREE.Group();
-    const angle = (i / 28) * Math.PI * 2 + (i % 3) * 0.2;
-    const radius = 180 + ((i * 89) % 720);
-    const altitude = 158 + ((i * 31) % 80);
+    const angle = (i / 24) * Math.PI * 2 + (i % 3) * 0.2;
+    const radius = 210 + ((i * 89) % 720);
+    const altitude = 166 + ((i * 31) % 75);
 
     const puffCount = 3 + (i % 3);
     for (let p = 0; p < puffCount; p += 1) {
@@ -207,28 +268,42 @@ export function createSkyAndOcean(scene) {
 
   function setAtmosphere(mode) {
     if (mode === 'hangar') {
-      // Crisp War Thunder Lobby Alpine Daylight
-      skyUniforms.uTopColor.value.set('#2c5885');
-      skyUniforms.uMidColor.value.set('#7ca3c4');
-      skyUniforms.uHorizonColor.value.set('#e6c298');
-      skyUniforms.uSunColor.value.set('#ffdf9e');
-      sunLight.color.setHex(0xffe4bd);
-      sunLight.intensity = 2.6;
-      hemiLight.color.setHex(0xb8dbf7);
-      hemiLight.groundColor.setHex(0x3b4e3c);
-      hemiLight.intensity = 1.4;
+      // Golden-Hour Alpine Sunset
+      sunDirection.set(-0.68, 0.24, -0.69).normalize();
+      skyUniforms.uSunDir.value.copy(sunDirection);
+      skyUniforms.uTopColor.value.set('#1f3c63');
+      skyUniforms.uMidColor.value.set('#847f98');
+      skyUniforms.uHorizonColor.value.set('#f2a468');
+      skyUniforms.uSunColor.value.set('#ffcf84');
+      skyUniforms.uCloudLight.value.set('#ffdcb4');
+      skyUniforms.uCloudShadow.value.set('#5a627d');
+
+      sunLight.position.copy(sunDirection).multiplyScalar(420);
+      sunLight.color.setHex(0xffd2a4);
+      sunLight.intensity = 2.65;
+      hemiLight.color.setHex(0xa8ccf0);
+      hemiLight.groundColor.setHex(0x3b4838);
+      hemiLight.intensity = 1.38;
       oceanMesh.visible = false;
       cloudGroup.visible = true;
     } else {
-      // Golden Dusk Mainland & Coastal Bay Combat
-      skyUniforms.uTopColor.value.set('#142942');
-      skyUniforms.uMidColor.value.set('#3d5472');
-      skyUniforms.uHorizonColor.value.set('#e89468');
-      skyUniforms.uSunColor.value.set('#ffd08a');
-      sunLight.color.setHex(0xffc98b);
-      sunLight.intensity = 2.45;
-      hemiLight.color.setHex(0xffd4ae);
-      hemiLight.groundColor.setHex(0x283e54);
+      // Dramatic Coral-Gold Dusk Combat Theater
+      sunDirection.set(-0.74, 0.19, -0.64).normalize();
+      skyUniforms.uSunDir.value.copy(sunDirection);
+      oceanUniforms.uSunDir.value.copy(sunDirection);
+
+      skyUniforms.uTopColor.value.set('#0f1d36');
+      skyUniforms.uMidColor.value.set('#464468');
+      skyUniforms.uHorizonColor.value.set('#ef7f4d');
+      skyUniforms.uSunColor.value.set('#ffba68');
+      skyUniforms.uCloudLight.value.set('#ffb884');
+      skyUniforms.uCloudShadow.value.set('#383a56');
+
+      sunLight.position.copy(sunDirection).multiplyScalar(420);
+      sunLight.color.setHex(0xffbe7a);
+      sunLight.intensity = 2.6;
+      hemiLight.color.setHex(0xffc694);
+      hemiLight.groundColor.setHex(0x24344c);
       hemiLight.intensity = 1.35;
       oceanMesh.visible = true;
       cloudGroup.visible = true;
@@ -236,6 +311,7 @@ export function createSkyAndOcean(scene) {
   }
 
   function update(dt, elapsed, cameraPos) {
+    skyUniforms.uTime.value = elapsed;
     oceanUniforms.uTime.value = elapsed;
     if (cameraPos) {
       skyMesh.position.copy(cameraPos);

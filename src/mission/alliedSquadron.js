@@ -5,14 +5,16 @@
 import * as THREE from 'three';
 import { COLORS, MISSION_TYPES } from '../config.js';
 import { createHistoricalModel } from '../core/assets.js';
+import { getPsxTextures } from '../vfx/psxTextures.js';
 
 export class AlliedSquadronManager {
   constructor(scene) {
     this.scene = scene;
     this.allies = [];
     this.tracers = [];
-    this.tracerGeo = new THREE.BoxGeometry(0.18, 0.18, 4.8);
-    this.tracerMat = new THREE.MeshBasicMaterial({ color: COLORS.hex.phosphorGreen });
+    this.tracerGeo = new THREE.BoxGeometry(0.26, 0.26, 5.2);
+    this.tracerMat = new THREE.MeshBasicMaterial({ color: 0xaaffcb });
+    this.tracerTex = getPsxTextures().spriteTracer;
   }
 
   async spawnForMission(missionType, contact) {
@@ -61,6 +63,7 @@ export class AlliedSquadronManager {
       this.scene.remove(a.mesh);
     }
     for (const tr of this.tracers) {
+      tr.mesh.children[0]?.material?.dispose();
       this.scene.remove(tr.mesh);
     }
     this.allies = [];
@@ -103,6 +106,17 @@ export class AlliedSquadronManager {
           const trMesh = new THREE.Mesh(this.tracerGeo, this.tracerMat);
           trMesh.position.copy(a.mesh.position);
           trMesh.lookAt(nearest.position);
+          const sp = new THREE.Sprite(
+            new THREE.SpriteMaterial({
+              map: this.tracerTex,
+              color: 0xaaffcb,
+              transparent: true,
+              opacity: 0.9,
+              depthWrite: false,
+            })
+          );
+          sp.scale.set(1.4, 1.4, 1);
+          trMesh.add(sp);
           this.scene.add(trMesh);
           this.tracers.push({
             mesh: trMesh,
@@ -118,6 +132,7 @@ export class AlliedSquadronManager {
       tr.life -= dt;
       tr.mesh.position.addScaledVector(tr.vel, dt);
       if (tr.life <= 0) {
+        tr.mesh.children[0]?.material?.dispose();
         this.scene.remove(tr.mesh);
         this.tracers.splice(i, 1);
       }

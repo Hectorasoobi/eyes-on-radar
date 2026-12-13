@@ -1,9 +1,10 @@
-// Massive Coastal Mainland Continent (replaces scattered tiny islands).
-// Western & Northern Mainland features green valleys, autumn foothills, an inland Airfield plateau,
-// and snow-capped alpine mountain ridges, transitioning cleanly across a winding coastline into an Eastern Coastal Bay.
+// Massive Coastal Mainland Continent with Nearest-Neighbor PS1 Ground Textures
+// and Gouraud Biome Shading across valleys, alpine peaks, inland airfield, and instanced forests.
 
 import * as THREE from 'three';
 import { WORLD } from '../config.js';
+import { getPsxTextures } from '../vfx/psxTextures.js';
+import { applyPsxMaterial } from '../vfx/psxPipeline.js';
 
 export const AIRFIELD_POS = { x: WORLD.airfieldPos.x, z: WORLD.airfieldPos.z };
 export const AIRFIELD_Y = WORLD.airfieldY;
@@ -22,17 +23,14 @@ export function getTerrainHeight(x, z) {
     return -12;
   }
 
-  // Smooth coastline shelf from seafloor (-12) through sandy beach (0..4) to inland plains
   const coastBlend = THREE.MathUtils.smoothstep(distInland, -55, 110);
   if (coastBlend <= 0.01) return -12;
 
-  // Rolling continental hills + big alpine mountain ridges in the north/northwest
   const rolling =
     Math.sin(x * 0.0055 + 0.7) * Math.cos(z * 0.0052 - 0.4) * 24 +
     Math.sin((x - z) * 0.011) * 12 +
     Math.cos(x * 0.022 + z * 0.018) * 5;
 
-  // Alpine mountain ridge lifting smoothly in the northwest & north (-x / -z)
   const mountainMask =
     THREE.MathUtils.smoothstep(-x, -40, 460) * 0.55 +
     THREE.MathUtils.smoothstep(-z, 40, 520) * 0.65;
@@ -42,7 +40,6 @@ export function getTerrainHeight(x, z) {
 
   let height = -10 + coastBlend * (28 + rolling + mountainMask * ridge);
 
-  // Southern bay peninsula tapering cleanly near z > 480
   if (z > 420) {
     const southFade = 1 - THREE.MathUtils.smoothstep(z, 420, 760);
     height = THREE.MathUtils.lerp(-10, height, southFade);
@@ -59,19 +56,24 @@ export function getTerrainHeight(x, z) {
 }
 
 function getBiomeColor(h) {
-  if (h < 0.8) return new THREE.Color(0x9a8d6e); // Submerged sandbar
-  if (h < 4.5) return new THREE.Color(0xc2b18d); // Sandy coastline
-  if (h < 34) return new THREE.Color(0x4b693e); // Lush valley grass
-  if (h < 68) return new THREE.Color(0x6b603e); // Autumn highland slope
-  if (h < 108) return new THREE.Color(0x5b5d63); // Alpine granite rock
-  return new THREE.Color(0xdde6f0); // Snow-capped peaks
+  if (h < 0.8) return new THREE.Color(0xa69878); // Submerged sandbar
+  if (h < 4.5) return new THREE.Color(0xd2c09a); // Sandy coastline
+  if (h < 34) return new THREE.Color(0x587846); // Lush valley grass
+  if (h < 68) return new THREE.Color(0x7c6d48); // Autumn highland slope
+  if (h < 108) return new THREE.Color(0x696c74); // Alpine granite rock
+  return new THREE.Color(0xe6eef6); // Snow-capped peaks
 }
 
 export function createMainlandWorld(scene) {
   const root = new THREE.Group();
   root.visible = false;
 
-  // 1. Massive 2600x2600 Mainland Terrain Mesh (128x128 grid -> crisp low-poly facets)
+  const tex = getPsxTextures();
+  const terrainMap = tex.terrainDetail.clone();
+  terrainMap.repeat.set(44, 44);
+  terrainMap.needsUpdate = true;
+
+  // 1. Massive 2600x2600 Mainland Terrain Mesh (Gouraud biome shading + coarse PS1 ground texels!)
   const geo = new THREE.PlaneGeometry(2600, 2600, 128, 128);
   geo.rotateX(-Math.PI / 2);
 
@@ -93,12 +95,15 @@ export function createMainlandWorld(scene) {
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
 
-  const terrainMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.9,
-    metalness: 0.04,
-    flatShading: true,
-  });
+  const terrainMat = applyPsxMaterial(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      map: terrainMap,
+      roughness: 0.94,
+      metalness: 0.02,
+      flatShading: false,
+    })
+  );
   const terrainMesh = new THREE.Mesh(geo, terrainMat);
   root.add(terrainMesh);
 
@@ -106,18 +111,37 @@ export function createMainlandWorld(scene) {
   const base = new THREE.Group();
   base.position.set(AIRFIELD_POS.x, AIRFIELD_Y + 0.15, AIRFIELD_POS.z);
 
-  const runwayMat = new THREE.MeshStandardMaterial({ color: 0x3b4048, roughness: 0.92, flatShading: true });
+  const runwayTex = tex.concreteApron.clone();
+  runwayTex.repeat.set(2, 10);
+  runwayTex.needsUpdate = true;
+  const runwayMat = applyPsxMaterial(
+    new THREE.MeshStandardMaterial({
+      color: 0x4b515a,
+      map: runwayTex,
+      roughness: 0.94,
+      flatShading: false,
+    })
+  );
   const runway = new THREE.Mesh(new THREE.BoxGeometry(22, 0.3, 134), runwayMat);
   base.add(runway);
 
-  const stripeMat = new THREE.MeshStandardMaterial({ color: 0xded9cc, roughness: 0.85 });
+  const stripeMat = applyPsxMaterial(
+    new THREE.MeshStandardMaterial({ color: 0xe6e0d2, roughness: 0.88 })
+  );
   for (let sz = -52; sz <= 52; sz += 14) {
     const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.34, 6.5), stripeMat);
     stripe.position.set(0, 0, sz);
     base.add(stripe);
   }
 
-  const hangarMat = new THREE.MeshStandardMaterial({ color: 0x4f5963, roughness: 0.82, flatShading: true });
+  const hangarMat = applyPsxMaterial(
+    new THREE.MeshStandardMaterial({
+      color: 0x5c6672,
+      map: tex.militaryProp,
+      roughness: 0.86,
+      flatShading: false,
+    })
+  );
   const hangar1 = new THREE.Mesh(new THREE.BoxGeometry(16, 7.5, 22), hangarMat);
   hangar1.position.set(-22, 3.7, -18);
   base.add(hangar1);
@@ -134,15 +158,33 @@ export function createMainlandWorld(scene) {
   const crownGeo = new THREE.ConeGeometry(2.7, 8.2, 6);
   crownGeo.translate(0, 6.2, 0);
 
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3828, roughness: 0.94, flatShading: true });
-  const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, flatShading: true });
+  const trunkMat = applyPsxMaterial(
+    new THREE.MeshStandardMaterial({
+      color: 0x564130,
+      map: tex.woodPlanks,
+      roughness: 0.95,
+      flatShading: false,
+    })
+  );
+  const crownMat = applyPsxMaterial(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: tex.foliagePixel,
+      roughness: 0.9,
+      flatShading: false,
+    })
+  );
 
   const treeTransforms = [];
   const treeColors = [];
-  const greenPalette = [new THREE.Color(0x2e4c31), new THREE.Color(0x3a5b39), new THREE.Color(0x7c5730), new THREE.Color(0x8e472b)];
+  const greenPalette = [
+    new THREE.Color(0x365838),
+    new THREE.Color(0x466b43),
+    new THREE.Color(0x886036),
+    new THREE.Color(0x9a4f30),
+  ];
 
   for (let i = 0; i < 650 && treeTransforms.length < 340; i += 1) {
-    // Deterministic pseudo-random scatter across mainland hills
     const rx = Math.sin(i * 12.9898) * 43758.5453;
     const rz = Math.sin(i * 78.233) * 24634.6345;
     const tx = -950 + (rx - Math.floor(rx)) * 1220;

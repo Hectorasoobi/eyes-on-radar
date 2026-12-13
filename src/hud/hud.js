@@ -73,6 +73,7 @@ export class CombatHud {
     this.minimapBase = bakeMinimapBase();
 
     this.hitmarkerTimer = 0;
+    this.hitCamTimer = 0;
     this.radioTimer = 0;
     this.killFeedTimer = 0;
     this.forceMobileControls = false;
@@ -95,6 +96,7 @@ export class CombatHud {
 
     this.root.innerHTML = `
       <div class="combat-hud">
+        <div class="wep-speedlines" id="wep-speedlines" aria-hidden="true"></div>
         <div class="markers-layer" id="markers-layer"></div>
 
         <!-- War Thunder Dual Mouse Aim Circle + Bore Crosshair Connector -->
@@ -155,6 +157,14 @@ export class CombatHud {
           </div>
         </div>
 
+        <!-- 1999 PS1 War Thunder Hit-Cam Damage Report PiP Box -->
+        <div class="psx-hitcam" id="psx-hitcam" aria-hidden="true">
+          <div class="psx-hitcam-head" id="psx-hitcam-head">HIT</div>
+          <svg class="psx-hitcam-svg" id="psx-hitcam-svg" viewBox="0 0 96 54"></svg>
+          <div class="psx-hitcam-part" id="psx-hitcam-part">WING SPAR</div>
+          <div class="psx-hitcam-tgt" id="psx-hitcam-tgt">Target</div>
+        </div>
+
         <!-- War Thunder Golden Kill-Feed Banner -->
         <div class="wt-killfeed" id="wt-killfeed">
           <div class="wt-kill-title" id="kill-title">TARGET DESTROYED</div>
@@ -203,6 +213,51 @@ export class CombatHud {
   triggerHitmarker() {
     this.hitmarkerTimer = 0.22;
     this.root.querySelector('#hud-hitmarker')?.classList.add('is-active');
+  }
+
+  showHitCam({ target, isBomb = false } = {}) {
+    const box = this.root.querySelector('#psx-hitcam');
+    const head = this.root.querySelector('#psx-hitcam-head');
+    const svg = this.root.querySelector('#psx-hitcam-svg');
+    const partEl = this.root.querySelector('#psx-hitcam-part');
+    const tgtEl = this.root.querySelector('#psx-hitcam-tgt');
+    if (!box || !head || !svg || !partEl || !tgtEl || !target) return;
+
+    const isCrit = isBomb || !target.alive || target.hp <= target.maxHp * 0.45;
+    head.textContent = !target.alive ? 'TARGET DESTROYED' : isCrit ? 'CRITICAL HIT' : 'HIT';
+
+    if (target.isAir) {
+      const airModules = [
+        { label: 'LEFT ENGINE', cx: 32, cy: 23, r: 5 },
+        { label: 'WING SPAR', cx: 64, cy: 23, r: 6 },
+        { label: 'TAIL GUNNER', cx: 48, cy: 46, r: 5 },
+        { label: 'FUEL TANK', cx: 48, cy: 26, r: 5 },
+      ];
+      const mod = airModules[Math.floor(Math.random() * airModules.length)];
+      partEl.textContent = mod.label;
+      svg.innerHTML = `
+        <path d="M48 6 L53 19 L84 26 L84 31 L53 29 L52 43 L62 49 L62 52 L48 49 L34 52 L34 49 L44 43 L43 29 L12 31 L12 26 L43 19 Z" fill="rgba(230,226,214,0.16)" stroke="#e6e2d6" stroke-width="1.6" />
+        <circle cx="${mod.cx}" cy="${mod.cy}" r="${mod.r}" fill="#ff3b3b" fill-opacity="0.72" stroke="#ffd38c" stroke-width="1.4" />
+      `;
+    } else {
+      const shipModules = [
+        { label: 'MAIN TURRET', cx: 28, cy: 27, r: 5 },
+        { label: 'SUPERSTRUCTURE', cx: 48, cy: 27, r: 6 },
+        { label: 'BOILER ROOM', cx: 64, cy: 27, r: 5 },
+        { label: 'AMMO RACK', cx: 38, cy: 27, r: 5 },
+      ];
+      const mod = shipModules[Math.floor(Math.random() * shipModules.length)];
+      partEl.textContent = mod.label;
+      svg.innerHTML = `
+        <polygon points="10,27 24,18 76,18 88,27 76,36 24,36" fill="rgba(230,226,214,0.16)" stroke="#e6e2d6" stroke-width="1.6" />
+        <rect x="40" y="21" width="18" height="12" fill="none" stroke="#9aa7b4" stroke-width="1.2" />
+        <circle cx="${mod.cx}" cy="${mod.cy}" r="${mod.r}" fill="#ff3b3b" fill-opacity="0.72" stroke="#ffd38c" stroke-width="1.4" />
+      `;
+    }
+
+    tgtEl.textContent = target.name || 'Target';
+    box.classList.add('is-visible');
+    this.hitCamTimer = 2.6;
   }
 
   showKillFeed({ title, subtitle, rpBonus }) {
@@ -401,10 +456,21 @@ export class CombatHud {
       warnBox.innerHTML = warns.join('');
     }
 
+    const speedLines = this.root.querySelector('#wep-speedlines');
+    if (speedLines) {
+      speedLines.classList.toggle('is-active', Boolean(aircraft.isBoosting));
+    }
+
     if (this.hitmarkerTimer > 0) {
       this.hitmarkerTimer -= dt;
       if (this.hitmarkerTimer <= 0) {
         this.root.querySelector('#hud-hitmarker')?.classList.remove('is-active');
+      }
+    }
+    if (this.hitCamTimer > 0) {
+      this.hitCamTimer -= dt;
+      if (this.hitCamTimer <= 0) {
+        this.root.querySelector('#psx-hitcam')?.classList.remove('is-visible');
       }
     }
     if (this.killFeedTimer > 0) {

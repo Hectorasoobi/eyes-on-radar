@@ -1,10 +1,12 @@
 // Cohesive CC0 1.0 Low-Poly 3D Model Registry & GLTFLoader Cache.
-// Loads hand-modeled Zuujis aircraft, WWII warships/bombers, and Kenney/Quaternius airfield props,
-// normalizing every model cleanly onto Y=0 (for ground/water) or centered (for flight).
+// Automatically generates box-projected UVs for untextured Zuujis aircraft, downscales embedded
+// enemy warship/bomber textures to nearest-neighbor PS1 bitmaps, and applies vertex-snapping materials.
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { COLORS } from '../config.js';
+import { getPsxTextures, pixelateExistingTexture } from '../vfx/psxTextures.js';
+import { applyPsxMaterial } from '../vfx/psxPipeline.js';
 
 const loader = new GLTFLoader();
 const templateCache = new Map();
@@ -17,6 +19,7 @@ const MODEL_SPECS = {
     rotY: 0,
     isJet: false,
     hasGearNode: true,
+    category: 'aircraft',
     flatShade: false,
   },
   f86_sabre: {
@@ -25,6 +28,7 @@ const MODEL_SPECS = {
     rotY: 0,
     isJet: true,
     hasGearNode: true,
+    category: 'aircraft',
     flatShade: false,
   },
   mig_15: {
@@ -33,6 +37,7 @@ const MODEL_SPECS = {
     rotY: 0,
     isJet: true,
     hasGearNode: true,
+    category: 'aircraft',
     flatShade: false,
   },
   f4_phantom: {
@@ -41,6 +46,7 @@ const MODEL_SPECS = {
     rotY: 0,
     isJet: true,
     hasGearNode: true,
+    category: 'aircraft',
     flatShade: false,
   },
   ww2_bomber: {
@@ -48,55 +54,141 @@ const MODEL_SPECS = {
     targetSpan: 24.0,
     rotY: Math.PI,
     isJet: false,
-    flatShade: true,
+    category: 'enemy',
+    flatShade: false,
   },
   ww2_battleship: {
     url: './models/ww2-battleship.glb',
     targetSpan: 70.0,
     rotY: 3.822,
     isShip: true,
-    flatShade: true,
+    category: 'enemy',
+    flatShade: false,
   },
   ww2_carrier: {
     url: './models/ww2-carrier.glb',
     targetSpan: 66.0,
     rotY: Math.PI,
     isShip: true,
-    flatShade: true,
+    category: 'enemy',
+    flatShade: false,
   },
 };
 
-const PROP_URLS = {
-  hangar_bldg: './models/props/hangar-bldg.glb',
-  fuel_tank: './models/props/fuel-tank.glb',
-  mil_truck: './models/props/mil-truck.glb',
-  generator_cart: './models/props/generator-cart.glb',
-  radar_dish: './models/props/radar-dish.glb',
-  mil_tent: './models/props/mil-tent.glb',
-  supply_crate: './models/props/supply-crate.glb',
-  fuel_barrel: './models/props/fuel-barrel.glb',
-  pine_green: './models/props/pine-green.glb',
-  pine_autumn: './models/props/pine-autumn.glb',
+const PROP_SPECS = {
+  hangar_bldg: { url: './models/props/hangar-bldg.glb', category: 'prop' },
+  fuel_tank: { url: './models/props/fuel-tank.glb', category: 'prop' },
+  mil_truck: { url: './models/props/mil-truck.glb', category: 'prop' },
+  generator_cart: { url: './models/props/generator-cart.glb', category: 'prop' },
+  radar_dish: { url: './models/props/radar-dish.glb', category: 'prop' },
+  mil_tent: { url: './models/props/mil-tent.glb', category: 'tent' },
+  supply_crate: { url: './models/props/supply-crate.glb', category: 'prop' },
+  fuel_barrel: { url: './models/props/fuel-barrel.glb', category: 'prop' },
+  pine_green: { url: './models/props/pine-green.glb', category: 'foliage' },
+  pine_autumn: { url: './models/props/pine-autumn.glb', category: 'foliage' },
 };
 
-function enhanceMaterials(root, forceFlat = false) {
+function ensureBoxUVs(geometry, tileSize = 1.4) {
+  if (!geometry || geometry.attributes.uv || !geometry.attributes.position) return;
+  if (!geometry.attributes.normal) {
+    geometry.computeVertexNormals();
+  }
+
+  const pos = geometry.attributes.position;
+  const norm = geometry.attributes.normal;
+  const uvs = new Float32Array(pos.count * 2);
+  const invTile = 1 / tileSize;
+
+  for (let i = 0; i < pos.count; i += 1) {
+    const px = pos.getX(i);
+    const py = pos.getY(i);
+    const pz = pos.getZ(i);
+    const nx = Math.abs(norm.getX(i));
+    const ny = Math.abs(norm.getY(i));
+    const nz = Math.abs(norm.getZ(i));
+
+    let u = 0;
+    let v = 0;
+    if (ny >= nx && ny >= nz) {
+      u = px * invTile;
+      v = pz * invTile;
+    } else if (nx >= ny && nx >= nz) {
+      u = pz * invTile;
+      v = py * invTile;
+    } else {
+      u = px * invTile;
+      v = py * invTile;
+    }
+    uvs[i * 2] = u;
+    uvs[i * 2 + 1] = v;
+  }
+
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+}
+
+function enhanceMaterials(root, { category = 'aircraft', forceFlat = false } = {}) {
+  const tex = getPsxTextures();
+
   root.traverse((obj) => {
     if (!obj.isMesh || !obj.material) return;
+
+    if (category === 'aircraft') {
+      ensureBoxUVs(obj.geometry, 1.4);
+    }
+
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const mat of mats) {
+      if (!mat) continue;
+
       if (mat.isMeshStandardMaterial) {
-        mat.envMapIntensity = 1.0;
-        if (mat.roughness > 0.85) mat.roughness = 0.78;
-        if (forceFlat) {
-          mat.flatShading = true;
-          mat.needsUpdate = true;
+        mat.envMapIntensity = 0.85;
+        mat.normalMap = null;
+        mat.roughnessMap = null;
+        mat.metalnessMap = null;
+
+        if (mat.map && mat.map.image) {
+          mat.map = pixelateExistingTexture(mat.map, 112);
+          mat.flatShading = false;
+          mat.roughness = 0.9;
+          mat.metalness = 0.06;
+        } else {
+          const lum = mat.color
+            ? 0.299 * mat.color.r + 0.587 * mat.color.g + 0.114 * mat.color.b
+            : 0.5;
+          const isDarkOrGlass = mat.transparent || lum < 0.12;
+
+          if (!isDarkOrGlass) {
+            let chosenTex = tex.militaryProp;
+            if (category === 'aircraft') chosenTex = tex.aircraftMetal;
+            else if (category === 'foliage') chosenTex = tex.foliagePixel;
+            else if (category === 'tent') chosenTex = tex.tentCanvas;
+
+            mat.map = chosenTex;
+            if (mat.color) {
+              mat.color.setRGB(
+                Math.min(1, mat.color.r * 1.12),
+                Math.min(1, mat.color.g * 1.12),
+                Math.min(1, mat.color.b * 1.12)
+              );
+            }
+          }
+          mat.roughness = 0.88;
+          mat.metalness = 0.08;
+          mat.flatShading = forceFlat;
         }
       }
+
+      applyPsxMaterial(mat, { snap: true });
+      mat.needsUpdate = true;
     }
   });
 }
 
-async function loadNormalized(cacheKey, url, { rotY = 0, targetSpan = null, targetHeight = null, flatShade = false } = {}) {
+async function loadNormalized(
+  cacheKey,
+  url,
+  { rotY = 0, targetSpan = null, targetHeight = null, flatShade = false, category = 'prop' } = {}
+) {
   if (templateCache.has(cacheKey)) return templateCache.get(cacheKey);
   if (pendingLoads.has(cacheKey)) return pendingLoads.get(cacheKey);
 
@@ -104,7 +196,7 @@ async function loadNormalized(cacheKey, url, { rotY = 0, targetSpan = null, targ
     .loadAsync(url)
     .then((gltf) => {
       const raw = gltf.scene;
-      enhanceMaterials(raw, flatShade);
+      enhanceMaterials(raw, { category, forceFlat: flatShade });
 
       const pivot = new THREE.Group();
       raw.rotation.y = rotY;
@@ -126,11 +218,7 @@ async function loadNormalized(cacheKey, url, { rotY = 0, targetSpan = null, targ
 
       const normalized = new THREE.Group();
       pivot.scale.setScalar(scale);
-      pivot.position.set(
-        -center.x * scale,
-        -box.min.y * scale,
-        -center.z * scale
-      );
+      pivot.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
       normalized.add(pivot);
       normalized.updateMatrixWorld(true);
 
@@ -158,10 +246,15 @@ export async function preloadAllModels() {
       rotY: spec.rotY,
       targetSpan: spec.targetSpan,
       flatShade: spec.flatShade,
+      category: spec.category,
     })
   );
-  const propJobs = Object.entries(PROP_URLS).map(([key, url]) =>
-    loadNormalized(`prop:${key}`, url, { targetHeight: 1.0, flatShade: true })
+  const propJobs = Object.entries(PROP_SPECS).map(([key, spec]) =>
+    loadNormalized(`prop:${key}`, spec.url, {
+      targetHeight: 1.0,
+      flatShade: false,
+      category: spec.category,
+    })
   );
   await Promise.all([...aircraftJobs, ...propJobs]);
 }
@@ -174,6 +267,7 @@ export async function createHistoricalModel(key, { inFlight = false } = {}) {
     rotY: spec.rotY,
     targetSpan: spec.targetSpan,
     flatShade: spec.flatShade,
+    category: spec.category,
   });
   if (!tpl) return createFallbackPlaceholder();
 
@@ -197,11 +291,11 @@ export async function createHistoricalModel(key, { inFlight = false } = {}) {
 
   if (inFlight && !spec.isJet && !spec.isShip && !propNode) {
     const disc = new THREE.Mesh(
-      new THREE.RingGeometry(0.18, 1.05, 16),
+      new THREE.RingGeometry(0.18, 1.05, 12),
       new THREE.MeshBasicMaterial({
         color: COLORS.hex.warmPaper,
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.25,
         side: THREE.DoubleSide,
         depthWrite: false,
       })
@@ -214,11 +308,11 @@ export async function createHistoricalModel(key, { inFlight = false } = {}) {
   let afterburner = null;
   if (inFlight && spec.isJet) {
     afterburner = new THREE.Mesh(
-      new THREE.ConeGeometry(0.42, 2.5, 8),
+      new THREE.ConeGeometry(0.42, 2.5, 6),
       new THREE.MeshBasicMaterial({
         color: COLORS.hex.amberGold,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.9,
       })
     );
     afterburner.rotation.x = Math.PI / 2;
@@ -234,9 +328,13 @@ export async function createHistoricalModel(key, { inFlight = false } = {}) {
 
 // Loads a normalized Kenney/Quaternius CC0 airfield prop scaled cleanly to targetHeight (bottom at Y=0)
 export async function loadPropModel(propKey, targetHeight = 2.0) {
-  const url = PROP_URLS[propKey];
-  if (!url) return new THREE.Group();
-  const tpl = await loadNormalized(`prop:${propKey}`, url, { targetHeight: 1.0, flatShade: true });
+  const spec = PROP_SPECS[propKey];
+  if (!spec) return new THREE.Group();
+  const tpl = await loadNormalized(`prop:${propKey}`, spec.url, {
+    targetHeight: 1.0,
+    flatShade: false,
+    category: spec.category,
+  });
   if (!tpl) return new THREE.Group();
   const clone = tpl.clone(true);
   clone.scale.setScalar(targetHeight);
@@ -248,7 +346,7 @@ function createFallbackPlaceholder() {
   g.add(
     new THREE.Mesh(
       new THREE.BoxGeometry(8, 1.2, 6),
-      new THREE.MeshStandardMaterial({ color: 0x4b5842, flatShading: true })
+      applyPsxMaterial(new THREE.MeshStandardMaterial({ color: 0x4b5842, roughness: 0.9 }))
     )
   );
   return g;

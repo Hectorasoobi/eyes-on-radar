@@ -1,20 +1,25 @@
 // 3D Interior of the 1940s Airfield Command Tent located at TENT_ORIGIN (0, -140, 0).
-// Renders a weathered dark-oak wooden map table with the live sweeping tactical radar chart
-// laid flat across the tabletop, illuminated by a warm hanging brass overhead lamp.
+// Renders a weathered dark-oak wooden map table with nearest-neighbor canvas textures
+// and the live sweeping tactical radar chart laid flat across the tabletop.
 
 import * as THREE from 'three';
 import { COLORS } from '../config.js';
 import { TENT_ORIGIN } from '../flight/cameraRig.js';
+import { getPsxTextures } from '../vfx/psxTextures.js';
+import { applyPsxMaterial } from '../vfx/psxPipeline.js';
 
-function flatMat(color, opts = {}) {
-  return new THREE.MeshStandardMaterial({
-    color,
-    roughness: opts.roughness ?? 0.84,
-    metalness: opts.metalness ?? 0.12,
-    flatShading: true,
-    emissive: opts.emissive ?? 0x000000,
-    emissiveIntensity: opts.emissiveIntensity ?? 0,
-  });
+function psxMat(color, map = null, opts = {}) {
+  return applyPsxMaterial(
+    new THREE.MeshStandardMaterial({
+      color,
+      map,
+      roughness: opts.roughness ?? 0.88,
+      metalness: opts.metalness ?? 0.08,
+      flatShading: false,
+      side: opts.side ?? THREE.FrontSide,
+    }),
+    { snap: opts.snap !== false }
+  );
 }
 
 export function createTentMapScene(scene, radarCanvas) {
@@ -22,35 +27,39 @@ export function createTentMapScene(scene, radarCanvas) {
   root.position.copy(TENT_ORIGIN);
   root.visible = false;
 
-  // --- Enclosed 1940s Canvas Tent Walls & Wooden Floor ---
-  const tentCanvasMat = new THREE.MeshStandardMaterial({
-    color: 0x3f4335,
-    roughness: 0.94,
+  const tex = getPsxTextures();
+  const canvasTex = tex.tentCanvas.clone();
+  canvasTex.repeat.set(6, 4);
+  canvasTex.needsUpdate = true;
+
+  const oakTex = tex.woodPlanks.clone();
+  oakTex.repeat.set(4, 3);
+  oakTex.needsUpdate = true;
+
+  // --- Enclosed 1940s Canvas Tent Walls ---
+  const tentCanvasMat = psxMat(0x4a5040, canvasTex, {
+    roughness: 0.96,
     side: THREE.BackSide,
-    flatShading: true,
   });
   const tentShell = new THREE.Mesh(new THREE.BoxGeometry(30, 16, 26), tentCanvasMat);
   tentShell.position.set(0, 6.0, 0);
   root.add(tentShell);
 
-  // Wooden ceiling ridge beams
-  const beamMat = flatMat(0x3a2a1d, { roughness: 0.9 });
+  const beamMat = psxMat(0x443223, tex.woodPlanks, { roughness: 0.92 });
   const ridgeBeam = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 25), beamMat);
   ridgeBeam.position.set(0, 11.2, 0);
   root.add(ridgeBeam);
 
   // --- Weathered Dark-Oak Command Map Table ---
-  const oakMat = flatMat(0x5a3e28, { roughness: 0.82, metalness: 0.06 });
-  const darkOakMat = flatMat(0x3b2718, { roughness: 0.88 });
-  const brassMat = flatMat(COLORS.hex.brass, { roughness: 0.45, metalness: 0.65 });
-  const steelMat = flatMat(0x273139, { roughness: 0.55, metalness: 0.5 });
+  const oakMat = psxMat(0x694930, oakTex, { roughness: 0.86, metalness: 0.05 });
+  const darkOakMat = psxMat(0x452e1d, tex.woodPlanks, { roughness: 0.9 });
+  const brassMat = psxMat(COLORS.hex.brass, tex.militaryProp, { roughness: 0.5, metalness: 0.55 });
+  const steelMat = psxMat(0x313c46, tex.militaryProp, { roughness: 0.65, metalness: 0.4 });
 
-  // Planked wooden tabletop (18 x 12)
   const tableTop = new THREE.Mesh(new THREE.BoxGeometry(18.0, 0.55, 12.0), oakMat);
   tableTop.position.set(0, 0, 0);
   root.add(tableTop);
 
-  // Beveled dark oak edge trim
   const rimFront = new THREE.Mesh(new THREE.BoxGeometry(18.4, 0.68, 0.35), darkOakMat);
   rimFront.position.set(0, -0.04, 6.05);
   root.add(rimFront);
@@ -64,14 +73,12 @@ export function createTentMapScene(scene, radarCanvas) {
   rimRight.position.x = 9.05;
   root.add(rimRight);
 
-  // Subtle plank seams across exposed wood edges
   for (let i = -2; i <= 2; i += 1) {
     const seam = new THREE.Mesh(new THREE.BoxGeometry(17.8, 0.57, 0.04), darkOakMat);
     seam.position.set(0, 0, i * 2.1);
     root.add(seam);
   }
 
-  // Heavy wooden table legs
   [
     [-8.0, -3.2, -5.0],
     [8.0, -3.2, -5.0],
@@ -83,23 +90,28 @@ export function createTentMapScene(scene, radarCanvas) {
     root.add(leg);
   });
 
-  // --- Laid-Flat Tactical Map Sheet (Live CanvasTexture from RadarSystem!) ---
+  // --- Laid-Flat Tactical Map Sheet (NearestFilter crisp bitmap; snap disabled for accurate UV hitTest) ---
   const mapTexture = new THREE.CanvasTexture(radarCanvas);
   mapTexture.colorSpace = THREE.SRGBColorSpace;
-  mapTexture.anisotropy = 4;
+  mapTexture.minFilter = THREE.NearestFilter;
+  mapTexture.magFilter = THREE.NearestFilter;
+  mapTexture.generateMipmaps = false;
+  mapTexture.anisotropy = 1;
 
-  const mapMat = new THREE.MeshStandardMaterial({
-    map: mapTexture,
-    roughness: 0.78,
-    metalness: 0.04,
-  });
+  const mapMat = applyPsxMaterial(
+    new THREE.MeshStandardMaterial({
+      map: mapTexture,
+      roughness: 0.82,
+      metalness: 0.04,
+    }),
+    { snap: false }
+  );
 
   const mapPlane = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 9.5), mapMat);
   mapPlane.rotation.x = -Math.PI / 2;
   mapPlane.position.set(0.4, 0.3, 0);
   root.add(mapPlane);
 
-  // Brass paperweights holding map corners flat on the wooden table
   [
     [-5.9, 0.38, -4.4],
     [6.7, 0.38, -4.4],
@@ -111,7 +123,6 @@ export function createTentMapScene(scene, radarCanvas) {
     root.add(weight);
   });
 
-  // --- Physical 1940s Radar Control Box on Left Edge of Table ---
   const radioBox = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.35, 3.4), steelMat);
   radioBox.position.set(-7.3, 0.92, -1.4);
   radioBox.rotation.y = 0.16;
@@ -131,13 +142,15 @@ export function createTentMapScene(scene, radarCanvas) {
   powerLed.position.set(-6.22, 1.32, -2.2);
   root.add(powerLed);
 
-  // --- Wooden Ruler, Pencils & Field Dossier on Right Edge ---
   const ruler = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 4.2), brassMat);
   ruler.position.set(7.6, 0.32, 1.4);
   ruler.rotation.y = -0.22;
   root.add(ruler);
 
-  const folder = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.12, 2.3), flatMat(0x8e795c));
+  const folder = new THREE.Mesh(
+    new THREE.BoxGeometry(1.7, 0.12, 2.3),
+    psxMat(0x9b8466, tex.militaryProp)
+  );
   folder.position.set(-7.3, 0.34, 2.9);
   folder.rotation.y = -0.14;
   root.add(folder);
@@ -147,7 +160,10 @@ export function createTentMapScene(scene, radarCanvas) {
   cord.position.set(0, 9.6, 0);
   root.add(cord);
 
-  const shade = new THREE.Mesh(new THREE.ConeGeometry(1.6, 1.1, 12, 1, true), flatMat(0x28362e));
+  const shade = new THREE.Mesh(
+    new THREE.ConeGeometry(1.6, 1.1, 12, 1, true),
+    psxMat(0x2d3c33, tex.militaryProp)
+  );
   shade.position.set(0, 6.7, 0);
   root.add(shade);
 
@@ -162,8 +178,7 @@ export function createTentMapScene(scene, radarCanvas) {
   tableLamp.position.set(0, 6.0, 0.5);
   root.add(tableLamp);
 
-  // Soft cool ambient fill inside tent so oak wood grain & map borders stay crisp
-  const tentFill = new THREE.PointLight(0x8aa8c8, 12, 28, 1.5);
+  const tentFill = new THREE.PointLight(0x8aa8c8, 13, 28, 1.5);
   tentFill.position.set(-4, 7.5, 6);
   root.add(tentFill);
 
@@ -180,7 +195,6 @@ export function createTentMapScene(scene, radarCanvas) {
   function update(elapsed) {
     if (!root.visible) return;
     mapTexture.needsUpdate = true;
-    // Gentle warm lantern flicker
     tableLamp.intensity = 45 + Math.sin(elapsed * 7.3) * 1.2;
   }
 
