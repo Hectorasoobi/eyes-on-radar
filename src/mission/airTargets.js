@@ -55,8 +55,8 @@ export class AirTargetManager {
           position: mesh.position,
           velocity: new THREE.Vector3(0, 0, 44),
           radius: 16,
-          hp: 155,
-          maxHp: 155,
+          hp: 210,
+          maxHp: 210,
           alive: true,
           crashing: false,
           crashTimer: 0,
@@ -72,11 +72,11 @@ export class AirTargetManager {
       }
     } else {
       const bomberSlots = [
-        { ox: 0, oy: 0, oz: 0, key: 'ww2_bomber', name: 'Heavy Bomber #1', hp: 235, radius: 17, boss: true, fighter: false },
-        { ox: -240, oy: 40, oz: 220, key: 'ww2_bomber', name: 'Heavy Bomber #2', hp: 215, radius: 17, boss: false, fighter: false },
-        { ox: 240, oy: -35, oz: 240, key: 'ww2_bomber', name: 'Heavy Bomber #3', hp: 215, radius: 17, boss: false, fighter: false },
-        { ox: -420, oy: 110, oz: -180, key: 'bf109_g14', name: 'Escort Fighter #1', hp: 135, radius: 11, boss: false, fighter: true },
-        { ox: 420, oy: 95, oz: -220, key: 'fw190_a8', name: 'Escort Fighter #2', hp: 145, radius: 11, boss: false, fighter: true },
+        { ox: 0, oy: 0, oz: 0, key: 'ww2_bomber', name: 'Heavy Bomber #1', hp: 320, radius: 17, boss: true, fighter: false },
+        { ox: -240, oy: 40, oz: 220, key: 'ww2_bomber', name: 'Heavy Bomber #2', hp: 290, radius: 17, boss: false, fighter: false },
+        { ox: 240, oy: -35, oz: 240, key: 'ww2_bomber', name: 'Heavy Bomber #3', hp: 290, radius: 17, boss: false, fighter: false },
+        { ox: -420, oy: 110, oz: -180, key: 'bf109_g14', name: 'Escort Fighter #1', hp: 185, radius: 11, boss: false, fighter: true },
+        { ox: 420, oy: 95, oz: -220, key: 'fw190_a8', name: 'Escort Fighter #2', hp: 195, radius: 11, boss: false, fighter: true },
       ];
 
       for (let i = 0; i < bomberSlots.length; i += 1) {

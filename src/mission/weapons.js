@@ -173,8 +173,8 @@ export class WeaponsSystem {
     if (this.bombCooldown > 0) this.bombCooldown = Math.max(0, this.bombCooldown - dt);
     if (this.gunCooldown > 0) this.gunCooldown = Math.max(0, this.gunCooldown - dt);
 
-    // Weapon barrel cooling & overheat recovery (encourages 1.5-2.5s bursts)
-    const coolingRate = this.gunOverheated ? 0.22 : 0.28;
+    // Weapon barrel cooling & overheat recovery (~6.7s continuous burst before overheat)
+    const coolingRate = this.gunOverheated ? 0.30 : 0.34;
     if (!input.fireGun || this.gunOverheated) {
       this.gunHeat = Math.max(0, this.gunHeat - coolingRate * dt);
       if (this.gunOverheated && this.gunHeat <= 0.32) {
@@ -232,7 +232,7 @@ export class WeaponsSystem {
     // 3. Fire Wing Machine Guns (Space/Left-Click in Air Intercept, F/Right-Click in Naval Strike)
     if (input.fireGun && !this.gunOverheated && this.gunCooldown <= 0 && aircraft.alive) {
       this.gunCooldown = aircraft.stats.gunFireRate;
-      this.gunHeat = Math.min(1, this.gunHeat + aircraft.stats.gunFireRate * 3.8);
+      this.gunHeat = Math.min(1, this.gunHeat + aircraft.stats.gunFireRate * 0.15);
       if (this.gunHeat >= 1) {
         this.gunOverheated = true;
       }
