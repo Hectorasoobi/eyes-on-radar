@@ -265,10 +265,14 @@ export async function createHistoricalModel(key, { inFlight = false } = {}) {
 
   let propNode = null;
   let propRearNode = null;
+  let gearNode = null;
   clone.traverse((child) => {
     const n = (child.name || '').toLowerCase();
-    if (n === 'gear' && inFlight && !spec.fixedGear) {
-      child.visible = false;
+    if (n === 'gear') {
+      gearNode = child;
+      if (inFlight && !spec.fixedGear) {
+        child.visible = false;
+      }
     }
     if (n === 'propeller' || n === 'prop') {
       propNode = child;
@@ -306,6 +310,9 @@ export async function createHistoricalModel(key, { inFlight = false } = {}) {
 
   clone.userData.propeller = propNode;
   clone.userData.propellerRear = propRearNode;
+  clone.userData.gear = gearNode;
+  clone.userData.fixedGear = Boolean(spec.fixedGear);
+  clone.userData.taildraggerPitch = spec.taildraggerPitch || 0;
   clone.userData.afterburner = afterburner;
   clone.userData.isJet = Boolean(spec.isJet);
   return clone;

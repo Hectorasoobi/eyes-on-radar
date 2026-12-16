@@ -1,5 +1,4 @@
-// Unified War Thunder Mouse Aim + WASD Override + Mouse-Wheel Throttle + Mobile Touch Input Layer.
-// Moving the mouse steers the white Mouse Aim circle smoothly; pressing WASD overrides directly.
+// Unified War Thunder Mouse Aim + WASD Override + Persistent Shift/Ctrl Throttle + Mobile Touch Controls.
 
 export class InputManager {
   constructor() {
@@ -10,20 +9,25 @@ export class InputManager {
     this.primaryTapQueued = false;
     this.secondaryTapQueued = false;
 
+    this.toggleGearQueued = false;
+    this.toggleFlapsQueued = false;
+    this.rtbConfirmQueued = false;
+    this.wheelThrottleDelta = 0;
+
     // War Thunder Mouse Aim state
-    this.mouseAimX = 0; // Normalized [-1, 1] left..right
-    this.mouseAimY = 0; // Normalized [-1, 1] top..bottom
+    this.mouseAimX = 0;
+    this.mouseAimY = 0;
     this.mouseScreenX = window.innerWidth / 2;
     this.mouseScreenY = window.innerHeight / 2;
     this.mouseAimActive = false;
-    this.throttleTarget = 0.85; // 0.3 (Brake) .. 1.1 (WEP)
 
     this.touchPitch = 0;
     this.touchRoll = 0;
     this.touchBomb = false;
     this.touchGun = false;
-    this.touchBoost = false;
-    this.touchBrake = false;
+    this.touchBoost = false; // THR+
+    this.touchBrake = false; // THR-
+    this.touchSliderThrottle = null;
     this.joystickPointerId = null;
     this.joystickOrigin = { x: 0, y: 0 };
 
@@ -35,13 +39,33 @@ export class InputManager {
 
   _bindKeyboard() {
     window.addEventListener('keydown', (e) => {
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
-        if (this.enabled) e.preventDefault();
+      if (this.enabled) {
+        // Prevent browser shortcuts / scroll interference when Shift or Ctrl is held during flight
+        if (
+          [
+            'ArrowUp',
+            'ArrowDown',
+            'ArrowLeft',
+            'ArrowRight',
+            'Space',
+            'ShiftLeft',
+            'ShiftRight',
+            'ControlLeft',
+            'ControlRight',
+          ].includes(e.code) ||
+          (e.ctrlKey && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyF', 'KeyG', 'KeyV'].includes(e.code))
+        ) {
+          e.preventDefault();
+        }
       }
+
       if (!this.keys.has(e.code)) {
         if (e.code === 'Escape' || e.code === 'KeyP') this.pausePressed = true;
         if (e.code === 'Space' && this.enabled) this.primaryTapQueued = true;
         if ((e.code === 'KeyF' || e.code === 'KeyJ') && this.enabled) this.secondaryTapQueued = true;
+        if (e.code === 'KeyG' && this.enabled) this.toggleGearQueued = true;
+        if (e.code === 'KeyV' && this.enabled) this.toggleFlapsQueued = true;
+        if (e.code === 'Enter' && this.enabled) this.rtbConfirmQueued = true;
       }
       this.keys.add(e.code);
     });
@@ -61,10 +85,15 @@ export class InputManager {
     this.mouseFireRight = false;
     this.primaryTapQueued = false;
     this.secondaryTapQueued = false;
+    this.toggleGearQueued = false;
+    this.toggleFlapsQueued = false;
+    this.rtbConfirmQueued = false;
+    this.wheelThrottleDelta = 0;
     this.touchBomb = false;
     this.touchGun = false;
     this.touchBoost = false;
     this.touchBrake = false;
+    this.touchSliderThrottle = null;
     this.touchPitch = 0;
     this.touchRoll = 0;
     this.mouseAimX = 0;
@@ -105,7 +134,7 @@ export class InputManager {
       'wheel',
       (e) => {
         if (!this.enabled) return;
-        this.throttleTarget = Math.max(0.3, Math.min(1.1, this.throttleTarget - Math.sign(e.deltaY) * 0.08));
+        this.wheelThrottleDelta += -Math.sign(e.deltaY) * 0.06;
       },
       { passive: true }
     );
@@ -174,6 +203,17 @@ export class InputManager {
     bindHoldBtn('#btn-touch-gun', 'touchGun');
     bindHoldBtn('#btn-touch-boost', 'touchBoost');
     bindHoldBtn('#btn-touch-brake', 'touchBrake');
+
+    container.querySelector('#btn-touch-gear')?.addEventListener('click', () => {
+      this.toggleGearQueued = true;
+    });
+
+    const slider = container.querySelector('#touch-throttle-slider');
+    if (slider) {
+      slider.addEventListener('input', () => {
+        this.touchSliderThrottle = Number(slider.value) / 100;
+      });
+    }
   }
 
   _updateStick(clientX, clientY, maxRadius, knob) {
@@ -209,7 +249,6 @@ export class InputManager {
       this.mouseAimX = 0;
       this.mouseAimY = 0;
       this.mouseAimActive = false;
-      this.throttleTarget = 0.85;
     }
   }
 
@@ -218,13 +257,18 @@ export class InputManager {
       return {
         pitch: 0,
         roll: 0,
+        rudder: 0,
         hasManualControl: false,
         mouseAimX: 0,
         mouseAimY: 0,
         mouseAimActive: false,
-        throttle: 0.82,
-        boost: false,
-        brake: false,
+        throttleUp: false,
+        throttleDown: false,
+        wheelThrottleDelta: 0,
+        sliderThrottle: null,
+        toggleGear: false,
+        toggleFlaps: false,
+        confirmRtb: false,
         fireBomb: false,
         fireGun: false,
       };
@@ -238,6 +282,10 @@ export class InputManager {
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) kbRoll += 1;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) kbRoll -= 1;
 
+    let rudder = 0;
+    if (this.keys.has('KeyE')) rudder += 1;
+    if (this.keys.has('KeyQ')) rudder -= 1;
+
     const hasManualControl =
       Math.abs(kbPitch) > 0.01 ||
       Math.abs(kbRoll) > 0.01 ||
@@ -248,14 +296,26 @@ export class InputManager {
     const pitch = this.invertY ? -rawPitch : rawPitch;
     const roll = Math.max(-1, Math.min(1, kbRoll + this.touchRoll));
 
-    const boost =
-      this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchBoost || this.throttleTarget > 1.02;
-    const brake =
+    const throttleUp =
+      this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchBoost;
+    const throttleDown =
       this.keys.has('ControlLeft') ||
       this.keys.has('ControlRight') ||
       this.keys.has('KeyC') ||
-      this.touchBrake ||
-      this.throttleTarget < 0.45;
+      this.touchBrake;
+
+    const wheelDelta = this.wheelThrottleDelta;
+    this.wheelThrottleDelta = 0;
+
+    const sliderVal = this.touchSliderThrottle;
+    this.touchSliderThrottle = null;
+
+    const toggleGear = this.toggleGearQueued;
+    const toggleFlaps = this.toggleFlapsQueued;
+    const confirmRtb = this.rtbConfirmQueued;
+    this.toggleGearQueued = false;
+    this.toggleFlapsQueued = false;
+    this.rtbConfirmQueued = false;
 
     const primaryTap = this.primaryTapQueued;
     const secondaryTap = this.secondaryTapQueued;
@@ -267,24 +327,32 @@ export class InputManager {
     const rmbHeld = this.mouseFireRight;
     const fHeld = this.keys.has('KeyF') || this.keys.has('KeyJ');
 
-    // Left Mouse Button always fires cannons; Space/Right Click drops bombs in Naval Strike!
-    const isAirMission = missionType === 'AIR_INTERCEPT';
-    const fireGun = lmbHeld || fHeld || this.touchGun || (isAirMission && (spaceHeld || primaryTap)) || (!isAirMission && secondaryTap);
-    const fireBomb = !isAirMission && (spaceHeld || rmbHeld || this.touchBomb || primaryTap);
-
-    // Note: if Left Click was tapped in Naval Strike, fire cannons cleanly; only Space/RMB drops bomb
-    const cleanBomb = !isAirMission && (spaceHeld || rmbHeld || this.touchBomb || (primaryTap && !lmbHeld));
+    const isAirMission =
+      missionType === 'AIR_INTERCEPT' || missionType === 'AIRFIELD_DEFENSE';
+    const fireGun =
+      lmbHeld ||
+      fHeld ||
+      this.touchGun ||
+      (isAirMission && (spaceHeld || primaryTap)) ||
+      (!isAirMission && secondaryTap);
+    const cleanBomb =
+      !isAirMission && (spaceHeld || rmbHeld || this.touchBomb || (primaryTap && !lmbHeld));
 
     return {
       pitch,
       roll,
+      rudder,
       hasManualControl,
       mouseAimX: this.mouseAimX,
       mouseAimY: this.invertY ? -this.mouseAimY : this.mouseAimY,
       mouseAimActive: this.mouseAimActive,
-      throttle: boost ? 1.1 : brake ? 0.35 : this.throttleTarget,
-      boost,
-      brake,
+      throttleUp,
+      throttleDown,
+      wheelThrottleDelta: wheelDelta,
+      sliderThrottle: sliderVal,
+      toggleGear,
+      toggleFlaps,
+      confirmRtb,
       fireBomb: cleanBomb,
       fireGun,
     };

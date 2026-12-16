@@ -153,9 +153,9 @@ const OCEAN_FRAGMENT_SHADER = /* glsl */ `
     float fresnel = pow(1.0 - max(dot(normal, viewDir), 0.0), 3.0);
     color = mix(color, uFogColor, fresnel * 0.42);
 
-    // Atmospheric coastal distance fog (reference coastal battle haze)
+    // Atmospheric coastal distance fog scaled for 16km theater altitude & range
     float dist = length(cameraPosition - vWorldPos);
-    float fogFactor = smoothstep(380.0, 1380.0, dist);
+    float fogFactor = smoothstep(2200.0, 9400.0, dist);
     color = mix(color, uFogColor, fogFactor);
 
     gl_FragColor = vec4(color, 1.0);
@@ -220,7 +220,7 @@ export function createSkyAndOcean(scene) {
     uFogColor: { value: new THREE.Color('#c97b5d') },
   };
 
-  const oceanGeo = new THREE.PlaneGeometry(WORLD.oceanSize, WORLD.oceanSize, 108, 108);
+  const oceanGeo = new THREE.PlaneGeometry(WORLD.oceanSize, WORLD.oceanSize, 96, 96);
   oceanGeo.rotateX(-Math.PI / 2);
   const oceanMat = new THREE.ShaderMaterial({
     vertexShader: OCEAN_VERTEX_SHADER,
@@ -232,7 +232,7 @@ export function createSkyAndOcean(scene) {
   oceanMesh.visible = false;
   scene.add(oceanMesh);
 
-  // Stylized Low-Poly 3D Cloud Deck over Mainland Theater
+  // Stylized Low-Poly 3D Cloud Deck spread across 16km theater
   const cloudGroup = new THREE.Group();
   const cloudMat = applyPsxMaterial(
     new THREE.MeshStandardMaterial({
@@ -249,30 +249,30 @@ export function createSkyAndOcean(scene) {
   const clouds = [];
   const puffGeo = new THREE.DodecahedronGeometry(1, 0);
 
-  for (let i = 0; i < 24; i += 1) {
+  for (let i = 0; i < 36; i += 1) {
     const cluster = new THREE.Group();
-    const angle = (i / 24) * Math.PI * 2 + (i % 3) * 0.2;
-    const radius = 210 + ((i * 89) % 720);
-    const altitude = 166 + ((i * 31) % 75);
+    const angle = (i / 36) * Math.PI * 2 + (i % 3) * 0.25;
+    const radius = 900 + ((i * 389) % 5800);
+    const altitude = 920 + ((i * 193) % 1280);
 
     const puffCount = 3 + (i % 3);
     for (let p = 0; p < puffCount; p += 1) {
       const puff = new THREE.Mesh(puffGeo, cloudMat);
-      const scaleX = 12 + ((i * 7 + p * 5) % 12);
-      const scaleY = 4.5 + ((i + p) % 3);
-      const scaleZ = 10 + ((i * 3 + p * 4) % 9);
+      const scaleX = 95 + ((i * 23 + p * 19) % 120);
+      const scaleY = 28 + ((i + p) % 4) * 8;
+      const scaleZ = 80 + ((i * 17 + p * 13) % 90);
       puff.scale.set(scaleX, scaleY, scaleZ);
       puff.position.set(
-        (p - (puffCount - 1) / 2) * 12,
-        (p % 2) * 2.2,
-        ((p * 7) % 5) - 2.5
+        (p - (puffCount - 1) / 2) * 85,
+        (p % 2) * 14,
+        ((p * 17) % 35) - 18
       );
       puff.rotation.y = p * 0.8;
       cluster.add(puff);
     }
 
     cluster.position.set(Math.cos(angle) * radius, altitude, Math.sin(angle) * radius);
-    cluster.userData.driftSpeed = 1.6 + (i % 4) * 0.5;
+    cluster.userData.driftSpeed = 6.5 + (i % 4) * 2.2;
     cloudGroup.add(cluster);
     clouds.push(cluster);
   }
@@ -344,31 +344,91 @@ export function createSkyAndOcean(scene) {
         fillLight.color.setHex(0x88acd4);
         fillLight.intensity = 0.82;
       }
+      cloudGroup.visible = false;
     } else {
-      // Dramatic Coral-Gold Dusk Combat Theater
-      sunDirection.set(-0.74, 0.19, -0.64).normalize();
-      skyUniforms.uSunDir.value.copy(sunDirection);
-      oceanUniforms.uSunDir.value.copy(sunDirection);
-      skyUniforms.uSunIntensity.value = 1.0;
-      skyUniforms.uCloudOpacity.value = 0.72;
+      const theaterId = weather;
+      if (theaterId === 'NORWEGIAN_FJORD') {
+        // Arctic twilight overcast over fjords
+        sunDirection.set(-0.62, 0.26, -0.74).normalize();
+        skyUniforms.uSunDir.value.copy(sunDirection);
+        oceanUniforms.uSunDir.value.copy(sunDirection);
+        skyUniforms.uSunIntensity.value = 0.45;
+        skyUniforms.uCloudOpacity.value = 0.84;
 
-      skyUniforms.uTopColor.value.set('#0f1d36');
-      skyUniforms.uMidColor.value.set('#464468');
-      skyUniforms.uHorizonColor.value.set('#ef7f4d');
-      skyUniforms.uSunColor.value.set('#ffba68');
-      skyUniforms.uCloudLight.value.set('#ffb884');
-      skyUniforms.uCloudShadow.value.set('#383a56');
+        skyUniforms.uTopColor.value.set('#1f3145');
+        skyUniforms.uMidColor.value.set('#4c6075');
+        skyUniforms.uHorizonColor.value.set('#8ca0b4');
+        skyUniforms.uSunColor.value.set('#d2e2f2');
+        skyUniforms.uCloudLight.value.set('#c4d4e4');
+        skyUniforms.uCloudShadow.value.set('#3e4e60');
 
-      sunLight.position.copy(sunDirection).multiplyScalar(420);
-      sunLight.color.setHex(0xffbe7a);
-      sunLight.intensity = 2.6;
-      sunLight.castShadow = false;
-      hemiLight.color.setHex(0xffc694);
-      hemiLight.groundColor.setHex(0x24344c);
-      hemiLight.intensity = 1.35;
+        oceanUniforms.uDeepColor.value.set('#0e2030');
+        oceanUniforms.uMidColor.value.set('#1a3852');
+        oceanUniforms.uCrestColor.value.set('#6a8298');
+        oceanUniforms.uFogColor.value.set('#6f8194');
+
+        sunLight.position.copy(sunDirection).multiplyScalar(1800);
+        sunLight.color.setHex(0xc8dcf0);
+        sunLight.intensity = 1.9;
+        sunLight.castShadow = false;
+        hemiLight.color.setHex(0xa8c2dc);
+        hemiLight.groundColor.setHex(0x3a4854);
+        hemiLight.intensity = 1.45;
+        oceanMesh.visible = true;
+      } else if (theaterId === 'EL_ALAMEIN') {
+        // Golden-hour desert dunes haze
+        sunDirection.set(-0.78, 0.22, -0.58).normalize();
+        skyUniforms.uSunDir.value.copy(sunDirection);
+        skyUniforms.uSunIntensity.value = 1.05;
+        skyUniforms.uCloudOpacity.value = 0.48;
+
+        skyUniforms.uTopColor.value.set('#224570');
+        skyUniforms.uMidColor.value.set('#8d8696');
+        skyUniforms.uHorizonColor.value.set('#f0b67d');
+        skyUniforms.uSunColor.value.set('#ffd58a');
+        skyUniforms.uCloudLight.value.set('#ffe2bc');
+        skyUniforms.uCloudShadow.value.set('#7a6c68');
+
+        sunLight.position.copy(sunDirection).multiplyScalar(1800);
+        sunLight.color.setHex(0xffd296);
+        sunLight.intensity = 2.7;
+        sunLight.castShadow = false;
+        hemiLight.color.setHex(0xffe0b8);
+        hemiLight.groundColor.setHex(0x8a6d48);
+        hemiLight.intensity = 1.45;
+        oceanMesh.visible = false;
+      } else {
+        // PACIFIC_ATOLL — Crisp coral-gold sea horizon
+        sunDirection.set(-0.74, 0.23, -0.64).normalize();
+        skyUniforms.uSunDir.value.copy(sunDirection);
+        oceanUniforms.uSunDir.value.copy(sunDirection);
+        skyUniforms.uSunIntensity.value = 1.0;
+        skyUniforms.uCloudOpacity.value = 0.68;
+
+        skyUniforms.uTopColor.value.set('#183a66');
+        skyUniforms.uMidColor.value.set('#5e7fa0');
+        skyUniforms.uHorizonColor.value.set('#f2aa72');
+        skyUniforms.uSunColor.value.set('#ffcf84');
+        skyUniforms.uCloudLight.value.set('#ffd8ac');
+        skyUniforms.uCloudShadow.value.set('#54647a');
+
+        oceanUniforms.uDeepColor.value.set('#0e2a4a');
+        oceanUniforms.uMidColor.value.set('#1a4a78');
+        oceanUniforms.uCrestColor.value.set('#6aa0c8');
+        oceanUniforms.uFogColor.value.set('#89a9c2');
+
+        sunLight.position.copy(sunDirection).multiplyScalar(1800);
+        sunLight.color.setHex(0xffd4a0);
+        sunLight.intensity = 2.65;
+        sunLight.castShadow = false;
+        hemiLight.color.setHex(0xc8e2fa);
+        hemiLight.groundColor.setHex(0x24405a);
+        hemiLight.intensity = 1.45;
+        oceanMesh.visible = true;
+      }
+
       fillLight.color.setHex(0x88acd4);
       fillLight.intensity = 0.82;
-      oceanMesh.visible = true;
       cloudGroup.visible = true;
     }
   }
@@ -378,10 +438,14 @@ export function createSkyAndOcean(scene) {
     oceanUniforms.uTime.value = elapsed;
     if (cameraPos) {
       skyMesh.position.copy(cameraPos);
+      if (oceanMesh.visible) {
+        oceanMesh.position.x = Math.round(cameraPos.x / 400) * 400;
+        oceanMesh.position.z = Math.round(cameraPos.z / 400) * 400;
+      }
     }
     for (const c of clouds) {
       c.position.x += c.userData.driftSpeed * dt;
-      if (c.position.x > 960) c.position.x = -960;
+      if (c.position.x > 7200) c.position.x = -7200;
     }
   }
 

@@ -10,6 +10,7 @@
 import { AIRCRAFT_CATALOG, AIRCRAFT_ORDER, MISSION_TYPES } from '../config.js';
 import { progression } from '../core/progression.js';
 import { bindRpModalEvents, renderResearchModal } from '../hud/screens.js';
+import { THEATERS } from '../world/MapGenerator.js';
 import { PAINT_SCHEMES } from './LobbyAssets.js';
 
 const LOCKED_TEASER_SLOTS = [
@@ -175,6 +176,7 @@ function renderRadarOpsCard(snap, radarSystem, mobilePanelOpen) {
   const craft = snap.selectedAircraft;
   const contacts = radarSystem.getVisibleContacts();
   const selected = radarSystem.getSelectedContact();
+  const selTheater = selected ? THEATERS[selected.theaterId] : null;
 
   return `
     <div class="lobby-panel-wrap is-right ${mobilePanelOpen ? '' : 'is-collapsed'}">
@@ -185,15 +187,15 @@ function renderRadarOpsCard(snap, radarSystem, mobilePanelOpen) {
 
       <aside class="lobby-card lobby-radar-card">
         <div class="lobby-card-head">
-          <span class="lobby-runway-badge">● RUNWAY LAUNCH READY</span>
+          <span class="lobby-runway-badge">● RUNWAY LAUNCH READY (1,200m)</span>
           <button class="lobby-power-pill ${radarSystem.poweredOn ? 'is-on' : ''}" id="btn-radar-power" type="button">
             PWR ${radarSystem.poweredOn ? 'ON' : 'OFF'}
           </button>
         </div>
 
-        <div class="lobby-craft-title">Tactical Radar Ops</div>
+        <div class="lobby-craft-title">16km RB Theater Ops</div>
         <div class="lobby-radar-meta">
-          <span>Range: <strong>${Math.round(radarSystem.getActiveRange())} km</strong></span>
+          <span>Range: <strong>${(radarSystem.getActiveRange() / 1000).toFixed(1)} km</strong></span>
           <span>Sweep: <strong>${bonuses.sweepMult.toFixed(1)}x</strong></span>
           <span>IFF: <strong>${bonuses.iffIntel ? 'Decoded' : 'Basic'}</strong></span>
         </div>
@@ -201,15 +203,19 @@ function renderRadarOpsCard(snap, radarSystem, mobilePanelOpen) {
         <div class="lobby-sortie-list">
           ${
             !radarSystem.poweredOn
-              ? '<div class="wt-empty-note">Radar receiver offline. Toggle PWR ON to detect enemy formations.</div>'
+              ? '<div class="wt-empty-note">Radar receiver offline. Toggle PWR ON to scan the 16km theaters.</div>'
               : contacts
                   .map((c) => {
                     const isSel = selected && selected.id === c.id;
-                    const isAir = c.missionType === MISSION_TYPES.AIR_INTERCEPT;
+                    const tName = (THEATERS[c.theaterId]?.shortName || 'THEATER');
+                    const isAir =
+                      c.missionType === MISSION_TYPES.AIR_INTERCEPT ||
+                      c.missionType === MISSION_TYPES.AIRFIELD_DEFENSE;
                     return `
                       <button class="wt-mission-tab ${isSel ? 'is-selected' : ''}" data-contact-id="${c.id}" type="button">
-                        <span class="wt-type-tag ${isAir ? 'is-air' : 'is-sea'}">${isAir ? 'AIR' : 'NAVAL'}</span>
-                        <span>${bonuses.iffIntel ? c.codename : c.unknownLabel}</span>
+                        <span class="wt-type-tag ${isAir ? 'is-air' : 'is-sea'}">${c.tag}</span>
+                        <span class="lobby-mission-label">${c.codename.split(' — ')[0]}</span>
+                        <span class="lobby-theater-pill">${tName}</span>
                       </button>
                     `;
                   })
@@ -221,11 +227,11 @@ function renderRadarOpsCard(snap, radarSystem, mobilePanelOpen) {
           selected
             ? `
               <div class="lobby-brief-box">
-                <div class="lobby-brief-name">${bonuses.iffIntel ? selected.codename : selected.unknownLabel}</div>
-                <div class="lobby-brief-meta">${selected.date} · ${selected.conditions}</div>
-                <div class="lobby-brief-row"><strong>Sortie Craft:</strong> ${craft.name}</div>
-                <div class="lobby-brief-row"><strong>Hostiles:</strong> ${bonuses.iffIntel ? selected.detail : 'Unlock FuG 25a IFF in Tech Tree for full composition'}</div>
-                <div class="lobby-brief-row"><strong>Reward:</strong> <span class="wt-rp-reward">+${Math.round(selected.baseRp * bonuses.rpBonusMult)} RP</span></div>
+                <div class="lobby-brief-name">${selected.codename}</div>
+                <div class="lobby-brief-meta">${selTheater?.name || ''} · ${(selected.dist / 1000).toFixed(1)} km · Target Alt ${selected.targetAltM} m</div>
+                <div class="lobby-brief-row"><strong>Sortie Craft:</strong> ${craft.name} (Runway Takeoff)</div>
+                <div class="lobby-brief-row"><strong>Hostiles:</strong> ${selected.detail}</div>
+                <div class="lobby-brief-row"><strong>Reward:</strong> <span class="wt-rp-reward">+${Math.round(selected.baseRp * bonuses.rpBonusMult)} RP</span>${selected.rtbOptional ? ' (+120 RTB)' : ''}</div>
                 <div class="lobby-brief-row"><strong>Orders:</strong> ${selected.objective}</div>
               </div>
             `
@@ -291,10 +297,8 @@ export function renderLobbyScreen(
   const selectedContact = radarSystem?.getSelectedContact();
 
   const scrambleSub = selectedContact
-    ? selectedContact.missionType === MISSION_TYPES.AIR_INTERCEPT
-      ? 'AIR INTERCEPT'
-      : 'NAVAL STRIKE'
-    : 'RUNWAY LAUNCH';
+    ? `${selectedContact.tag} · ${THEATERS[selectedContact.theaterId]?.shortName || 'THEATER'} · ${craft.name}`
+    : `RUNWAY LAUNCH · ${craft.name}`;
 
   uiRoot.innerHTML = `
     <div class="lobby-ui">

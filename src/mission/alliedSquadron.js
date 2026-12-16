@@ -20,15 +20,22 @@ export class AlliedSquadronManager {
   async spawnForMission(missionType, contact) {
     this.clear();
 
-    const isNaval = missionType === MISSION_TYPES.NAVAL_STRIKE;
-    const specs = isNaval
+    const cx = contact.targetPos?.x ?? contact.centerX ?? 0;
+    const cz = contact.targetPos?.z ?? contact.centerZ ?? 0;
+    const altBase = Math.max(240, (contact.targetAltM || 180) + 120);
+    const isStrike =
+      missionType === MISSION_TYPES.NAVAL_STRIKE ||
+      missionType === MISSION_TYPES.CAS_GROUND ||
+      missionType === MISSION_TYPES.DEPOT_RAID;
+
+    const specs = isStrike
       ? [
-          { key: 'fw190_a8', name: 'Staffel Eins 1', cx: contact.centerX + 45, cz: contact.centerZ - 40, rx: 165, rz: 145, alt: 78, speed: 0.24, phase: 0.4 },
-          { key: 'bf109_g14', name: 'Staffel Eins 2', cx: contact.centerX - 35, cz: contact.centerZ + 55, rx: 185, rz: 155, alt: 92, speed: -0.21, phase: 2.3 },
+          { key: 'fw190_a8', name: 'Staffel Eins 1', cx: cx + 180, cz: cz - 180, rx: 640, rz: 580, alt: altBase, speed: 0.14, phase: 0.4 },
+          { key: 'bf109_g14', name: 'Staffel Eins 2', cx: cx - 180, cz: cz + 210, rx: 720, rz: 620, alt: altBase + 45, speed: -0.12, phase: 2.3 },
         ]
       : [
-          { key: 'bf109_g14', name: 'Jagdgeschwader 1', cx: contact.centerX + 60, cz: contact.centerZ + 40, rx: 220, rz: 165, alt: 146, speed: 0.26, phase: 1.1 },
-          { key: 'fw190_a8', name: 'Jagdgeschwader 2', cx: contact.centerX - 70, cz: contact.centerZ - 35, rx: 210, rz: 175, alt: 128, speed: -0.23, phase: 3.6 },
+          { key: 'bf109_g14', name: 'Jagdgeschwader 1', cx: cx + 220, cz: cz + 180, rx: 820, rz: 660, alt: altBase, speed: 0.14, phase: 1.1 },
+          { key: 'fw190_a8', name: 'Jagdgeschwader 2', cx: cx - 260, cz: cz - 150, rx: 760, rz: 700, alt: altBase - 50, speed: -0.13, phase: 3.6 },
         ];
 
     for (let i = 0; i < specs.length; i += 1) {
@@ -101,7 +108,7 @@ export class AlliedSquadronManager {
       a.fireCooldown -= dt;
       if (a.fireCooldown <= 0 && activeTargets && activeTargets.length > 0) {
         const nearest = activeTargets.find(
-          (t) => t.alive && t.position.distanceTo(a.mesh.position) < 280
+          (t) => t.alive && t.position.distanceTo(a.mesh.position) < 950
         );
         if (nearest) {
           a.fireCooldown = 0.85 + Math.random() * 0.75;

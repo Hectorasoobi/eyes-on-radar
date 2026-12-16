@@ -1,15 +1,15 @@
-// Authentic War Thunder Combat HUD:
-// - Top-left crisp green/white telemetry (THR, IAS, ALT, HDG, BOMB/GUNS)
-// - Top-center Blue vs Red Ticket Bar + timer
-// - Top-right live 2D Circular Minimap (Mainland coastline + white player arrow + blue allies + red enemies)
-// - Dual Mouse Aim Circle + Bore Crosshair (+) with connecting vector line
-// - Bottom-left Aircraft Hull Wireframe Silhouette + Kill Feed Pop-up + Mobile Controls
+// Authentic War Thunder Realistic Battles Combat HUD (16km Multi-Theater + Runway Takeoff):
+// - Top-left crisp JetBrains Mono telemetry: THR (0%-100%/WEP + Heat bar), IAS (km/h), ALT (m), HDG,
+//   plus GEAR / FLAPS / STALL / WEP HEAT status badges.
+// - Runway takeoff prompt: HOLD [SHIFT] TO INCREASE THROTTLE — ROTATE AT 160 KM/H.
+// - Live 16km circular minimap showing friendly runway heading, objective markers, allies & hostiles.
+// - Dual Mouse Aim Circle + Bore Crosshair + CCIP / Optical Lead indicators + Mobile Throttle Slider.
 
 import * as THREE from 'three';
-import { MISSION_TYPES } from '../config.js';
-import { getTerrainHeight } from '../world/terrain.js';
+import { MISSION_TYPES, WORLD } from '../config.js';
+import { sampleTheaterHeight, THEATERS } from '../world/MapGenerator.js';
 
-function bakeMinimapBase() {
+function bakeMinimapBase(theaterId = 'PACIFIC_ATOLL') {
   const size = 136;
   const off = document.createElement('canvas');
   off.width = size;
@@ -24,33 +24,38 @@ function bakeMinimapBase() {
   ctx.clip();
 
   const img = ctx.createImageData(size, size);
-  const halfWorld = 820;
+  const halfWorld = WORLD.halfTheater;
+  const spec = THEATERS[theaterId] || THEATERS.PACIFIC_ATOLL;
+
   for (let py = 0; py < size; py += 1) {
     const wz = ((py / size) * 2 - 1) * halfWorld;
     for (let px = 0; px < size; px += 1) {
       const wx = ((px / size) * 2 - 1) * halfWorld;
-      const h = getTerrainHeight(wx, wz);
+      const h = sampleTheaterHeight(theaterId, wx, wz);
       const idx = (py * size + px) * 4;
-      if (h <= 0) {
-        img.data[idx] = 22;
+      if (spec.hasOcean && h <= 0) {
+        img.data[idx] = 20;
         img.data[idx + 1] = 52;
-        img.data[idx + 2] = 84;
-      } else if (h > 95) {
-        img.data[idx] = 148;
-        img.data[idx + 1] = 158;
-        img.data[idx + 2] = 166;
+        img.data[idx + 2] = 88;
+      } else if (theaterId === 'EL_ALAMEIN') {
+        img.data[idx] = h > 90 ? 132 : 178;
+        img.data[idx + 1] = h > 90 ? 102 : 142;
+        img.data[idx + 2] = h > 90 ? 68 : 92;
+      } else if (h > 220) {
+        img.data[idx] = 175;
+        img.data[idx + 1] = 186;
+        img.data[idx + 2] = 196;
       } else {
-        img.data[idx] = 68;
+        img.data[idx] = 64;
         img.data[idx + 1] = 92;
-        img.data[idx + 2] = 60;
+        img.data[idx + 2] = 58;
       }
       img.data[idx + 3] = 225;
     }
   }
   ctx.putImageData(img, 0, 0);
 
-  // Subtle radar rings
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.arc(cx, cy, cx * 0.5, 0, Math.PI * 2);
@@ -70,7 +75,8 @@ export class CombatHud {
     this.markersLayer = null;
     this.minimapCanvas = null;
     this.minimapCtx = null;
-    this.minimapBase = bakeMinimapBase();
+    this.theaterId = 'PACIFIC_ATOLL';
+    this.minimapBase = bakeMinimapBase('PACIFIC_ATOLL');
 
     this.hitmarkerTimer = 0;
     this.hitCamTimer = 0;
@@ -83,16 +89,26 @@ export class CombatHud {
     this._boreWorld = new THREE.Vector3();
   }
 
+  setTheater(theaterId) {
+    if (this.theaterId === theaterId && this.minimapBase) return;
+    this.theaterId = theaterId || 'PACIFIC_ATOLL';
+    this.minimapBase = bakeMinimapBase(this.theaterId);
+  }
+
   mount(missionType, isMuted) {
     const isTouch =
       this.forceMobileControls ||
       window.matchMedia('(pointer: coarse)').matches ||
       window.innerWidth < 860;
 
-    const controlHint =
-      missionType === MISSION_TYPES.NAVAL_STRIKE
-        ? 'MOUSE: Aim · WASD: Pitch/Roll · LMB: Cannons · SPACE/RMB: Bomb · WHEEL/SHIFT: Throttle'
-        : 'MOUSE: Aim · WASD: Pitch/Roll · LMB/SPACE: Cannons · WHEEL/SHIFT: Throttle · CTRL: Brake';
+    const isStrike =
+      missionType === MISSION_TYPES.NAVAL_STRIKE ||
+      missionType === MISSION_TYPES.CAS_GROUND ||
+      missionType === MISSION_TYPES.DEPOT_RAID;
+
+    const controlHint = isStrike
+      ? 'SHIFT/CTRL: Throttle · MOUSE: Aim · WASD: Pitch/Roll · Q/E: Rudder · G: Gear · V: Flaps · SPACE/RMB: Bomb · LMB: Guns'
+      : 'SHIFT/CTRL: Throttle · MOUSE: Aim · WASD: Pitch/Roll · Q/E: Rudder · G: Gear · V: Flaps · LMB/SPACE: Guns';
 
     this.root.innerHTML = `
       <div class="combat-hud">
@@ -111,13 +127,24 @@ export class CombatHud {
           <div class="hitmarker" id="hud-hitmarker"></div>
         </div>
 
-        <!-- Top-Left War Thunder Crisp Telemetry -->
+        <!-- Top-Left War Thunder RB Crisp Telemetry (JetBrains Mono) -->
         <div class="wt-telemetry">
-          <div class="wt-tel-row"><span>THR</span><strong id="hud-thr">85%</strong></div>
-          <div class="wt-tel-row"><span>IAS</span><strong id="hud-ias">000 km/h</strong></div>
-          <div class="wt-tel-row"><span>ALT</span><strong id="hud-alt">000 m</strong></div>
+          <div class="wt-tel-row"><span>THR</span><strong id="hud-thr">0%</strong></div>
+          <div class="wt-wep-heat-track" id="hud-wep-wrap"><div class="wt-wep-heat-fill" id="hud-wep-heat" style="width:0%"></div></div>
+          <div class="wt-tel-row"><span>IAS</span><strong id="hud-ias">0 km/h</strong></div>
+          <div class="wt-tel-row"><span>ALT</span><strong id="hud-alt">0 m</strong></div>
           <div class="wt-tel-row"><span>HDG</span><strong id="hud-hdg">000°</strong></div>
-          <div class="wt-tel-row"><span>${missionType === MISSION_TYPES.NAVAL_STRIKE ? 'BOMB' : 'GUNS'}</span><strong id="hud-wpn">RDY</strong></div>
+          <div class="wt-tel-row"><span>${isStrike ? 'BOMB' : 'GUNS'}</span><strong id="hud-wpn">RDY</strong></div>
+          <div class="wt-status-badges" id="hud-status-badges">
+            <span class="wt-badge is-gear" id="badge-gear">GEAR</span>
+            <span class="wt-badge" id="badge-flaps">FLAPS</span>
+            <span class="wt-badge is-danger" id="badge-stall" style="display:none">STALL</span>
+          </div>
+        </div>
+
+        <!-- Runway Takeoff Prompt / RTB Prompt -->
+        <div class="runway-takeoff-prompt" id="runway-prompt">
+          HOLD [SHIFT] TO INCREASE THROTTLE — ROTATE AT 160 KM/H
         </div>
 
         <!-- Top-Center War Thunder Blue vs Red Ticket Bar -->
@@ -136,7 +163,7 @@ export class CombatHud {
           <div class="hud-warnings" id="hud-warnings"></div>
         </div>
 
-        <!-- Top-Right Live Tactical Minimap + Quick Controls -->
+        <!-- Top-Right Live 16km Tactical Minimap + Quick Controls -->
         <div class="wt-topright-hud">
           <div class="hud-actions">
             <button class="wt-btn wt-btn--sm" id="hud-btn-mute" type="button">${isMuted ? 'Sound: OFF' : 'Sound: ON'}</button>
@@ -181,16 +208,23 @@ export class CombatHud {
 
         <div class="hud-bottom-hint">${controlHint}</div>
 
-        <!-- Mobile Multi-Touch Flight Controls -->
+        <!-- Mobile Multi-Touch Flight + Throttle Controls -->
         <div class="mobile-controls ${isTouch ? 'is-visible' : ''}" id="mobile-controls">
           <div class="touch-joystick" id="touch-joystick">
             <div class="touch-knob" id="touch-knob"></div>
           </div>
+
+          <div class="touch-throttle-box">
+            <label for="touch-throttle-slider" class="touch-thr-label">THR</label>
+            <input type="range" id="touch-throttle-slider" class="touch-thr-slider" min="0" max="110" value="0" />
+          </div>
+
           <div class="touch-buttons">
-            <button class="touch-btn touch-btn--sub" id="btn-touch-boost" type="button">WEP</button>
-            <button class="touch-btn touch-btn--sub" id="btn-touch-brake" type="button">BRAKE</button>
+            <button class="touch-btn touch-btn--sub" id="btn-touch-boost" type="button">THR+</button>
+            <button class="touch-btn touch-btn--sub" id="btn-touch-brake" type="button">THR-</button>
             <button class="touch-btn touch-btn--gun" id="btn-touch-gun" type="button">GUNS</button>
             <button class="touch-btn touch-btn--bomb" id="btn-touch-bomb" type="button">BOMB</button>
+            <button class="touch-btn touch-btn--gear" id="btn-touch-gear" type="button">GEAR</button>
           </div>
         </div>
       </div>
@@ -239,6 +273,13 @@ export class CombatHud {
         <path d="M48 6 L53 19 L84 26 L84 31 L53 29 L52 43 L62 49 L62 52 L48 49 L34 52 L34 49 L44 43 L43 29 L12 31 L12 26 L43 19 Z" fill="rgba(230,226,214,0.16)" stroke="#e6e2d6" stroke-width="1.6" />
         <circle cx="${mod.cx}" cy="${mod.cy}" r="${mod.r}" fill="#ff3b3b" fill-opacity="0.72" stroke="#ffd38c" stroke-width="1.4" />
       `;
+    } else if (target.isGround) {
+      partEl.textContent = target.isRadar ? 'RADAR ARRAY' : 'AMMUNITION / FUEL';
+      svg.innerHTML = `
+        <rect x="18" y="20" width="60" height="20" fill="rgba(230,226,214,0.16)" stroke="#e6e2d6" stroke-width="1.6" />
+        <rect x="36" y="12" width="24" height="10" fill="none" stroke="#9aa7b4" stroke-width="1.4" />
+        <circle cx="48" cy="28" r="6" fill="#ff3b3b" fill-opacity="0.75" stroke="#ffd38c" stroke-width="1.4" />
+      `;
     } else {
       const shipModules = [
         { label: 'MAIN TURRET', cx: 28, cy: 27, r: 5 },
@@ -277,7 +318,7 @@ export class CombatHud {
     if (!box || !txt) return;
     txt.textContent = text;
     box.classList.add('is-visible');
-    this.radioTimer = 5.5;
+    this.radioTimer = 5.8;
   }
 
   _drawMinimap(aircraft, allies, targets) {
@@ -287,7 +328,7 @@ export class CombatHud {
     const size = 136;
     const cx = size / 2;
     const cy = size / 2;
-    const halfWorld = 820;
+    const halfWorld = WORLD.halfTheater;
 
     ctx.clearRect(0, 0, size, size);
     ctx.save();
@@ -302,23 +343,34 @@ export class CombatHud {
       y: ((wz + halfWorld) / (halfWorld * 2)) * size,
     });
 
+    // Friendly 1,200m Runway Strip & North Heading Line
+    const rw = toMini(WORLD.runwayPos.x, WORLD.runwayPos.z);
+    ctx.fillStyle = '#45e68b';
+    ctx.fillRect(rw.x - 2, rw.y - 6, 4, 12);
+    ctx.strokeStyle = 'rgba(69, 230, 139, 0.45)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(rw.x, rw.y - 6);
+    ctx.lineTo(rw.x, rw.y - 18);
+    ctx.stroke();
+
     // Blue Allied Squadron Dots
     ctx.fillStyle = '#5ab4ff';
     for (const a of allies) {
       if (!a.alive) continue;
       const p = toMini(a.position.x, a.position.z);
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, 2.8, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Red Hostile Target Dots
+    // Red Hostile Target Dots / Blips
     ctx.fillStyle = '#ff4242';
     for (const t of targets) {
       if (!t.alive) continue;
       const p = toMini(t.position.x, t.position.z);
       ctx.beginPath();
-      ctx.arc(p.x, p.y, t.isBoss ? 4.4 : 3.4, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, t.isBoss ? 4.0 : 3.0, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -330,10 +382,10 @@ export class CombatHud {
     ctx.rotate(hdgRad);
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.moveTo(0, -6);
-    ctx.lineTo(4.5, 5);
-    ctx.lineTo(0, 2.5);
-    ctx.lineTo(-4.5, 5);
+    ctx.moveTo(0, -5.5);
+    ctx.lineTo(4, 4.5);
+    ctx.lineTo(0, 2);
+    ctx.lineTo(-4, 4.5);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
@@ -353,8 +405,9 @@ export class CombatHud {
     const w = window.innerWidth;
     const h = window.innerHeight;
 
-    // 1. Telemetry & Ticket Bars
+    // 1. Telemetry & Ticket Bars (Real Metric Units)
     const thrEl = this.root.querySelector('#hud-thr');
+    const wepHeatEl = this.root.querySelector('#hud-wep-heat');
     const iasEl = this.root.querySelector('#hud-ias');
     const altEl = this.root.querySelector('#hud-alt');
     const hdgEl = this.root.querySelector('#hud-hdg');
@@ -368,15 +421,60 @@ export class CombatHud {
 
     if (thrEl) {
       const thr = aircraft.getThrottlePercent();
-      thrEl.textContent = thr > 100 ? 'WEP' : `${thr}%`;
-      thrEl.style.color = thr > 100 ? '#ff6b4a' : '#8cff9e';
+      thrEl.textContent = thr > 100 ? (aircraft.wepOverheated ? 'OVERHEAT' : 'WEP') : `${thr}%`;
+      thrEl.style.color = thr > 100 ? '#ff6b4a' : thr === 0 ? '#ffb86c' : '#8cff9e';
     }
-    if (iasEl) iasEl.textContent = `${Math.round(aircraft.speed * 9.2)} km/h`;
-    if (altEl) altEl.textContent = `${Math.max(0, Math.round(aircraft.root.position.y * 4))} m`;
+    if (wepHeatEl) {
+      wepHeatEl.style.width = `${Math.round(aircraft.wepHeat * 100)}%`;
+      wepHeatEl.style.background = aircraft.wepOverheated ? '#ff3b3b' : '#ffb86c';
+    }
+    if (iasEl) iasEl.textContent = `${Math.round(aircraft.iasKmh)} km/h`;
+    if (altEl) altEl.textContent = `${Math.max(0, Math.round(aircraft.root.position.y))} m`;
     if (hdgEl) hdgEl.textContent = `${String(Math.round(aircraft.getHeadingDegrees())).padStart(3, '0')}°`;
 
+    // Sync mobile slider visually if keyboard/touch changed throttle
+    const slider = this.root.querySelector('#touch-throttle-slider');
+    if (slider && document.activeElement !== slider) {
+      slider.value = String(aircraft.getThrottlePercent());
+    }
+
+    // Status Badges (GEAR, FLAPS, STALL)
+    const gearBadge = this.root.querySelector('#badge-gear');
+    const flapsBadge = this.root.querySelector('#badge-flaps');
+    const stallBadge = this.root.querySelector('#badge-stall');
+    if (gearBadge) gearBadge.style.display = aircraft.gearDown ? 'inline-block' : 'none';
+    if (flapsBadge) flapsBadge.style.display = aircraft.flapsDown ? 'inline-block' : 'none';
+    if (stallBadge) stallBadge.style.display = aircraft.stallWarning ? 'inline-block' : 'none';
+
+    // Runway Takeoff Prompt or RTB Completion Prompt
+    const runwayPrompt = this.root.querySelector('#runway-prompt');
+    if (runwayPrompt) {
+      if (missionManager.rtbAvailable) {
+        runwayPrompt.style.display = 'block';
+        runwayPrompt.textContent =
+          'DEPOT DESTROYED — LAND ON RUNWAY (+120 RP RTB) OR PRESS [ENTER] TO FINISH';
+        runwayPrompt.classList.add('is-ready');
+      } else if (aircraft.onGround) {
+        runwayPrompt.style.display = 'block';
+        if (aircraft.iasKmh >= 150) {
+          runwayPrompt.textContent = 'ROTATION SPEED REACHED — PULL UP [W / MOUSE UP] TO LIFT OFF!';
+          runwayPrompt.classList.add('is-ready');
+        } else {
+          runwayPrompt.textContent = 'HOLD [SHIFT] TO INCREASE THROTTLE — ROTATE AT 160 KM/H';
+          runwayPrompt.classList.remove('is-ready');
+        }
+      } else {
+        runwayPrompt.style.display = 'none';
+      }
+    }
+
+    const isStrike =
+      missionManager.missionType === MISSION_TYPES.NAVAL_STRIKE ||
+      missionManager.missionType === MISSION_TYPES.CAS_GROUND ||
+      missionManager.missionType === MISSION_TYPES.DEPOT_RAID;
+
     if (wpnEl) {
-      if (missionManager.missionType === MISSION_TYPES.NAVAL_STRIKE) {
+      if (isStrike) {
         wpnEl.textContent = weapons.bombCooldown <= 0.05 ? 'RDY' : `${weapons.bombCooldown.toFixed(1)}s`;
         wpnEl.style.color = weapons.ccipLocked
           ? '#ff4d4d'
@@ -421,7 +519,7 @@ export class CombatHud {
     const connLine = this.root.querySelector('#aim-connector');
 
     const fwd = aircraft.getForward(new THREE.Vector3());
-    this._boreWorld.copy(aircraft.root.position).addScaledVector(fwd, 180).project(camera);
+    this._boreWorld.copy(aircraft.root.position).addScaledVector(fwd, 320).project(camera);
     let bx = w / 2;
     let by = h / 2;
     if (this._boreWorld.z < 1) {
@@ -450,9 +548,10 @@ export class CombatHud {
     const warnBox = this.root.querySelector('#hud-warnings');
     if (warnBox) {
       const warns = [];
+      if (aircraft.stallWarning) warns.push('<div class="warn-chip warn-chip--red">STALL WARNING — LOWER NOSE &amp; ADD THROTTLE</div>');
       if (aircraft.pullUpWarning) warns.push('<div class="warn-chip warn-chip--red">PULL UP — LOW ALTITUDE</div>');
       if (aircraft.outOfBoundsWarning) warns.push('<div class="warn-chip warn-chip--amber">RETURN TO BATTLEFIELD</div>');
-      if (weapons.ccipLocked) warns.push('<div class="warn-chip warn-chip--green">CCIP LOCK — DROP BOMB (SPACE)</div>');
+      if (weapons.ccipLocked) warns.push('<div class="warn-chip warn-chip--green">CCIP LOCK — DROP BOMB (SPACE / RMB)</div>');
       warnBox.innerHTML = warns.join('');
     }
 
@@ -486,9 +585,12 @@ export class CombatHud {
       }
     }
 
-    // 4. Live Minimap & Projected Blue Ally / Red Hostile Markers
+    // 4. Live 16km Minimap & Projected Markers
     const targets = missionManager.getActiveTargets();
     this._drawMinimap(aircraft, allies, targets);
+
+    const fmtDist = (meters) =>
+      meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${meters} m`;
 
     if (this.markersLayer) {
       let html = '';
@@ -497,7 +599,7 @@ export class CombatHud {
       for (const a of allies) {
         if (!a.alive) continue;
         const dist = Math.round(aircraft.root.position.distanceTo(a.position));
-        this._projVec.copy(a.position).add(new THREE.Vector3(0, 4, 0)).project(camera);
+        this._projVec.copy(a.position).add(new THREE.Vector3(0, 6, 0)).project(camera);
         if (this._projVec.z < 1) {
           const sx = (this._projVec.x * 0.5 + 0.5) * w;
           const sy = (-this._projVec.y * 0.5 + 0.5) * h;
@@ -505,7 +607,26 @@ export class CombatHud {
             html += `
               <div class="ally-box" style="left:${sx.toFixed(1)}px; top:${sy.toFixed(1)}px;">
                 <div class="ally-chevron"></div>
-                <div class="ally-label">${a.name} · ${dist}m</div>
+                <div class="ally-label">${a.name} · ${fmtDist(dist)}</div>
+              </div>
+            `;
+          }
+        }
+      }
+
+      // Friendly Runway Return Marker (always helpful, highlighted during RTB!)
+      if (missionManager.rtbAvailable || !aircraft.onGround) {
+        const rwPos = new THREE.Vector3(WORLD.runwayPos.x, 30, WORLD.runwayPos.z);
+        const rwDist = Math.round(aircraft.root.position.distanceTo(rwPos));
+        this._projVec.copy(rwPos).project(camera);
+        if (this._projVec.z < 1 && rwDist > 450) {
+          const rx = (this._projVec.x * 0.5 + 0.5) * w;
+          const ry = (-this._projVec.y * 0.5 + 0.5) * h;
+          if (rx > 28 && rx < w - 28 && ry > 28 && ry < h - 28) {
+            html += `
+              <div class="ally-box" style="left:${rx.toFixed(1)}px; top:${ry.toFixed(1)}px;">
+                <div class="ally-chevron" style="border-color:#45e68b"></div>
+                <div class="ally-label" style="color:#45e68b">BASE RUNWAY · ${fmtDist(rwDist)}</div>
               </div>
             `;
           }
@@ -516,7 +637,7 @@ export class CombatHud {
       for (const t of targets) {
         if (!t.alive) continue;
         const dist = Math.round(aircraft.root.position.distanceTo(t.position));
-        this._projVec.copy(t.position).add(new THREE.Vector3(0, t.isAir ? 4 : 11, 0)).project(camera);
+        this._projVec.copy(t.position).add(new THREE.Vector3(0, t.isAir ? 6 : 12, 0)).project(camera);
 
         const inFront = this._projVec.z < 1;
         let sx = (this._projVec.x * 0.5 + 0.5) * w;
@@ -528,12 +649,12 @@ export class CombatHud {
           html += `
             <div class="tgt-box ${t.isBoss ? 'tgt-box--boss' : ''}" style="left:${sx.toFixed(1)}px; top:${sy.toFixed(1)}px;">
               <div class="tgt-diamond"></div>
-              <div class="tgt-label">${t.name} · ${dist}m</div>
+              <div class="tgt-label">${t.name} · ${fmtDist(dist)}</div>
               <div class="tgt-hp"><span style="width:${hpFrac}%"></span></div>
             </div>
           `;
 
-          if (t.isAir && dist < 420) {
+          if (t.isAir && dist < 950) {
             const leadWorld = weapons.computeLeadPoint(aircraft.root.position, t);
             this._leadVec.copy(leadWorld).project(camera);
             if (this._leadVec.z < 1) {

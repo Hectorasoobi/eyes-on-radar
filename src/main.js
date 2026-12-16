@@ -9,7 +9,7 @@ import { progression } from './core/progression.js';
 import { preloadAllModels } from './core/assets.js';
 import { InputManager } from './core/input.js';
 import { createSkyAndOcean } from './world/skyAndOcean.js';
-import { createMainlandWorld } from './world/terrain.js';
+import { MapGenerator, THEATERS } from './world/MapGenerator.js';
 import { createLobbyScene } from './lobby/LobbyScene.js';
 import { renderLobbyScreen } from './lobby/LobbyUI.js';
 import { createTentMapScene } from './tent/tentMapScene.js';
@@ -21,9 +21,10 @@ import { FlightTrailsManager } from './vfx/trails.js';
 import { PsxRenderPipeline } from './vfx/psxPipeline.js';
 import { NavalTargetManager } from './mission/navalTargets.js';
 import { AirTargetManager } from './mission/airTargets.js';
+import { GroundTargetManager } from './missions/GroundTargetManager.js';
 import { AlliedSquadronManager } from './mission/alliedSquadron.js';
 import { WeaponsSystem } from './mission/weapons.js';
-import { MissionManager } from './mission/missionManager.js';
+import { MissionManager } from './missions/MissionManager.js';
 import { SoundEngine } from './audio/soundEngine.js';
 import { CombatHud } from './hud/hud.js';
 import {
@@ -62,13 +63,13 @@ scene.fog = hangarFog;
 const camera = new THREE.PerspectiveCamera(
   46,
   window.innerWidth / window.innerHeight,
-  0.5,
-  2600
+  0.8,
+  18000
 );
 
 // --- Core Subsystems ---
 const skyAndOcean = createSkyAndOcean(scene);
-const mainland = createMainlandWorld(scene);
+const mapGenerator = new MapGenerator(scene);
 const radarSystem = new RadarSystem();
 const lobby = createLobbyScene(scene, {
   skyAndOcean,
@@ -88,13 +89,16 @@ const cameraRig = new CameraRig(camera);
 const alliedSquadron = new AlliedSquadronManager(scene);
 const navalTargets = new NavalTargetManager(scene, explosions);
 const airTargets = new AirTargetManager(scene, explosions);
+const groundTargets = new GroundTargetManager(scene, explosions);
 const weapons = new WeaponsSystem(scene, explosions);
 
 const missionManager = new MissionManager({
   aircraft: playerAircraft,
+  mapGenerator,
   alliedSquadron,
   navalTargets,
   airTargets,
+  groundTargets,
   weapons,
   explosions,
 });
@@ -462,7 +466,7 @@ function enterHangar() {
   trails.clear();
 
   tentMap.setVisible(false);
-  mainland.setVisible(false);
+  mapGenerator.setVisible(false);
   lobby.setVisible(true);
   lobby.setWeather(weather);
   applyLobbyFogForWeather(weather);
@@ -483,7 +487,7 @@ function enterRadarRoom() {
 
   scene.fog = null;
   lobby.setVisible(false);
-  mainland.setVisible(false);
+  mapGenerator.setVisible(false);
   tentMap.setVisible(true);
   tentMap.setPowerLed(radarSystem.poweredOn);
   cameraRig.setMode('RADAR_VIEW');
@@ -507,16 +511,27 @@ async function startGtaMissionLaunch(contact) {
 
   tentMap.setVisible(false);
   lobby.setVisible(false);
-  mainland.setVisible(true);
-  skyAndOcean.setAtmosphere('combat');
+  mapGenerator.setVisible(true);
+
+  const theaterId = contact.theaterId || 'PACIFIC_ATOLL';
+  const tSpec = THEATERS[theaterId] || THEATERS.PACIFIC_ATOLL;
+  combatFog.color.setHex(tSpec.fogColor);
+  combatFog.density = tSpec.fogDensity;
+  skyAndOcean.setAtmosphere('combat', theaterId);
   scene.fog = combatFog;
+  hud.setTheater(theaterId);
 
   renderGtaTransitionOverlay(uiRoot, contact);
   trails.clear();
   await missionManager.prepareMission(contact, (summary) => enterDebrief(summary));
 
+  if (contact.sirenOnStart) {
+    sound.playAirRaidSiren();
+  }
+
   cameraRig.startGtaTransition({
     targetAircraft: playerAircraft,
+    runwayInfo: mapGenerator.getRunwayInfo(),
     onBeat: (beatIdx) => {
       sound.playGtaBeat(beatIdx);
       pulseGtaFlash(uiRoot);
@@ -536,6 +551,14 @@ function enterCombat() {
   const isJet = progression.getSelectedAircraft().type === 'jet';
   sound.setEngineActive(true, isJet);
   missionManager.activateCombat();
+  hud.update(0, {
+    aircraft: playerAircraft,
+    camera,
+    missionManager,
+    weapons,
+    inputManager: input,
+    allies: alliedSquadron.allies,
+  });
 }
 
 function enterPause() {
@@ -673,13 +696,7 @@ function animate() {
       trails.update(dt, elapsed, playerAircraft, missionManager.getActiveTargets());
 
       const isJet = progression.getSelectedAircraft().type === 'jet';
-      const speedSpan = Math.max(1, playerAircraft.stats.maxSpeed - playerAircraft.stats.minSpeed);
-      const speedNorm = THREE.MathUtils.clamp(
-        (playerAircraft.speed - playerAircraft.stats.minSpeed) / speedSpan,
-        0,
-        1
-      );
-      sound.updateEnginePitch(speedNorm, isJet);
+      sound.updateEnginePitch(playerAircraft.actualThrottle || 0, isJet);
 
       if (missionManager.finishing && missionManager.finishVictory) {
         cameraRig.setMode('VICTORY_ORBIT');

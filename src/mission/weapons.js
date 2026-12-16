@@ -8,7 +8,7 @@ import { eventBus } from '../core/eventBus.js';
 import { getPsxTextures } from '../vfx/psxTextures.js';
 import { applyPsxMaterial } from '../vfx/psxPipeline.js';
 
-const BULLET_SPEED = 270;
+const BULLET_SPEED = 680;
 
 export class WeaponsSystem {
   constructor(scene, explosionManager) {
@@ -110,18 +110,18 @@ export class WeaponsSystem {
   _computeCcip(aircraft) {
     const pos = aircraft.root.position;
     const vel = aircraft.getVelocity(new THREE.Vector3());
-    const g = FLIGHT.gravity;
+    const g = FLIGHT.bombGravity || 24;
 
-    const targetY = 0.2;
-    const h = Math.max(0.5, pos.y - targetY);
+    const roughY = Math.max(0, getTerrainHeight(pos.x + vel.x * 2, pos.z + vel.z * 2));
+    const h = Math.max(1.0, pos.y - roughY);
     const disc = vel.y * vel.y + 2 * g * h;
     const tImpact = (vel.y + Math.sqrt(Math.max(0, disc))) / g;
 
     const ix = pos.x + vel.x * tImpact;
     const iz = pos.z + vel.z * tImpact;
-    const terrainY = getTerrainHeight(ix, iz);
+    const terrainY = Math.max(0, getTerrainHeight(ix, iz));
 
-    this.ccipImpactPos.set(ix, terrainY + 0.45, iz);
+    this.ccipImpactPos.set(ix, terrainY + 0.85, iz);
 
     // Update 12-point parabolic trajectory preview line
     const attr = this.dropLineGeo.attributes.position;
@@ -129,7 +129,7 @@ export class WeaponsSystem {
       const f = i / 11;
       const t = tImpact * f;
       const px = pos.x + vel.x * t;
-      const py = Math.max(terrainY + 0.4, pos.y + vel.y * t - 0.5 * g * t * t);
+      const py = Math.max(terrainY + 0.5, pos.y + vel.y * t - 0.5 * g * t * t);
       const pz = pos.z + vel.z * t;
       attr.setXYZ(i, px, py, pz);
     }
@@ -156,8 +156,13 @@ export class WeaponsSystem {
 
     const blastRadius = FLIGHT.bombBlastRadius * reticleAssistMult;
 
-    // 1. Update 3D CCIP Reticle in Naval Strike
-    if (missionType === MISSION_TYPES.NAVAL_STRIKE && aircraft.alive && aircraft.root.visible) {
+    const isGroundOrNaval =
+      missionType === MISSION_TYPES.NAVAL_STRIKE ||
+      missionType === MISSION_TYPES.CAS_GROUND ||
+      missionType === MISSION_TYPES.DEPOT_RAID;
+
+    // 1. Update 3D CCIP Reticle in Strike Missions
+    if (isGroundOrNaval && !aircraft.onGround && aircraft.alive && aircraft.root.visible) {
       this._computeCcip(aircraft);
       this.ccipGroup.visible = true;
       this.dropLine.visible = true;
@@ -165,7 +170,7 @@ export class WeaponsSystem {
       this.ccipGroup.rotation.y = elapsed * 1.1;
 
       this.ccipLocked = targets.some(
-        (t) => t.alive && this.ccipImpactPos.distanceTo(t.position) <= blastRadius + t.radius * 0.45
+        (t) => t.alive && this.ccipImpactPos.distanceTo(t.position) <= blastRadius + t.radius * 0.7
       );
 
       const colorHex = this.ccipLocked ? COLORS.hex.dangerRed : COLORS.hex.phosphorGreen;
@@ -179,8 +184,8 @@ export class WeaponsSystem {
       this.ccipLocked = false;
     }
 
-    // 2. Fire Bomb (Space / Left Click in Naval Strike)
-    if (input.fireBomb && this.bombCooldown <= 0 && aircraft.alive) {
+    // 2. Fire Bomb (Space / RMB in Strike Missions)
+    if (input.fireBomb && !aircraft.onGround && this.bombCooldown <= 0 && aircraft.alive) {
       this.bombCooldown = aircraft.stats.bombCooldown;
       this.shotsFired += 1;
 
@@ -216,7 +221,7 @@ export class WeaponsSystem {
         const lead = t.isAir ? this.computeLeadPoint(origin, t) : t.position;
         const toLead = lead.clone().sub(origin);
         const dist = toLead.length();
-        if (dist < 360) {
+        if (dist < 950) {
           toLead.normalize();
           if (toLead.dot(forward) > assistCone) {
             aimDir.lerp(toLead, 0.72).normalize();
@@ -245,30 +250,31 @@ export class WeaponsSystem {
       this.bullets.push({
         mesh,
         vel: aimDir.multiplyScalar(BULLET_SPEED),
-        life: 1.75,
+        life: 1.9,
         damage: aircraft.stats.gunDamage,
       });
       eventBus.emit('weapon:gunFired');
     }
 
     // 4. Advance Bombs & Resolve Splash Impacts (Vector3.distanceTo)
+    const gBomb = FLIGHT.bombGravity || 24;
     for (let i = this.bombs.length - 1; i >= 0; i -= 1) {
       const b = this.bombs[i];
       b.life -= dt;
-      b.vel.y -= FLIGHT.gravity * dt;
+      b.vel.y -= gBomb * dt;
       b.mesh.position.addScaledVector(b.vel, dt);
       b.mesh.lookAt(b.mesh.position.clone().add(b.vel));
 
-      const terrainY = getTerrainHeight(b.mesh.position.x, b.mesh.position.z);
+      const terrainY = Math.max(0, getTerrainHeight(b.mesh.position.x, b.mesh.position.z));
       let directHit = false;
       for (const t of targets) {
-        if (t.alive && b.mesh.position.distanceTo(t.position) <= t.radius * 0.9) {
+        if (t.alive && b.mesh.position.distanceTo(t.position) <= t.radius * 1.1) {
           directHit = true;
           break;
         }
       }
 
-      if (directHit || b.mesh.position.y <= terrainY + 0.3 || b.life <= 0) {
+      if (directHit || b.mesh.position.y <= terrainY + 0.5 || b.life <= 0) {
         const impactPos = b.mesh.position.clone();
         const isWater = terrainY < 0.25;
         let hitAny = false;

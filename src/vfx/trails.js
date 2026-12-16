@@ -87,7 +87,7 @@ export class FlightTrailsManager {
 
   update(dt, _elapsed, aircraft, activeTargets = []) {
     // 1. Wingtip Contrail Ribbons on Player Aircraft
-    if (aircraft && aircraft.alive && aircraft.root.visible) {
+    if (aircraft && aircraft.alive && aircraft.root.visible && !aircraft.onGround && (aircraft.iasKmh || 0) > 190) {
       this._qBank.setFromAxisAngle(this._zAxis, aircraft.bank);
       this._qCombined.copy(aircraft.root.quaternion).multiply(this._qBank);
 

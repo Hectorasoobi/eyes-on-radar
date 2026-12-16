@@ -1,15 +1,15 @@
-// War Thunder Mouse Aim Instructor + Realistic WASD Aerodynamic Flight Controller.
-// - Moving cursor steers smoothly toward the Mouse Aim circle (PD bank & pitch instructor).
-// - Pressing W/S/A/D immediately overrides Mouse Aim with direct realistic roll & elevator inertia.
-// - Energy-airspeed physics + mainland terrain collision bounce guard.
+// Realistic 1940s Piston & Early-Jet Aircraft Controller powered by RealisticFlightPhysics.
+// Starts stationary on landing gear at runway threshold, animates gear & taildragger ground roll,
+// and carries customized paint & geometric markings into combat.
 
 import * as THREE from 'three';
-import { AIRCRAFT_CATALOG, FLIGHT } from '../config.js';
+import { AIRCRAFT_CATALOG } from '../config.js';
 import { createHistoricalModel } from '../core/assets.js';
 import { progression } from '../core/progression.js';
-import { applyAircraftLivery } from '../lobby/LobbyAssets.js';
-import { getTerrainHeight } from '../world/terrain.js';
 import { eventBus } from '../core/eventBus.js';
+import { applyAircraftLivery, computeLocalBounds } from '../lobby/LobbyAssets.js';
+import { getRunwayBounds, getTerrainHeight } from '../world/terrain.js';
+import { stepRealisticFlight } from './RealisticFlightPhysics.js';
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 const RIGHT_AXIS = new THREE.Vector3(1, 0, 0);
@@ -28,18 +28,40 @@ export class PlayerAircraft {
     this.loadSeq = 0;
 
     this.stats = { ...AIRCRAFT_CATALOG.bf109_g14.stats };
+    this.realistic = { ...AIRCRAFT_CATALOG.bf109_g14.realistic };
 
     this.yaw = 0;
     this.pitch = 0;
     this.pitchVel = 0;
     this.bank = 0;
     this.rollVel = 0;
-    this.speed = 52;
+    this.speed = 0; // m/s
+    this.iasKmh = 0;
+    this.agl = 0;
     this.hp = 100;
     this.maxHp = 100;
     this.alive = true;
-    this.lowestAltitude = 999;
-    this.throttlePercent = 85;
+    this.lowestAltitude = 9999;
+
+    // Throttle, Engine Spool & Realistic State
+    this.targetThrottle = 0;
+    this.actualThrottle = 0;
+    this.throttlePercent = 0;
+    this.wepHeat = 0;
+    this.wepOverheated = false;
+    this.loadG = 1.0;
+
+    this.onGround = true;
+    this.gearDown = true;
+    this.fixedGear = false;
+    this.manualGearOverride = false;
+    this.flapsDown = false;
+    this.stallWarning = false;
+    this.isStoppedOnRunway = true;
+
+    this.gearOffset = 1.65;
+    this.taildraggerPitch = 0;
+    this.runwayTailPitch = 0;
 
     this.isBoosting = false;
     this.isBraking = false;
@@ -57,6 +79,8 @@ export class PlayerAircraft {
     this.hp = stats.maxHp;
 
     const spec = AIRCRAFT_CATALOG[aircraftId] || AIRCRAFT_CATALOG.bf109_g14;
+    this.realistic = { ...(spec.realistic || AIRCRAFT_CATALOG.bf109_g14.realistic) };
+
     if (this.aircraftId === spec.id && this.activeMesh) {
       applyAircraftLivery(this.activeMesh, progression.getCustomization());
       return;
@@ -71,22 +95,83 @@ export class PlayerAircraft {
       this.visualPivot.remove(this.activeMesh);
     }
     this.activeMesh = model;
+    this.fixedGear = Boolean(model.userData.fixedGear);
+    this.taildraggerPitch = model.userData.taildraggerPitch || 0;
+
+    // Measure ground wheel clearance with landing gear visible
+    const gear = model.userData.gear;
+    const prevVis = gear ? gear.visible : true;
+    if (gear) gear.visible = true;
+    const box = computeLocalBounds(model);
+    this.gearOffset = Math.max(1.25, -box.min.y + 0.08);
+    if (gear) gear.visible = prevVis;
+
     applyAircraftLivery(this.activeMesh, progression.getCustomization());
     this.visualPivot.add(this.activeMesh);
   }
 
-  spawn(position, headingYaw, altitude = 115) {
-    this.root.position.set(position.x, altitude, position.z);
+  spawnOnRunway(runwayInfo, headingYaw = 0) {
+    const startX = runwayInfo.x;
+    const startZ = runwayInfo.thresholdSouthZ;
+    const startY = runwayInfo.y + this.gearOffset;
+
+    this.root.position.set(startX, startY, startZ);
     this.yaw = headingYaw;
-    this.pitch = -0.02;
+    this.pitch = 0;
     this.pitchVel = 0;
     this.bank = 0;
     this.rollVel = 0;
-    this.speed = this.stats.cruiseSpeed;
+    this.speed = 0;
+    this.iasKmh = 0;
+    this.agl = 0;
+
+    this.targetThrottle = 0;
+    this.actualThrottle = 0;
+    this.throttlePercent = 0;
+    this.wepHeat = 0;
+    this.wepOverheated = false;
+    this.loadG = 1.0;
+
+    this.onGround = true;
+    this.gearDown = true;
+    this.manualGearOverride = false;
+    this.flapsDown = false;
+    this.stallWarning = false;
+    this.isStoppedOnRunway = true;
+    this.pullUpWarning = false;
+    this.outOfBoundsWarning = false;
+    this.runwayTailPitch = this.taildraggerPitch;
+
+    this.hp = this.maxHp;
+    this.alive = true;
+    this.lowestAltitude = 9999;
+    this.bounceCooldown = 0;
+
+    this._syncGearVisuals();
+    this._syncQuaternion();
+    this.root.visible = true;
+  }
+
+  // Kept for compatibility if airborne spawn is ever needed
+  spawn(position, headingYaw, altitude = 450) {
+    this.root.position.set(position.x, altitude, position.z);
+    this.yaw = headingYaw;
+    this.pitch = 0;
+    this.pitchVel = 0;
+    this.bank = 0;
+    this.rollVel = 0;
+    this.speed = (this.realistic.cruiseKmh || 330) / 3.6;
+    this.iasKmh = this.speed * 3.6;
+    this.targetThrottle = 0.72;
+    this.actualThrottle = 0.72;
+    this.throttlePercent = 72;
+    this.onGround = false;
+    this.gearDown = this.fixedGear;
     this.hp = this.maxHp;
     this.alive = true;
     this.lowestAltitude = altitude;
     this.bounceCooldown = 0;
+    this._syncGearVisuals();
     this._syncQuaternion();
     this.root.visible = true;
   }
@@ -103,6 +188,19 @@ export class PlayerAircraft {
       this.alive = false;
       eventBus.emit('player:destroyed', { position: this.root.position.clone() });
     }
+  }
+
+  emitWaterSplash(pos) {
+    eventBus.emit('vfx:waterSplash', { position: pos });
+  }
+
+  _syncGearVisuals() {
+    if (!this.activeMesh) return;
+    const gear = this.activeMesh.userData.gear;
+    if (gear) {
+      gear.visible = this.fixedGear || this.gearDown;
+    }
+    this.activeMesh.rotation.x = this.onGround ? this.runwayTailPitch : 0;
   }
 
   _syncQuaternion() {
@@ -128,133 +226,33 @@ export class PlayerAircraft {
     return this.throttlePercent;
   }
 
-  update(dt, elapsed, input) {
+  update(dt, elapsed, input = {}) {
     if (!this.root.visible || !this.alive) return;
-
     if (this.bounceCooldown > 0) this.bounceCooldown -= dt;
 
-    // 1. Engine Throttle + Energy-Airspeed Exchange
-    this.isBoosting = Boolean(input.boost);
-    this.isBraking = Boolean(input.brake && !input.boost);
-    const thr = input.throttle ?? 0.85;
-    this.throttlePercent = this.isBoosting ? 110 : Math.round(thr * 100);
+    stepRealisticFlight(this, dt, elapsed, input, {
+      getTerrainHeight,
+      runwayInfo: getRunwayBounds(),
+    });
 
-    const engineTarget = this.isBoosting
-      ? this.stats.boostSpeed
-      : this.isBraking
-        ? this.stats.minSpeed
-        : THREE.MathUtils.lerp(this.stats.minSpeed, this.stats.boostSpeed, THREE.MathUtils.clamp((thr - 0.3) / 0.8, 0, 1));
-
-    this.speed += (engineTarget - this.speed) * Math.min(1, dt * 1.5);
-    this.speed += -Math.sin(this.pitch) * 24.0 * dt;
-    this.speed = THREE.MathUtils.clamp(this.speed, this.stats.minSpeed * 0.88, this.stats.maxSpeed);
-
-    // 2. Hybrid War Thunder Flight: WASD Direct Override vs Mouse Aim Instructor
-    if (input.hasManualControl) {
-      const rollInput = input.roll || 0;
-      const pitchInput = input.pitch || 0;
-
-      if (Math.abs(rollInput) > 0.02) {
-        this.rollVel += (-rollInput * this.stats.rollRate * 4.2 - this.rollVel * 3.2) * dt;
-      } else {
-        this.rollVel += (-this.bank * 0.85 - this.rollVel * 4.8) * dt;
-      }
-
-      if (Math.abs(pitchInput) > 0.02) {
-        this.pitchVel += (pitchInput * this.stats.pitchRate * 3.8 - this.pitchVel * 3.8) * dt;
-      } else {
-        this.pitchVel += (-this.pitch * 0.25 - this.pitchVel * 5.2) * dt;
-      }
-    } else if (input.mouseAimActive) {
-      // Smooth War Thunder Mouse Aim PD controller!
-      const mx = Math.abs(input.mouseAimX) > 0.03 ? input.mouseAimX : 0;
-      const my = Math.abs(input.mouseAimY) > 0.03 ? input.mouseAimY : 0;
-
-      const targetBank = THREE.MathUtils.clamp(
-        -mx * FLIGHT.maxBankRad * 1.15,
-        -FLIGHT.maxBankRad,
-        FLIGHT.maxBankRad
-      );
-      this.rollVel += ((targetBank - this.bank) * 7.5 - this.rollVel * 4.2) * dt;
-
-      // Cursor above center (negative mouseAimY) -> Climb (+pitchVel)
-      const desiredPitchRate = -my * this.stats.pitchRate * 1.55;
-      this.pitchVel += (desiredPitchRate - this.pitchVel) * Math.min(1, dt * 6.5);
-    } else {
-      // Level flight trim when idle
-      this.rollVel += (-this.bank * 0.9 - this.rollVel * 5.0) * dt;
-      this.pitchVel += (-this.pitch * 0.3 - this.pitchVel * 5.0) * dt;
-    }
-
-    this.bank = THREE.MathUtils.clamp(this.bank + this.rollVel * dt, -FLIGHT.maxBankRad, FLIGHT.maxBankRad);
-    this.pitch = THREE.MathUtils.clamp(this.pitch + this.pitchVel * dt, FLIGHT.minPitchRad, FLIGHT.maxPitchRad);
-
-    // Aerodynamic lift-vector turning from current bank angle
-    const speedAuthority = THREE.MathUtils.clamp(this.speed / this.stats.cruiseSpeed, 0.65, 1.35);
-    this.yaw += Math.sin(this.bank) * 1.28 * speedAuthority * dt;
-
-    // Gentle stall recovery if climbing steeply below stall margin
-    if (this.speed < this.stats.minSpeed * 0.96 && this.pitch > 0.15) {
-      this.pitch -= dt * 0.45;
-    }
-
-    // 3. Soft Combat Zone Return for Mainland Theater
-    const distFromCenter = Math.hypot(this.root.position.x, this.root.position.z);
-    this.outOfBoundsWarning = distFromCenter > FLIGHT.combatZoneWarnRadius;
-    if (distFromCenter > FLIGHT.combatZoneMaxRadius) {
-      const toCenterYaw = Math.atan2(-this.root.position.x, -this.root.position.z);
-      let diff = toCenterYaw - this.yaw;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      this.yaw += Math.sign(diff) * Math.min(Math.abs(diff), dt * 2.0);
-    }
-
-    // 4. Apply Quaternion & Forward Translation (-Z)
-    this._syncQuaternion();
-    this.root.translateZ(-this.speed * dt);
-
-    if (this.root.position.y > FLIGHT.maxAltitude) {
-      this.root.position.y = FLIGHT.maxAltitude;
-      if (this.pitch > 0) this.pitch *= 0.65;
-    }
-
-    // 5. Mainland Terrain & Ocean Bounce Guard
-    const groundY = Math.max(0, getTerrainHeight(this.root.position.x, this.root.position.z));
-    const altitudeAGL = this.root.position.y - groundY;
-    this.pullUpWarning = altitudeAGL < FLIGHT.seaSkimWarnAltitude;
-
-    if (altitudeAGL > 0 && altitudeAGL < this.lowestAltitude) {
-      this.lowestAltitude = altitudeAGL;
-    }
-
-    if (altitudeAGL <= FLIGHT.seaSkimBounceAltitude) {
-      this.root.position.y = groundY + FLIGHT.seaSkimBounceAltitude + 2.2;
-      this.pitch = Math.max(this.pitch, 0.34);
-      if (this.bounceCooldown <= 0) {
-        this.bounceCooldown = 1.25;
-        this.takeDamage(14, groundY > 0.5 ? 'TERRAIN' : 'SEA_SKIM');
-        if (groundY <= 0.5) {
-          eventBus.emit('vfx:waterSplash', { position: this.root.position.clone() });
-        }
-      }
-    }
-
-    // 6. Visual Bank & Propeller/Afterburner Animation
+    // Visual bank + subtle stall buffet + gear/propeller animation
     this.visualPivot.rotation.z = this.bank;
-    this.visualPivot.position.y = this.isBoosting ? Math.sin(elapsed * 45) * 0.04 : 0;
+    const buffet = this.stallWarning ? Math.sin(elapsed * 32) * 0.14 : 0;
+    this.visualPivot.position.y = (this.isBoosting ? Math.sin(elapsed * 45) * 0.04 : 0) + buffet;
+
+    this._syncGearVisuals();
 
     if (this.activeMesh) {
+      const propRpm = 7.5 + this.actualThrottle * 34;
       if (this.activeMesh.userData.propeller) {
-        const rpm = this.isBoosting ? 42 : this.isBraking ? 18 : 29;
-        this.activeMesh.userData.propeller.rotation.z += dt * rpm;
+        this.activeMesh.userData.propeller.rotation.z += dt * propRpm;
       }
       if (this.activeMesh.userData.propellerRear) {
-        const rpm = this.isBoosting ? 42 : this.isBraking ? 18 : 29;
-        this.activeMesh.userData.propellerRear.rotation.z -= dt * rpm;
+        this.activeMesh.userData.propellerRear.rotation.z -= dt * propRpm;
       }
       if (this.activeMesh.userData.afterburner) {
-        const targetScale = this.isBoosting ? 1.65 : this.isBraking ? 0.45 : 0.95;
-        const flicker = targetScale + Math.sin(elapsed * 38) * 0.18;
+        const targetScale = 0.25 + this.actualThrottle * 1.25;
+        const flicker = targetScale + Math.sin(elapsed * 38) * 0.14;
         this.activeMesh.userData.afterburner.scale.set(1, flicker, 1);
       }
     }

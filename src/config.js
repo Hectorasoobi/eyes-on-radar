@@ -38,8 +38,11 @@ export const GAME_STATES = {
 };
 
 export const MISSION_TYPES = {
+  AIRFIELD_DEFENSE: 'AIRFIELD_DEFENSE',
   NAVAL_STRIKE: 'NAVAL_STRIKE',
+  CAS_GROUND: 'CAS_GROUND',
   AIR_INTERCEPT: 'AIR_INTERCEPT',
+  DEPOT_RAID: 'DEPOT_RAID',
 };
 
 // Authentic 1940s Luftwaffe Roster (FlightGear GPLv2 models with painted WWII camouflages)
@@ -71,6 +74,16 @@ export const AIRCRAFT_CATALOG = {
       gunDamage: 22,
       gunFireRate: 0.095,
     },
+    realistic: {
+      massKg: 3150,
+      cruiseKmh: 330,
+      maxLevelKmh: 475,
+      wepKmh: 515,
+      stallKmh: 144,
+      rotateKmh: 160,
+      rollRate: 1.75,
+      pitchRate: 0.88,
+    },
   },
   fw190_a8: {
     id: 'fw190_a8',
@@ -98,6 +111,16 @@ export const AIRCRAFT_CATALOG = {
       bombCooldown: 1.5,
       gunDamage: 27,
       gunFireRate: 0.09,
+    },
+    realistic: {
+      massKg: 3900,
+      cruiseKmh: 345,
+      maxLevelKmh: 490,
+      wepKmh: 530,
+      stallKmh: 150,
+      rotateKmh: 165,
+      rollRate: 2.15,
+      pitchRate: 0.84,
     },
   },
   ju87_stuka: {
@@ -127,6 +150,16 @@ export const AIRCRAFT_CATALOG = {
       gunDamage: 16,
       gunFireRate: 0.11,
     },
+    realistic: {
+      massKg: 4250,
+      cruiseKmh: 285,
+      maxLevelKmh: 395,
+      wepKmh: 430,
+      stallKmh: 128,
+      rotateKmh: 148,
+      rollRate: 1.32,
+      pitchRate: 0.92,
+    },
   },
   do335_pfeil: {
     id: 'do335_pfeil',
@@ -155,6 +188,16 @@ export const AIRCRAFT_CATALOG = {
       gunDamage: 32,
       gunFireRate: 0.095,
     },
+    realistic: {
+      massKg: 7400,
+      cruiseKmh: 380,
+      maxLevelKmh: 535,
+      wepKmh: 575,
+      stallKmh: 158,
+      rotateKmh: 172,
+      rollRate: 1.58,
+      pitchRate: 0.78,
+    },
   },
   me262_schwalbe: {
     id: 'me262_schwalbe',
@@ -182,6 +225,16 @@ export const AIRCRAFT_CATALOG = {
       bombCooldown: 1.3,
       gunDamage: 36,
       gunFireRate: 0.085,
+    },
+    realistic: {
+      massKg: 6400,
+      cruiseKmh: 420,
+      maxLevelKmh: 590,
+      wepKmh: 635,
+      stallKmh: 162,
+      rotateKmh: 175,
+      rollRate: 1.68,
+      pitchRate: 0.85,
     },
   },
 };
@@ -330,20 +383,26 @@ export const FLIGHT = {
   maxPitchRad: (62 * Math.PI) / 180,
   minPitchRad: (-62 * Math.PI) / 180,
   maxBankRad: (74 * Math.PI) / 180,
-  gravity: 38,
-  bombBlastRadius: 26,
-  seaSkimWarnAltitude: 12,
-  seaSkimBounceAltitude: 2.8,
-  combatZoneWarnRadius: 820,
-  combatZoneMaxRadius: 980,
-  maxAltitude: 320,
+  gravity: 9.81,
+  bombGravity: 24.0,
+  bombBlastRadius: 38,
+  seaSkimWarnAltitude: 18,
+  seaSkimBounceAltitude: 2.5,
+  combatZoneWarnRadius: 7400,
+  combatZoneMaxRadius: 7900,
+  maxAltitude: 4200,
 };
 
 export const WORLD = {
-  mapSize: 2800,
-  oceanSize: 3400,
-  skyRadius: 2200,
+  theaterSize: 16000,
+  halfTheater: 8000,
+  mapSize: 16000,
+  oceanSize: 32000,
+  skyRadius: 15000,
   waterLevel: 0,
-  airfieldPos: { x: -240, z: -80 },
-  airfieldY: 22.0,
+  runwayPos: { x: 0, z: 5500 },
+  runwayLength: 1200,
+  runwayWidth: 60,
+  airfieldPos: { x: 0, z: 5500 },
+  airfieldY: 18.0,
 };

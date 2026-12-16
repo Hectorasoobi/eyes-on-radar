@@ -1,18 +1,28 @@
-// Orchestrates active mission lifecycle for NAVAL_STRIKE (Eastern Coastal Bay) & AIR_INTERCEPT (Mainland Valleys).
-// Spawns player SOLO facing the enemy formation, while independent Allied Squadrons patrol separately.
+// War Thunder RB Mission Lifecycle Orchestrator across 3 16km x 16km Theaters & 5 Missions.
+// Always starts player stationary on the friendly 1,200m runway threshold (engine idle, gear down).
 
 import * as THREE from 'three';
 import { MISSION_TYPES } from '../config.js';
 import { progression } from '../core/progression.js';
-import { AIRFIELD_POS, getTerrainHeight } from '../world/terrain.js';
 import { eventBus } from '../core/eventBus.js';
 
 export class MissionManager {
-  constructor({ aircraft, alliedSquadron, navalTargets, airTargets, weapons, explosions }) {
+  constructor({
+    aircraft,
+    mapGenerator,
+    alliedSquadron,
+    navalTargets,
+    airTargets,
+    groundTargets,
+    weapons,
+    explosions,
+  }) {
     this.aircraft = aircraft;
+    this.mapGenerator = mapGenerator;
     this.alliedSquadron = alliedSquadron;
     this.navalTargets = navalTargets;
     this.airTargets = airTargets;
+    this.groundTargets = groundTargets;
     this.weapons = weapons;
     this.explosions = explosions;
 
@@ -26,6 +36,8 @@ export class MissionManager {
     this.elapsedTime = 0;
     this.totalTargets = 0;
     this.destroyedCount = 0;
+    this.rtbAvailable = false;
+    this.rtbBonusEarned = false;
     this.onMissionEnd = null;
   }
 
@@ -40,86 +52,97 @@ export class MissionManager {
     this.finishVictory = false;
     this.elapsedTime = 0;
     this.destroyedCount = 0;
+    this.rtbAvailable = false;
+    this.rtbBonusEarned = false;
 
     this.navalTargets.clear();
     this.airTargets.clear();
+    this.groundTargets.clear();
     this.alliedSquadron.clear();
     this.weapons.resetStats();
     this.explosions.clear();
 
+    const runwayInfo = await this.mapGenerator.loadTheater(contact.theaterId);
+
     const selectedCraft = progression.getSelectedAircraft();
     const effectiveStats = progression.getEffectiveAircraftStats(selectedCraft.id);
 
+    let targetPromise;
+    if (this.missionType === MISSION_TYPES.NAVAL_STRIKE) {
+      targetPromise = this.navalTargets.spawnFleet(contact);
+    } else if (this.missionType === MISSION_TYPES.CAS_GROUND) {
+      targetPromise = this.groundTargets.spawnArmoredColumn(contact);
+    } else if (this.missionType === MISSION_TYPES.DEPOT_RAID) {
+      targetPromise = this.groundTargets.spawnDepotComplex(contact);
+    } else {
+      targetPromise = this.airTargets.spawnSquadron(contact);
+    }
+
     const [_, spawnedTargets] = await Promise.all([
       this.aircraft.configure(selectedCraft.id, effectiveStats),
-      this.missionType === MISSION_TYPES.NAVAL_STRIKE
-        ? this.navalTargets.spawnFleet(contact)
-        : this.airTargets.spawnSquadron(contact),
+      targetPromise,
       this.alliedSquadron.spawnForMission(this.missionType, contact),
     ]);
 
     this.totalTargets = spawnedTargets.length;
-
-    const leadTarget = spawnedTargets[0];
-    const targetCenter = leadTarget
-      ? leadTarget.position.clone()
-      : new THREE.Vector3(contact.worldX, 0, contact.worldZ);
-
-    // Approach from the direction of our Mainland Airfield so player flies solo cleanly toward target
-    const approachDir = new THREE.Vector3(
-      targetCenter.x - AIRFIELD_POS.x,
-      0,
-      targetCenter.z - AIRFIELD_POS.z
-    ).normalize();
-    if (approachDir.lengthSq() < 0.01) approachDir.set(1, 0, 0);
-
-    const spawnPos = targetCenter.clone().addScaledVector(approachDir, -245);
-    const groundBelow = Math.max(0, getTerrainHeight(spawnPos.x, spawnPos.z));
-    const spawnAlt =
-      this.missionType === MISSION_TYPES.AIR_INTERCEPT
-        ? Math.max(groundBelow + 58, 138)
-        : Math.max(groundBelow + 54, 88);
-
-    const headingYaw = Math.atan2(-(targetCenter.x - spawnPos.x), -(targetCenter.z - spawnPos.z));
-    this.aircraft.spawn(spawnPos, headingYaw, spawnAlt);
+    // Start stationary on the friendly 1,200m runway threshold facing North (heading 0)
+    this.aircraft.spawnOnRunway(runwayInfo, 0);
   }
 
   activateCombat() {
     this.active = true;
-    const msg =
-      this.missionType === MISSION_TYPES.NAVAL_STRIKE
-        ? 'Eagle Control: Coastal battleship group sighted in the eastern bay. Allied strike planes are engaging independently!'
-        : 'Eagle Control: Heavy bomber wing crossing the northern mainland valley. Allied interceptors are sweeping the ridge!';
-    eventBus.emit('radio:say', { text: msg, priority: 'high' });
+    const msgMap = {
+      [MISSION_TYPES.AIRFIELD_DEFENSE]:
+        'Eagle Control: Air-raid sirens! Enemy attackers inbound from the North — hold [SHIFT] and scramble immediately!',
+      [MISSION_TYPES.NAVAL_STRIKE]:
+        'Eagle Control: Cleared for runway takeoff. Head North 5.7 km to the Pacific shipping lane and sink the enemy convoy.',
+      [MISSION_TYPES.CAS_GROUND]:
+        'Eagle Control: Cleared for takeoff. Armored column spotted 6.1 km North on the El Alamein supply highway.',
+      [MISSION_TYPES.AIR_INTERCEPT]:
+        'Eagle Control: Bombers & escorts at 1,650 m over the fjord. Take off and climb North to intercept.',
+      [MISSION_TYPES.DEPOT_RAID]:
+        'Eagle Control: Enemy valley radar complex 7.6 km NW. Strike all targets and return to runway for RTB bonus!',
+    };
+    eventBus.emit('radio:say', {
+      text: msgMap[this.missionType] || 'Eagle Control: Cleared for runway takeoff!',
+      priority: 'high',
+    });
   }
 
   abort() {
     this.active = false;
     this.finishing = false;
+    this.rtbAvailable = false;
     this.aircraft.hide();
     this.alliedSquadron.clear();
     this.navalTargets.clear();
     this.airTargets.clear();
+    this.groundTargets.clear();
     this.weapons.clearProjectiles();
     this.explosions.clear();
   }
 
+  _getTargetManager() {
+    if (this.missionType === MISSION_TYPES.NAVAL_STRIKE) return this.navalTargets;
+    if (
+      this.missionType === MISSION_TYPES.CAS_GROUND ||
+      this.missionType === MISSION_TYPES.DEPOT_RAID
+    ) {
+      return this.groundTargets;
+    }
+    return this.airTargets;
+  }
+
   getActiveTargets() {
-    return this.missionType === MISSION_TYPES.NAVAL_STRIKE
-      ? this.navalTargets.targets
-      : this.airTargets.targets;
+    return this._getTargetManager().targets;
   }
 
   getAliveCount() {
-    return this.missionType === MISSION_TYPES.NAVAL_STRIKE
-      ? this.navalTargets.getAliveCount()
-      : this.airTargets.getAliveCount();
+    return this._getTargetManager().getAliveCount();
   }
 
   _damageTarget(target, amount) {
-    const manager =
-      this.missionType === MISSION_TYPES.NAVAL_STRIKE ? this.navalTargets : this.airTargets;
-    const killed = manager.damageTarget(target, amount);
+    const killed = this._getTargetManager().damageTarget(target, amount);
     if (killed) {
       this.destroyedCount += 1;
       eventBus.emit('hud:killFeed', {
@@ -131,28 +154,31 @@ export class MissionManager {
       const remaining = this.getAliveCount();
       if (remaining === 1) {
         eventBus.emit('radio:say', {
-          text: 'Eagle Control: Direct hit! One hostile remaining — finish the sortie!',
+          text: 'Eagle Control: Direct hit! One hostile remaining — finish the objective!',
           priority: 'high',
         });
       } else if (remaining > 1) {
         eventBus.emit('radio:say', {
-          text: `Eagle Control: ${target.name} destroyed! ${remaining} targets left.`,
+          text: `Eagle Control: ${target.name} destroyed! ${remaining} hostiles remaining.`,
           priority: 'normal',
         });
       }
     }
   }
 
-  _finishMission(victory) {
+  _finishMission(victory, rtbBonus = false) {
     if (this.finishing) return;
     this.finishing = true;
     this.finishVictory = victory;
+    this.rtbBonusEarned = rtbBonus;
     this.finishTimer = victory ? 2.1 : 1.5;
 
     eventBus.emit('radio:say', {
-      text: victory
-        ? 'Eagle Control: Sector clear! Return to mainland airfield, well flown.'
-        : 'Eagle Control: Critical airframe damage! Bail out, rescue convoy dispatched.',
+      text: rtbBonus
+        ? 'Eagle Control: Touchdown confirmed on home strip! RTB Bonus awarded — mission complete.'
+        : victory
+          ? 'Eagle Control: Objective cleared! Well flown.'
+          : 'Eagle Control: Critical failure! Return to hangar.',
       priority: 'high',
     });
   }
@@ -161,18 +187,18 @@ export class MissionManager {
     const victory = this.finishVictory;
     const accuracy = this.weapons.getAccuracy();
     const timeSec = Math.max(1, Math.round(this.elapsedTime));
-    const lowestAlt = Math.max(1, Math.round(this.aircraft.lowestAltitude));
+    const lowestAlt = Math.max(0, Math.round(this.aircraft.lowestAltitude));
 
     let rank = 'C';
     if (victory) {
-      if (timeSec <= 55 && this.aircraft.hp >= 70) rank = 'S';
-      else if (timeSec <= 85 && this.aircraft.hp >= 40) rank = 'A';
+      if ((timeSec <= 165 || this.rtbBonusEarned) && this.aircraft.hp >= 70) rank = 'S';
+      else if (timeSec <= 240 && this.aircraft.hp >= 40) rank = 'A';
       else rank = 'B';
     }
 
     const rankMult = rank === 'S' ? 1.35 : rank === 'A' ? 1.15 : rank === 'B' ? 1.0 : 0.45;
-    const baseContactRp = this.contact ? this.contact.baseRp : 185;
-    const killBonus = this.destroyedCount * 25;
+    const baseContactRp = this.contact ? this.contact.baseRp : 220;
+    const killBonus = this.destroyedCount * 25 + (this.rtbBonusEarned ? this.contact?.rtbBonusRp || 120 : 0);
     const rawRp = victory
       ? Math.round(baseContactRp * rankMult + killBonus)
       : Math.max(45, Math.round(this.destroyedCount * 40 + 40));
@@ -183,12 +209,13 @@ export class MissionManager {
       victory,
       rank,
       missionType: this.missionType,
-      codename: this.contact ? this.contact.codename : 'OPERATION',
+      codename: this.contact ? this.contact.codename : 'SORTIE',
       destroyedCount: this.destroyedCount,
       totalTargets: this.totalTargets,
       timeSec,
       accuracy,
       lowestAlt,
+      rtbBonusEarned: this.rtbBonusEarned,
       rpResult,
     };
   }
@@ -204,11 +231,17 @@ export class MissionManager {
     const bonuses = progression.getRadarBonuses();
     const activeTargets = this.getActiveTargets();
 
+    this.mapGenerator.update(elapsed);
     this.aircraft.update(simDt, elapsed, this.finishing ? {} : input);
     this.alliedSquadron.update(simDt, elapsed, activeTargets);
 
     if (this.missionType === MISSION_TYPES.NAVAL_STRIKE) {
       this.navalTargets.update(simDt, elapsed, this.aircraft);
+    } else if (
+      this.missionType === MISSION_TYPES.CAS_GROUND ||
+      this.missionType === MISSION_TYPES.DEPOT_RAID
+    ) {
+      this.groundTargets.update(simDt, this.aircraft);
     } else {
       this.airTargets.update(simDt, elapsed, this.aircraft);
     }
@@ -223,15 +256,32 @@ export class MissionManager {
         reticleAssistMult: bonuses.reticleAssistMult,
       });
 
-      if (this.getAliveCount() === 0 && this.totalTargets > 0) {
-        this._finishMission(true);
+      const aliveCount = this.getAliveCount();
+
+      if (aliveCount === 0 && this.totalTargets > 0) {
+        if (this.contact?.rtbOptional) {
+          if (!this.rtbAvailable) {
+            this.rtbAvailable = true;
+            eventBus.emit('radio:say', {
+              text: 'Eagle Control: Valley depot destroyed! Land on friendly runway for +120 RP RTB bonus or press [ENTER] to complete now.',
+              priority: 'high',
+            });
+          }
+          if (this.aircraft.isStoppedOnRunway) {
+            this._finishMission(true, true);
+          } else if (input.confirmRtb) {
+            this._finishMission(true, false);
+          }
+        } else {
+          this._finishMission(true, false);
+        }
       } else if (!this.aircraft.alive) {
         this.explosions.spawnExplosion(this.aircraft.root.position.clone(), {
-          scale: 1.5,
+          scale: 1.8,
           isWater: false,
         });
         this.aircraft.hide();
-        this._finishMission(false);
+        this._finishMission(false, false);
       }
     } else {
       this.finishTimer -= dt;

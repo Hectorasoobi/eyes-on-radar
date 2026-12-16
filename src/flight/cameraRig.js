@@ -71,6 +71,7 @@ export class CameraRig {
 
     this.shakeTrauma = 0;
     this.currentLook = new THREE.Vector3();
+    this.camRollLag = 0;
     this.victoryAngle = 0;
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.lowGraphics = false;
@@ -165,8 +166,8 @@ export class CameraRig {
     }
   }
 
-  // Starts the 3-beat GTA V stepped sky-switch starting from above the outdoor Airfield!
-  startGtaTransition({ targetAircraft, onBeat, onComplete }) {
+  // Starts the 3-beat GTA V stepped sky-switch starting from above the active theater's friendly runway!
+  startGtaTransition({ targetAircraft, runwayInfo, onBeat, onComplete }) {
     this.mode = 'GTA_SWITCH';
     const g = this.gta;
     g.elapsed = 0;
@@ -174,24 +175,23 @@ export class CameraRig {
     g.onBeat = onBeat;
     g.onComplete = onComplete;
 
-    // Snap immediately outside above the mainland airfield before 3-beat dive
-    g.startPos.set(-240, 210, -80);
-    g.startLook.set(0, 40, 0);
+    const pPos = targetAircraft.root.position;
+    const pForward = targetAircraft.getForward(new THREE.Vector3());
+    const rwX = runwayInfo ? runwayInfo.x : pPos.x;
+    const rwZ = runwayInfo ? runwayInfo.z : pPos.z;
+    const rwY = runwayInfo ? runwayInfo.y : pPos.y;
+
+    g.startPos.set(rwX - 380, rwY + 950, rwZ + 1100);
+    g.startLook.set(rwX, rwY + 20, rwZ - 200);
     this.camera.position.copy(g.startPos);
     this.currentLook.copy(g.startLook);
 
-    const pPos = targetAircraft.root.position;
-    const pForward = targetAircraft.getForward(new THREE.Vector3());
+    g.endPos.copy(pPos).addScaledVector(pForward, -16).add(new THREE.Vector3(0, 4.6, 0));
+    g.endLook.copy(pPos).addScaledVector(pForward, 45);
 
-    g.endPos.copy(pPos).addScaledVector(pForward, -16).add(new THREE.Vector3(0, 5.0, 0));
-    g.endLook.copy(pPos).addScaledVector(pForward, 36);
-
-    // Beat 1: High pull-up over archipelago
-    g.midHighPos.set(pPos.x * 0.35, 420, pPos.z * 0.35);
-    // Beat 2: Sweep above the combat sector
-    g.midOverPos.set(pPos.x - pForward.x * 90, 250, pPos.z - pForward.z * 90);
-    // Beat 3: Mid-altitude dive snap right behind the squadron
-    g.midStepPos.set(pPos.x - pForward.x * 40, pPos.y + 52, pPos.z - pForward.z * 40);
+    g.midHighPos.set(pPos.x - 160, rwY + 520, pPos.z + 520);
+    g.midOverPos.set(pPos.x - pForward.x * 95, rwY + 185, pPos.z - pForward.z * 95);
+    g.midStepPos.set(pPos.x - pForward.x * 42, pPos.y + 38, pPos.z - pForward.z * 42);
   }
 
   update(dt, elapsed, { aircraft, isDraggingHangar }) {
@@ -348,23 +348,31 @@ export class CameraRig {
       const pPos = aircraft.root.position;
       const pQuat = aircraft.root.quaternion;
 
-      const targetFov = aircraft.isBoosting ? 74 : aircraft.isBraking ? 53 : 60;
+      const speedFrac = THREE.MathUtils.clamp((aircraft.iasKmh - 140) / 380, 0, 1);
+      const targetFov = aircraft.isBoosting ? 66 : aircraft.isBraking ? 52 : 55 + speedFrac * 6;
       if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 4.5));
+        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 3.5));
         this.camera.updateProjectionMatrix();
       }
 
-      const backDist = aircraft.isBoosting ? 17.5 : aircraft.isBraking ? 13.5 : 15.2;
-      this._offset.set(0, 4.7, backDist).applyQuaternion(pQuat);
+      this.camRollLag = THREE.MathUtils.lerp(this.camRollLag, aircraft.bank * 0.14, Math.min(1, dt * 3.8));
+      const backDist = aircraft.onGround ? 14.8 : aircraft.isBoosting ? 17.4 : 15.2 + speedFrac * 1.4;
+      const upHeight = aircraft.onGround ? 3.8 : 4.6;
+      this._offset.set(0, upHeight, backDist).applyQuaternion(pQuat);
       this._desiredPos.copy(pPos).add(this._offset);
 
-      if (this._desiredPos.y < 2.2) this._desiredPos.y = 2.2;
+      const minGroundClearance = pPos.y - (aircraft.gearOffset || 1.5) + 1.8;
+      if (this._desiredPos.y < minGroundClearance && aircraft.onGround) {
+        this._desiredPos.y = minGroundClearance;
+      } else if (this._desiredPos.y < 2.2) {
+        this._desiredPos.y = 2.2;
+      }
 
-      this.camera.position.lerp(this._desiredPos, Math.min(1, dt * 8.0));
+      this.camera.position.lerp(this._desiredPos, Math.min(1, dt * 5.8));
 
       const forward = aircraft.getForward(new THREE.Vector3());
-      this._desiredLook.copy(pPos).addScaledVector(forward, 38).add(new THREE.Vector3(0, 1.0, 0));
-      this.currentLook.lerp(this._desiredLook, Math.min(1, dt * 11));
+      this._desiredLook.copy(pPos).addScaledVector(forward, 42).add(new THREE.Vector3(0, 1.0, 0));
+      this.currentLook.lerp(this._desiredLook, Math.min(1, dt * 7.5));
 
       if (this.shakeTrauma > 0.001) {
         const shake = this.shakeTrauma * this.shakeTrauma * 1.4;
@@ -374,6 +382,9 @@ export class CameraRig {
       }
 
       this.camera.lookAt(this.currentLook);
+      if (!aircraft.onGround) {
+        this.camera.rotateZ(this.camRollLag);
+      }
       return;
     }
 

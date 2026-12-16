@@ -154,6 +154,32 @@ export class SoundEngine {
     src.start(now);
   }
 
+  playAirRaidSiren() {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.linearRampToValueAtTime(680, now + 1.1);
+    osc.frequency.linearRampToValueAtTime(360, now + 2.2);
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 720;
+    filter.Q.value = 1.6;
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.09, now + 0.25);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 2.35);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 2.4);
+  }
+
   playHitMarker() {
     if (this.muted || !this.ctx) return;
     const now = this.ctx.currentTime;
@@ -203,10 +229,15 @@ export class SoundEngine {
     }
   }
 
-  updateEnginePitch(speedNorm, isJet = false) {
+  updateEnginePitch(throttleNorm, isJet = false) {
     if (!this.engineRunning || !this.engineOsc || !this.ctx) return;
-    const base = isJet ? 115 : 54;
-    const span = isJet ? 95 : 44;
-    this.engineOsc.frequency.setTargetAtTime(base + speedNorm * span, this.ctx.currentTime, 0.08);
+    const t = Math.max(0, Math.min(1.1, throttleNorm));
+    const base = isJet ? 88 : 42;
+    const span = isJet ? 115 : 58;
+    this.engineOsc.frequency.setTargetAtTime(base + t * span, this.ctx.currentTime, 0.12);
+    if (this.engineGain) {
+      const vol = this.muted ? 0 : 0.018 + t * 0.032;
+      this.engineGain.gain.setTargetAtTime(vol, this.ctx.currentTime, 0.12);
+    }
   }
 }
