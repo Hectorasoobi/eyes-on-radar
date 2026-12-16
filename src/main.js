@@ -121,6 +121,7 @@ let isScrambling = false;
 let rpModalOpen = false;
 let rpModalTab = 'mods';
 let lowGraphics = false;
+let lastGearDown = true;
 
 function applyLobbyFogForWeather(w) {
   if (w === 'rainy') {
@@ -136,12 +137,15 @@ function applyLobbyFogForWeather(w) {
 }
 
 // --- Event Bus Wiring ---
+window.addEventListener('pointerdown', () => sound.unlock(), { once: true, passive: true });
+window.addEventListener('keydown', () => sound.unlock(), { once: true, passive: true });
+
 eventBus.on('weapon:bombDropped', () => {
   sound.playBombDrop();
   cameraRig.addShake(0.18);
 });
 eventBus.on('weapon:gunFired', () => {
-  sound.playGunShot();
+  sound.playGunShot(progression.getSelectedAircraft().id);
 });
 eventBus.on('weapon:hit', ({ isBomb, target }) => {
   sound.playHitMarker();
@@ -150,12 +154,20 @@ eventBus.on('weapon:hit', ({ isBomb, target }) => {
     hud.showHitCam({ target, isBomb });
   }
   if (isBomb) {
-    sound.playExplosion(true);
+    const dist =
+      target && playerAircraft.root.visible
+        ? playerAircraft.root.position.distanceTo(target.position)
+        : 120;
+    sound.playExplosion(dist, true);
     cameraRig.addShake(0.5);
   }
 });
-eventBus.on('target:destroyed', () => {
-  sound.playExplosion(true);
+eventBus.on('target:destroyed', ({ target } = {}) => {
+  const dist =
+    target && playerAircraft.root.visible
+      ? playerAircraft.root.position.distanceTo(target.position)
+      : 150;
+  sound.playExplosion(dist, true);
   cameraRig.addShake(0.65);
   progression.recordTargetDestroyed();
 });
@@ -163,18 +175,24 @@ eventBus.on('hud:banner', (payload) => {
   hud.showEventBanner(payload);
 });
 eventBus.on('player:damaged', () => {
-  sound.playExplosion(false);
+  sound.playExplosion(0, false);
   cameraRig.addShake(0.55);
 });
 eventBus.on('vfx:waterSplash', ({ position }) => {
   explosions.spawnWaterSplash(position);
 });
 eventBus.on('vfx:touchdown', ({ position }) => {
+  sound.playTouchdown();
   explosions.spawnSmokePuff(position.clone().add(new THREE.Vector3(0, 0.5, 0)), {
     onFire: false,
     color: 0xd6cfc2,
     scale: 0.9,
   });
+});
+eventBus.on('vfx:flakBurst', ({ position }) => {
+  if (gameState !== GAME_STATES.PLAYING || !playerAircraft.root.visible) return;
+  const dist = playerAircraft.root.position.distanceTo(position);
+  sound.playFlak(dist);
 });
 
 // --- Raycaster & Orbit/Map Interaction ---
@@ -375,13 +393,16 @@ const sharedUiHandlers = {
     refreshCurrentScreen();
   },
   onProgressionChanged: () => {
-    lobby.setAircraft(progression.getSelectedAircraft().id);
+    const id = progression.getSelectedAircraft().id;
+    lobby.setAircraft(id);
+    sound.setLobbyIdle(id);
     refreshCurrentScreen();
   },
   onSelectAircraft: (id) => {
     sound.unlock();
     progression.selectAircraft(id);
     lobby.setAircraft(id);
+    sound.setLobbyIdle(id);
     refreshCurrentScreen();
   },
   onOpenFullRadarRoom: () => {
@@ -464,7 +485,7 @@ function enterHangar() {
   isScrambling = false;
   rpModalOpen = false;
   input.setEnabled(false);
-  sound.setEngineActive(false);
+  sound.setLobbyIdle(progression.getSelectedAircraft().id);
   missionManager.abort();
   trails.clear();
 
@@ -486,7 +507,7 @@ function enterRadarRoom() {
   rpModalOpen = false;
   rpModalTab = 'radar';
   input.setEnabled(false);
-  sound.setEngineActive(false);
+  sound.stopAllLoops();
 
   scene.fog = null;
   lobby.setVisible(false);
@@ -551,8 +572,8 @@ function enterCombat() {
   input.bindMobileControls(mobileEl);
   input.setEnabled(true);
 
-  const isJet = progression.getSelectedAircraft().type === 'jet';
-  sound.setEngineActive(true, isJet);
+  lastGearDown = playerAircraft.gearDown;
+  sound.setFlightMode(progression.getSelectedAircraft().id);
   missionManager.activateCombat();
   hud.update(0, {
     aircraft: playerAircraft,
@@ -568,7 +589,7 @@ function enterPause() {
   if (gameState !== GAME_STATES.PLAYING) return;
   gameState = GAME_STATES.PAUSED;
   input.setEnabled(false);
-  sound.setEngineActive(false);
+  sound.stopAllLoops();
 
   const showPause = () => {
     renderPauseOverlay(
@@ -584,7 +605,7 @@ function enterPause() {
           uiRoot.querySelector('#pause-modal')?.remove();
           gameState = GAME_STATES.PLAYING;
           input.setEnabled(true);
-          sound.setEngineActive(true, progression.getSelectedAircraft().type === 'jet');
+          sound.setFlightMode(progression.getSelectedAircraft().id);
         },
         onToggleInvertY: () => {
           input.invertY = !input.invertY;
@@ -616,7 +637,7 @@ function enterPause() {
 function enterDebrief(summary) {
   gameState = GAME_STATES.DEBRIEF;
   input.setEnabled(false);
-  sound.setEngineActive(false);
+  sound.stopAllLoops();
   cameraRig.setMode('VICTORY_ORBIT');
 
   renderDebriefScreen(uiRoot, summary, {
@@ -698,8 +719,16 @@ function animate() {
       explosions.update(dt);
       trails.update(dt, elapsed, playerAircraft, missionManager.getActiveTargets());
 
-      const isJet = progression.getSelectedAircraft().type === 'jet';
-      sound.updateEnginePitch(playerAircraft.actualThrottle || 0, isJet);
+      sound.updateFlightAudio(dt, {
+        throttle: playerAircraft.actualThrottle || 0,
+        iasKmh: playerAircraft.iasKmh || 0,
+        onGround: playerAircraft.onGround,
+        stallWarning: playerAircraft.stallWarning,
+      });
+      if (playerAircraft.gearDown !== lastGearDown) {
+        lastGearDown = playerAircraft.gearDown;
+        sound.playGearToggle();
+      }
 
       if (missionManager.finishing && missionManager.finishVictory) {
         cameraRig.setMode('VICTORY_ORBIT');

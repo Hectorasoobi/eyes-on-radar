@@ -1,215 +1,396 @@
-// Mechanical & combat SFX synthesizer (engine, gunfire, bombs, flak, explosions, siren).
+// Authentic 1940s FGAddon Audio Engine powered by Howler.js (zero synthesized oscillators).
+// Features:
+// - Distinct per-aircraft engine idle & flight recordings (DB 605, Twin-Wasp Radial, Jumo 211, Do 335, Jumo 004 Jet)
+// - Smooth Lobby crossfade when switching aircraft slots
+// - Exponentially smoothed throttle/airspeed rate & volume modulation + wind & stall loops
+// - Overlapping pitch-varied MG/cannon gunfire, distance-attenuated explosions & flak, gear & touchdown SFX.
+
+import { Howl, Howler } from 'howler';
+
+const AUDIO_BASE = `${import.meta.env.BASE_URL}audio/`;
+
+export const AIRCRAFT_AUDIO_PROFILES = {
+  bf109_g14: {
+    engine: 'engine_db605.mp3',
+    gun: 'gun_mg.mp3',
+    idleRate: 0.68,
+    cruiseRate: 1.0,
+    maxRate: 1.38,
+    idleVol: 0.16,
+    flightVolMin: 0.18,
+    flightVolMax: 0.42,
+    gunVol: 0.42,
+  },
+  fw190_a8: {
+    engine: 'engine_radial.mp3',
+    gun: 'gun_cannon20.mp3',
+    idleRate: 0.66,
+    cruiseRate: 0.98,
+    maxRate: 1.34,
+    idleVol: 0.17,
+    flightVolMin: 0.2,
+    flightVolMax: 0.44,
+    gunVol: 0.48,
+  },
+  ju87_stuka: {
+    engine: 'engine_stuka.mp3',
+    gun: 'gun_mg.mp3',
+    idleRate: 0.66,
+    cruiseRate: 0.96,
+    maxRate: 1.32,
+    idleVol: 0.16,
+    flightVolMin: 0.18,
+    flightVolMax: 0.4,
+    gunVol: 0.38,
+  },
+  do335_pfeil: {
+    engine: 'engine_do335.mp3',
+    gun: 'gun_cannon20.mp3',
+    idleRate: 0.68,
+    cruiseRate: 1.02,
+    maxRate: 1.4,
+    idleVol: 0.17,
+    flightVolMin: 0.2,
+    flightVolMax: 0.44,
+    gunVol: 0.5,
+  },
+  me262_schwalbe: {
+    engine: 'engine_me262.mp3',
+    gun: 'gun_cannon20.mp3',
+    idleRate: 0.7,
+    cruiseRate: 1.04,
+    maxRate: 1.38,
+    idleVol: 0.15,
+    flightVolMin: 0.18,
+    flightVolMax: 0.4,
+    gunVol: 0.52,
+  },
+};
+
+function getProfile(aircraftId) {
+  return AIRCRAFT_AUDIO_PROFILES[aircraftId] || AIRCRAFT_AUDIO_PROFILES.bf109_g14;
+}
 
 export class SoundEngine {
   constructor() {
-    this.ctx = null;
     this.muted = false;
-    this.engineOsc = null;
-    this.engineGain = null;
-    this.engineRunning = false;
+    this.unlocked = false;
+    this.cache = new Map();
+
+    // Active continuous loop state
+    this.mode = 'stopped'; // 'stopped' | 'lobby' | 'flight'
+    this.activeAircraftId = 'bf109_g14';
+    this.activeEngineKey = null;
+    this.engineHowl = null;
+    this.engineSoundId = null;
+
+    this.windHowl = null;
+    this.windSoundId = null;
+    this.stallHowl = null;
+    this.stallSoundId = null;
+
+    // Smoothed modulation state
+    this.smoothRate = 0.7;
+    this.smoothEngineVol = 0.16;
+    this.smoothWindVol = 0;
+    this.smoothStallVol = 0;
+
+    // Preload core shared SFX immediately
+    [
+      'gun_mg.mp3',
+      'gun_cannon20.mp3',
+      'explosion.mp3',
+      'flak.mp3',
+      'gear.mp3',
+      'touchdown.mp3',
+      'hit_impact.mp3',
+      'ui_click.mp3',
+      'rumble.mp3',
+      'siren.mp3',
+    ].forEach((file) => this._getHowl(file, false));
+  }
+
+  _getHowl(filename, loop = false) {
+    const key = `${filename}:${loop ? 'L' : 'S'}`;
+    if (this.cache.has(key)) return this.cache.get(key);
+
+    const howl = new Howl({
+      src: [`${AUDIO_BASE}${filename}`],
+      loop,
+      preload: true,
+      volume: loop ? 0 : 0.5,
+      onloaderror: () => {},
+    });
+    this.cache.set(key, howl);
+    return howl;
   }
 
   unlock() {
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      this.ctx = new AudioCtx();
+    if (Howler.ctx && Howler.ctx.state === 'suspended') {
+      Howler.ctx.resume().catch(() => {});
     }
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+    const firstUnlock = !this.unlocked;
+    this.unlocked = true;
+
+    if (firstUnlock && this.mode !== 'stopped' && this.engineSoundId === null) {
+      if (this.mode === 'lobby') {
+        this._startEngineForLobby(this.activeAircraftId);
+      } else if (this.mode === 'flight') {
+        this._startFlightLoops(this.activeAircraftId);
+      }
     }
   }
 
   toggleMute() {
     this.muted = !this.muted;
-    if (this.engineGain && this.ctx) {
-      this.engineGain.gain.setTargetAtTime(this.muted ? 0 : 0.045, this.ctx.currentTime, 0.05);
-    }
+    Howler.mute(this.muted);
     return this.muted;
   }
 
-  // Iconic GTA V 3-beat transition deep "WHOOSH-THUD" boom!
-  playGtaBeat(beatIndex = 0) {
-    if (this.muted || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'triangle';
-    const startFreq = 115 + beatIndex * 22;
-    osc.frequency.setValueAtTime(startFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(34, now + 0.34);
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.28, now + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
-
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.4);
+  _fadeOutEngine(howl, soundId, durationMs = 350) {
+    if (!howl || soundId === null) return;
+    const startVol = howl.volume(soundId) ?? 0;
+    howl.fade(startVol, 0, durationMs, soundId);
+    setTimeout(() => {
+      try {
+        howl.stop(soundId);
+      } catch {
+        // Ignore already stopped id
+      }
+    }, durationMs + 40);
   }
 
-  playRadarPing() {
-    if (this.muted || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(980, now);
-    osc.frequency.exponentialRampToValueAtTime(860, now + 0.16);
-    gain.gain.setValueAtTime(0.08, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.2);
+  _startEngineForLobby(aircraftId) {
+    const profile = getProfile(aircraftId);
+    const nextKey = profile.engine;
+
+    if (this.engineHowl && this.activeEngineKey === nextKey && this.engineSoundId !== null) {
+      this.engineHowl.rate(profile.idleRate, this.engineSoundId);
+      this.engineHowl.fade(this.engineHowl.volume(this.engineSoundId) ?? 0, profile.idleVol, 350, this.engineSoundId);
+      this.smoothRate = profile.idleRate;
+      this.smoothEngineVol = profile.idleVol;
+      return;
+    }
+
+    if (this.engineHowl && this.engineSoundId !== null) {
+      this._fadeOutEngine(this.engineHowl, this.engineSoundId, 360);
+    }
+
+    const howl = this._getHowl(nextKey, true);
+    const sid = howl.play();
+    howl.rate(profile.idleRate, sid);
+    howl.volume(0, sid);
+    howl.fade(0, profile.idleVol, 420, sid);
+
+    this.activeEngineKey = nextKey;
+    this.engineHowl = howl;
+    this.engineSoundId = sid;
+    this.smoothRate = profile.idleRate;
+    this.smoothEngineVol = profile.idleVol;
   }
 
-  playGunShot() {
-    if (this.muted || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(220, now);
-    osc.frequency.exponentialRampToValueAtTime(65, now + 0.06);
-    gain.gain.setValueAtTime(0.075, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.07);
+  _stopAuxFlightLoops() {
+    if (this.windHowl && this.windSoundId !== null) {
+      this.windHowl.stop(this.windSoundId);
+      this.windSoundId = null;
+    }
+    if (this.stallHowl && this.stallSoundId !== null) {
+      this.stallHowl.stop(this.stallSoundId);
+      this.stallSoundId = null;
+    }
+    this.smoothWindVol = 0;
+    this.smoothStallVol = 0;
+  }
+
+  _startFlightLoops(aircraftId) {
+    const profile = getProfile(aircraftId);
+    const nextKey = profile.engine;
+
+    if (!this.engineHowl || this.activeEngineKey !== nextKey || this.engineSoundId === null) {
+      if (this.engineHowl && this.engineSoundId !== null) {
+        this._fadeOutEngine(this.engineHowl, this.engineSoundId, 280);
+      }
+      const howl = this._getHowl(nextKey, true);
+      const sid = howl.play();
+      howl.rate(profile.idleRate, sid);
+      howl.volume(profile.flightVolMin, sid);
+      this.activeEngineKey = nextKey;
+      this.engineHowl = howl;
+      this.engineSoundId = sid;
+      this.smoothRate = profile.idleRate;
+      this.smoothEngineVol = profile.flightVolMin;
+    } else {
+      this.engineHowl.volume(profile.flightVolMin, this.engineSoundId);
+      this.smoothEngineVol = profile.flightVolMin;
+    }
+
+    if (!this.windHowl) this.windHowl = this._getHowl('wind.mp3', true);
+    if (this.windSoundId === null) {
+      this.windSoundId = this.windHowl.play();
+      this.windHowl.volume(0, this.windSoundId);
+      this.windHowl.rate(0.85, this.windSoundId);
+    }
+
+    if (!this.stallHowl) this.stallHowl = this._getHowl('stall.mp3', true);
+    if (this.stallSoundId === null) {
+      this.stallSoundId = this.stallHowl.play();
+      this.stallHowl.volume(0, this.stallSoundId);
+    }
+  }
+
+  // Smooth per-aircraft engine idle loop for the Lobby Hangar
+  setLobbyIdle(aircraftId) {
+    this.activeAircraftId = aircraftId || this.activeAircraftId;
+    this.mode = 'lobby';
+    this._stopAuxFlightLoops();
+    if (!this.unlocked) return;
+    this._startEngineForLobby(this.activeAircraftId);
+  }
+
+  // Full flight audio mode (engine + wind + stall shudder)
+  setFlightMode(aircraftId) {
+    this.activeAircraftId = aircraftId || this.activeAircraftId;
+    this.mode = 'flight';
+    if (!this.unlocked) return;
+    this._startFlightLoops(this.activeAircraftId);
+  }
+
+  stopAllLoops() {
+    this.mode = 'stopped';
+    if (this.engineHowl && this.engineSoundId !== null) {
+      this._fadeOutEngine(this.engineHowl, this.engineSoundId, 260);
+      this.engineSoundId = null;
+    }
+    this._stopAuxFlightLoops();
+  }
+
+  // Exponentially smoothed pitch/volume modulation every frame during combat
+  updateFlightAudio(dt, { throttle = 0, iasKmh = 0, onGround = true, stallWarning = false } = {}) {
+    if (this.mode !== 'flight' || !this.unlocked || !this.engineHowl || this.engineSoundId === null) {
+      return;
+    }
+
+    const profile = getProfile(this.activeAircraftId);
+    const thr = Math.max(0, Math.min(1.1, throttle));
+    const diveBoost = Math.max(0, (iasKmh - 360) / 260) * 0.12;
+
+    let targetRate;
+    if (thr <= 0.75) {
+      const k = thr / 0.75;
+      targetRate = profile.idleRate + (profile.cruiseRate - profile.idleRate) * k;
+    } else {
+      const k = Math.min(1, (thr - 0.75) / 0.35);
+      targetRate = profile.cruiseRate + (profile.maxRate - profile.cruiseRate) * k;
+    }
+    targetRate = Math.min(1.45, targetRate + diveBoost);
+
+    const targetVol =
+      profile.flightVolMin + (profile.flightVolMax - profile.flightVolMin) * Math.min(1, thr / 1.05);
+
+    const alpha = 1 - Math.exp(-Math.max(0.001, dt) * 4.5);
+    this.smoothRate += (targetRate - this.smoothRate) * alpha;
+    this.smoothEngineVol += (targetVol - this.smoothEngineVol) * alpha;
+
+    this.engineHowl.rate(this.smoothRate, this.engineSoundId);
+    this.engineHowl.volume(this.smoothEngineVol, this.engineSoundId);
+
+    // Airflow wind rush scaled by airspeed once airborne
+    const airFrac = onGround ? 0 : Math.max(0, Math.min(1, (iasKmh - 120) / 420));
+    const targetWindVol = airFrac * 0.25;
+    this.smoothWindVol += (targetWindVol - this.smoothWindVol) * alpha;
+    if (this.windHowl && this.windSoundId !== null) {
+      this.windHowl.volume(this.smoothWindVol, this.windSoundId);
+      this.windHowl.rate(0.8 + airFrac * 0.45, this.windSoundId);
+    }
+
+    // Stall shudder buffet warning
+    const targetStallVol = stallWarning && !onGround ? 0.24 : 0;
+    this.smoothStallVol += (targetStallVol - this.smoothStallVol) * alpha;
+    if (this.stallHowl && this.stallSoundId !== null) {
+      this.stallHowl.volume(this.smoothStallVol, this.stallSoundId);
+    }
+  }
+
+  playGunShot(aircraftId) {
+    if (this.muted || !this.unlocked) return;
+    const profile = getProfile(aircraftId || this.activeAircraftId);
+    const howl = this._getHowl(profile.gun, false);
+    const sid = howl.play();
+    howl.volume(profile.gunVol, sid);
+    howl.rate(0.93 + Math.random() * 0.14, sid);
   }
 
   playBombDrop() {
-    if (this.muted || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(640, now);
-    osc.frequency.exponentialRampToValueAtTime(190, now + 0.45);
-    gain.gain.setValueAtTime(0.07, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.5);
+    if (this.muted || !this.unlocked) return;
+    const howl = this._getHowl('gear.mp3', false);
+    const sid = howl.play();
+    howl.volume(0.26, sid);
+    howl.rate(1.32, sid);
   }
 
-  playExplosion(heavy = false) {
-    if (this.muted || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    const dur = heavy ? 0.65 : 0.42;
-    const bufferSize = Math.floor(this.ctx.sampleRate * dur);
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i += 1) {
-      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 1.8);
-    }
-
-    const src = this.ctx.createBufferSource();
-    src.buffer = buffer;
-
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(heavy ? 360 : 480, now);
-    filter.frequency.exponentialRampToValueAtTime(70, now + dur);
-
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(heavy ? 0.28 : 0.18, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.ctx.destination);
-    src.start(now);
+  playExplosion(distance = 0, heavy = true) {
+    if (this.muted || !this.unlocked) return;
+    const att = Math.max(0.12, Math.min(1, 1 - distance / 2600));
+    const howl = this._getHowl('explosion.mp3', false);
+    const sid = howl.play();
+    howl.volume((heavy ? 0.62 : 0.42) * att, sid);
+    howl.rate(0.88 + Math.random() * 0.2, sid);
   }
 
-  playAirRaidSiren() {
-    if (this.muted || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(340, now);
-    osc.frequency.linearRampToValueAtTime(680, now + 1.1);
-    osc.frequency.linearRampToValueAtTime(360, now + 2.2);
+  playFlak(distance = 300) {
+    if (this.muted || !this.unlocked) return;
+    const att = Math.max(0.08, Math.min(1, 1 - distance / 1800));
+    const howl = this._getHowl('flak.mp3', false);
+    const sid = howl.play();
+    howl.volume(0.45 * att, sid);
+    howl.rate(0.85 + Math.random() * 0.3, sid);
+  }
 
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = 720;
-    filter.Q.value = 1.6;
+  playGearToggle() {
+    if (this.muted || !this.unlocked) return;
+    const howl = this._getHowl('gear.mp3', false);
+    const sid = howl.play();
+    howl.volume(0.38, sid);
+    howl.rate(1.0, sid);
+  }
 
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.09, now + 0.25);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 2.35);
-
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 2.4);
+  playTouchdown() {
+    if (this.muted || !this.unlocked) return;
+    const howl = this._getHowl('touchdown.mp3', false);
+    const sid = howl.play();
+    howl.volume(0.44, sid);
+    howl.rate(0.95 + Math.random() * 0.1, sid);
   }
 
   playHitMarker() {
-    if (this.muted || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(1450, now);
-    gain.gain.setValueAtTime(0.055, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.05);
+    if (this.muted || !this.unlocked) return;
+    const howl = this._getHowl('hit_impact.mp3', false);
+    const sid = howl.play();
+    howl.volume(0.34, sid);
+    howl.rate(0.95 + Math.random() * 0.16, sid);
   }
 
-  setEngineActive(active, isJet = false) {
-    if (!this.ctx) return;
-    if (active && !this.engineRunning) {
-      const osc = this.ctx.createOscillator();
-      const filter = this.ctx.createBiquadFilter();
-      const gain = this.ctx.createGain();
-
-      osc.type = isJet ? 'sawtooth' : 'triangle';
-      osc.frequency.value = isJet ? 130 : 62;
-      filter.type = 'lowpass';
-      filter.frequency.value = isJet ? 420 : 190;
-      gain.gain.value = this.muted ? 0 : 0.042;
-
-      osc.connect(filter);
-      filter.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start();
-
-      this.engineOsc = osc;
-      this.engineGain = gain;
-      this.engineRunning = true;
-    } else if (!active && this.engineRunning) {
-      try {
-        this.engineOsc?.stop();
-        this.engineOsc?.disconnect();
-      } catch {
-        // Ignore already stopped oscillator
-      }
-      this.engineOsc = null;
-      this.engineGain = null;
-      this.engineRunning = false;
-    }
+  playRadarPing() {
+    if (this.muted || !this.unlocked) return;
+    const howl = this._getHowl('ui_click.mp3', false);
+    const sid = howl.play();
+    howl.volume(0.28, sid);
+    howl.rate(1.15, sid);
   }
 
-  updateEnginePitch(throttleNorm, isJet = false) {
-    if (!this.engineRunning || !this.engineOsc || !this.ctx) return;
-    const t = Math.max(0, Math.min(1.1, throttleNorm));
-    const base = isJet ? 88 : 42;
-    const span = isJet ? 115 : 58;
-    this.engineOsc.frequency.setTargetAtTime(base + t * span, this.ctx.currentTime, 0.12);
-    if (this.engineGain) {
-      const vol = this.muted ? 0 : 0.018 + t * 0.032;
-      this.engineGain.gain.setTargetAtTime(vol, this.ctx.currentTime, 0.12);
-    }
+  playGtaBeat(beatIndex = 0) {
+    if (this.muted || !this.unlocked) return;
+    const howl = this._getHowl('rumble.mp3', false);
+    const sid = howl.play();
+    howl.volume(0.45, sid);
+    howl.rate(0.85 + beatIndex * 0.12, sid);
+  }
+
+  playAirRaidSiren() {
+    if (this.muted || !this.unlocked) return;
+    const howl = this._getHowl('siren.mp3', false);
+    const sid = howl.play();
+    howl.volume(0.34, sid);
+    howl.rate(1.0, sid);
   }
 }

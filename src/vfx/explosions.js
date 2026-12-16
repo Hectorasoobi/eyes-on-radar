@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { COLORS } from '../config.js';
+import { eventBus } from '../core/eventBus.js';
 import { getPsxTextures } from './psxTextures.js';
 import { applyPsxMaterial } from './psxPipeline.js';
 
@@ -155,6 +156,7 @@ export class ExplosionManager {
       age: 0,
       duration: 2.3,
     });
+    eventBus.emit('vfx:flakBurst', { position });
   }
 
   // Lightweight smoke/fire trail puff for burning bombers & damaged warships
