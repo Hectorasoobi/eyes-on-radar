@@ -35,6 +35,7 @@ export class MissionManager {
     this.missionType = MISSION_TYPES.NAVAL_STRIKE;
     this.elapsedTime = 0;
     this.totalTargets = 0;
+    this.killQuota = 0;
     this.destroyedCount = 0;
     this.rtbAvailable = false;
     this.rtbMandatory = false;
@@ -94,6 +95,7 @@ export class MissionManager {
     ]);
 
     this.totalTargets = spawnedTargets.length;
+    this.killQuota = Math.min(this.totalTargets, contact.killQuota || this.totalTargets);
     // Start stationary on the friendly 1,200m runway threshold facing North (heading 0)
     this.aircraft.spawnOnRunway(runwayInfo, 0);
   }
@@ -197,6 +199,7 @@ export class MissionManager {
       codename: this.contact ? this.contact.codename : 'SORTIE',
       destroyedCount: this.destroyedCount,
       totalTargets: this.totalTargets,
+      killQuota: this.killQuota,
       timeSec,
       accuracy,
       lowestAlt,
@@ -250,7 +253,7 @@ export class MissionManager {
 
       const aliveCount = this.getAliveCount();
 
-      if (aliveCount === 0 && this.totalTargets > 0) {
+      if ((this.destroyedCount >= this.killQuota || aliveCount === 0) && this.totalTargets > 0) {
         if (this.contact?.requiresRTB || this.contact?.rtbOptional) {
           this.rtbMandatory = Boolean(this.contact?.requiresRTB);
           if (!this.rtbAvailable) {

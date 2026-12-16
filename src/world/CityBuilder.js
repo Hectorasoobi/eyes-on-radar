@@ -329,6 +329,67 @@ export class CityBuilder {
     this._buildSearchlights();
   }
 
+  setWeather(weather = 'sunny') {
+    if (weather === 'rainy') {
+      this.tenementMat.roughness = 0.14;
+      this.tenementMat.metalness = 0.28;
+      this.tenementMat.envMapIntensity = 2.3;
+      this.tenementMat.emissiveIntensity = 1.15;
+      this.roofMat.color.setHex(0xc8ced6);
+      this.roofMat.roughness = 0.08;
+      this.roofMat.metalness = 0.38;
+      this.roofMat.envMapIntensity = 2.4;
+      this.warehouseMat.roughness = 0.16;
+      this.warehouseMat.metalness = 0.32;
+      this.warehouseMat.envMapIntensity = 2.2;
+      this.warehouseMat.emissiveIntensity = 1.1;
+      this.stackMat.roughness = 0.28;
+      this.stackMat.metalness = 0.22;
+    } else if (weather === 'snowy') {
+      this.tenementMat.roughness = 0.85;
+      this.tenementMat.metalness = 0.04;
+      this.tenementMat.envMapIntensity = 1.1;
+      this.tenementMat.emissiveIntensity = 0.88;
+      this.roofMat.color.setHex(0xdce6f0);
+      this.roofMat.roughness = 0.5;
+      this.roofMat.metalness = 0.06;
+      this.roofMat.envMapIntensity = 1.2;
+      this.warehouseMat.roughness = 0.84;
+      this.warehouseMat.metalness = 0.08;
+      this.warehouseMat.envMapIntensity = 1.05;
+      this.warehouseMat.emissiveIntensity = 0.82;
+      this.stackMat.roughness = 0.88;
+      this.stackMat.metalness = 0.05;
+    } else if (weather === 'foggy') {
+      this.tenementMat.roughness = 0.86;
+      this.tenementMat.metalness = 0.05;
+      this.tenementMat.envMapIntensity = 0.9;
+      this.tenementMat.emissiveIntensity = 1.05;
+      this.roofMat.color.setHex(0xffffff);
+      this.roofMat.roughness = 0.8;
+      this.roofMat.metalness = 0.08;
+      this.warehouseMat.roughness = 0.88;
+      this.warehouseMat.metalness = 0.12;
+      this.warehouseMat.emissiveIntensity = 0.98;
+      this.stackMat.roughness = 0.92;
+    } else {
+      this.tenementMat.roughness = 0.88;
+      this.tenementMat.metalness = 0.05;
+      this.tenementMat.envMapIntensity = 1.0;
+      this.tenementMat.emissiveIntensity = 0.62;
+      this.roofMat.color.setHex(0xffffff);
+      this.roofMat.roughness = 0.82;
+      this.roofMat.metalness = 0.08;
+      this.roofMat.envMapIntensity = 1.0;
+      this.warehouseMat.roughness = 0.9;
+      this.warehouseMat.metalness = 0.14;
+      this.warehouseMat.envMapIntensity = 1.0;
+      this.warehouseMat.emissiveIntensity = 0.55;
+      this.stackMat.roughness = 0.94;
+      this.stackMat.metalness = 0.05;
+    }
+  }
+
   _buildBuildings() {
     const rw = this.rw;
     const bridge = this.bridgeMeta;

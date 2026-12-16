@@ -9,8 +9,10 @@ import { getPsxTextures, pixelateExistingTexture } from '../vfx/psxTextures.js';
 import { applyPsxMaterial } from '../vfx/psxPipeline.js';
 
 const loader = new GLTFLoader();
+const texLoader = new THREE.TextureLoader();
 const templateCache = new Map();
 const pendingLoads = new Map();
+const externalLiveryCache = new Map();
 
 const MODEL_SPECS = {
   bf109_g14: {
@@ -70,6 +72,26 @@ const MODEL_SPECS = {
     isJet: false,
     category: 'enemy',
     texMaxDim: 112,
+  },
+  b17_fortress: {
+    url: './models/b17-fortress.glb',
+    targetSpan: 31.0,
+    rotY: 0,
+    isJet: false,
+    category: 'enemy',
+    texMaxDim: 128,
+    fallbackKey: 'ww2_bomber',
+    lazy: true,
+  },
+  spitfire_mk2: {
+    url: './models/spitfire-mk2.glb',
+    targetSpan: 11.2,
+    rotY: 0,
+    isJet: false,
+    category: 'enemy',
+    texMaxDim: 128,
+    fallbackKey: 'fw190_a8',
+    lazy: true,
   },
   ww2_battleship: {
     url: './models/ww2-battleship.glb',
@@ -226,14 +248,16 @@ async function loadNormalized(
 }
 
 export async function preloadAllModels() {
-  const aircraftJobs = Object.entries(MODEL_SPECS).map(([key, spec]) =>
-    loadNormalized(`model:${key}`, spec.url, {
-      rotY: spec.rotY,
-      targetSpan: spec.targetSpan,
-      category: spec.category,
-      texMaxDim: spec.texMaxDim || 256,
-    })
-  );
+  const aircraftJobs = Object.entries(MODEL_SPECS)
+    .filter(([, spec]) => !spec.lazy)
+    .map(([key, spec]) =>
+      loadNormalized(`model:${key}`, spec.url, {
+        rotY: spec.rotY,
+        targetSpan: spec.targetSpan,
+        category: spec.category,
+        texMaxDim: spec.texMaxDim || 256,
+      })
+    );
   const propJobs = Object.entries(PROP_SPECS).map(([key, spec]) =>
     loadNormalized(`prop:${key}`, spec.url, {
       targetHeight: 1.0,
@@ -244,19 +268,67 @@ export async function preloadAllModels() {
   await Promise.all([...aircraftJobs, ...propJobs]);
 }
 
-export async function createHistoricalModel(key, { inFlight = false } = {}) {
-  const spec = MODEL_SPECS[key];
+function applyExternalLivery(clone, liveryUrl) {
+  if (!liveryUrl) return;
+  let tex = externalLiveryCache.get(liveryUrl);
+  if (!tex) {
+    tex = texLoader.load(liveryUrl, (loaded) => {
+      loaded.minFilter = THREE.NearestFilter;
+      loaded.magFilter = THREE.NearestFilter;
+      loaded.generateMipmaps = false;
+      loaded.colorSpace = THREE.SRGBColorSpace;
+      loaded.flipY = false;
+      loaded.needsUpdate = true;
+    });
+    tex.minFilter = THREE.NearestFilter;
+    tex.magFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.flipY = false;
+    externalLiveryCache.set(liveryUrl, tex);
+  }
+
+  clone.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    const next = mats.map((m) => {
+      if (!m || m.transparent || !m.map) return m;
+      const cloned = m.clone();
+      cloned.map = tex;
+      applyPsxMaterial(cloned, { snap: true });
+      cloned.needsUpdate = true;
+      return cloned;
+    });
+    obj.material = Array.isArray(obj.material) ? next : next[0];
+  });
+}
+
+export async function createHistoricalModel(key, { inFlight = false, liveryUrl = null } = {}) {
+  let activeKey = key;
+  let spec = MODEL_SPECS[activeKey];
   if (!spec) return createFallbackPlaceholder();
 
-  const tpl = await loadNormalized(`model:${key}`, spec.url, {
+  let tpl = await loadNormalized(`model:${activeKey}`, spec.url, {
     rotY: spec.rotY,
     targetSpan: spec.targetSpan,
     category: spec.category,
     texMaxDim: spec.texMaxDim || 256,
   });
+  if (!tpl && spec.fallbackKey && MODEL_SPECS[spec.fallbackKey]) {
+    activeKey = spec.fallbackKey;
+    spec = MODEL_SPECS[activeKey];
+    tpl = await loadNormalized(`model:${activeKey}`, spec.url, {
+      rotY: spec.rotY,
+      targetSpan: spec.targetSpan,
+      category: spec.category,
+      texMaxDim: spec.texMaxDim || 256,
+    });
+  }
   if (!tpl) return createFallbackPlaceholder();
 
   const clone = tpl.clone(true);
+  clone.userData.aircraftKey = key;
+  if (liveryUrl) applyExternalLivery(clone, liveryUrl);
 
   if (inFlight && !spec.isShip) {
     const h = tpl.userData.height || 2;

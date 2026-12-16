@@ -269,6 +269,11 @@ export function createSkyAndOcean(scene, renderer = null) {
   const sunDirection = new THREE.Vector3(-0.72, 0.21, -0.66).normalize();
   let activeMode = 'hangar';
   let activeTheater = 'PACIFIC_ATOLL';
+  let activeCombatWeather = 'sunny';
+  let baseSunIntensity = 2.65;
+  let baseHemiIntensity = 1.35;
+  let baseSunColorHex = 0xffcfa0;
+  let currentFogConfig = { color: 0x9fa8b6, density: 0.00011 };
 
   const sunLight = new THREE.DirectionalLight(0xffcfa0, 2.65);
   sunLight.position.copy(sunDirection).multiplyScalar(320);
@@ -443,7 +448,7 @@ export function createSkyAndOcean(scene, renderer = null) {
     return new THREE.Vector3().setFromSphericalCoords(1, phi, theta).normalize();
   }
 
-  function setAtmosphere(mode, weatherOrTheater = 'sunny') {
+  function setAtmosphere(mode, weatherOrTheater = 'sunny', combatWeather = 'sunny') {
     activeMode = mode;
 
     if (mode === 'hangar') {
@@ -458,155 +463,316 @@ export function createSkyAndOcean(scene, renderer = null) {
       cloudDeck.setVisible(false);
 
       if (weatherOrTheater === 'rainy') {
-        skyUniforms.uTopColor.value.set('#222d38');
-        skyUniforms.uMidColor.value.set('#485664');
-        skyUniforms.uHorizonColor.value.set('#707f8d');
-        skyUniforms.uSunColor.value.set('#96a8ba');
-        skyUniforms.uCloudLight.value.set('#6a7785');
-        skyUniforms.uCloudShadow.value.set('#2c3540');
-        skyUniforms.uSunIntensity.value = 0.12;
-        skyUniforms.uCloudOpacity.value = 0.92;
+        skyUniforms.uTopColor.value.set('#18202a');
+        skyUniforms.uMidColor.value.set('#374452');
+        skyUniforms.uHorizonColor.value.set('#5c6c7c');
+        skyUniforms.uSunColor.value.set('#8ca2b8');
+        skyUniforms.uCloudLight.value.set('#5a6878');
+        skyUniforms.uCloudShadow.value.set('#222a34');
+        skyUniforms.uSunIntensity.value = 0.08;
+        skyUniforms.uCloudOpacity.value = 0.94;
 
         sunLight.position.set(170, 145, 220);
-        sunLight.color.setHex(0x9cb8d4);
-        sunLight.intensity = 1.35;
+        sunLight.color.setHex(0x98b6d4);
+        sunLight.intensity = 1.25;
         sunLight.castShadow = true;
-        hemiLight.color.setHex(0x7d93a8);
-        hemiLight.groundColor.setHex(0x222a32);
-        hemiLight.intensity = 1.25;
+        hemiLight.color.setHex(0x7a92aa);
+        hemiLight.groundColor.setHex(0x1f2730);
+        hemiLight.intensity = 1.3;
         fillLight.color.setHex(0x6c8299);
-        fillLight.intensity = 0.55;
+        fillLight.intensity = 0.6;
+        baseSunColorHex = 0x98b6d4;
+        baseSunIntensity = 1.25;
+        baseHemiIntensity = 1.3;
 
         applyEnvForSkyParams('hangar:rainy', {
           turbidity: 2.5,
           rayleigh: 0.7,
           mieCoefficient: 0.025,
           mieDirectionalG: 0.45,
+          skyLum: 0.24,
+          skySat: 0.85,
+          zenithTint: [0.55, 0.7, 0.95],
+          horizonTint: [0.68, 0.76, 0.86],
           sunVec: computeSunVector(18, -135),
         });
-      } else if (weatherOrTheater === 'snowy') {
-        skyUniforms.uTopColor.value.set('#4a5c6e');
-        skyUniforms.uMidColor.value.set('#8e9fad');
-        skyUniforms.uHorizonColor.value.set('#cbd6e0');
-        skyUniforms.uSunColor.value.set('#e6eef8');
-        skyUniforms.uCloudLight.value.set('#e2eaf2');
-        skyUniforms.uCloudShadow.value.set('#728191');
-        skyUniforms.uSunIntensity.value = 0.42;
-        skyUniforms.uCloudOpacity.value = 0.85;
+      } else if (weatherOrTheater === 'foggy') {
+        skyUniforms.uTopColor.value.set('#6a7a8a');
+        skyUniforms.uMidColor.value.set('#96a4b2');
+        skyUniforms.uHorizonColor.value.set('#bac6d2');
+        skyUniforms.uSunColor.value.set('#dce4ec');
+        skyUniforms.uCloudLight.value.set('#cfd8e0');
+        skyUniforms.uCloudShadow.value.set('#7a8794');
+        skyUniforms.uSunIntensity.value = 0.22;
+        skyUniforms.uCloudOpacity.value = 0.88;
 
         sunLight.position.set(170, 145, 220);
-        sunLight.color.setHex(0xdcebff);
-        sunLight.intensity = 1.75;
+        sunLight.color.setHex(0xc8d4df);
+        sunLight.intensity = 1.2;
         sunLight.castShadow = true;
-        hemiLight.color.setHex(0xc8daec);
-        hemiLight.groundColor.setHex(0x7d8b96);
-        hemiLight.intensity = 1.45;
-        fillLight.color.setHex(0xb4cae0);
+        hemiLight.color.setHex(0xb4c2cf);
+        hemiLight.groundColor.setHex(0x646e78);
+        hemiLight.intensity = 1.5;
+        fillLight.color.setHex(0x9aa8b6);
         fillLight.intensity = 0.72;
+        baseSunColorHex = 0xc8d4df;
+        baseSunIntensity = 1.2;
+        baseHemiIntensity = 1.5;
+
+        applyEnvForSkyParams('hangar:foggy', {
+          turbidity: 4.5,
+          rayleigh: 0.9,
+          mieCoefficient: 0.02,
+          mieDirectionalG: 0.5,
+          skyLum: 0.34,
+          skySat: 0.6,
+          zenithTint: [0.75, 0.82, 0.92],
+          horizonTint: [0.85, 0.88, 0.92],
+          sunVec: computeSunVector(16, -135),
+        });
+      } else if (weatherOrTheater === 'snowy') {
+        skyUniforms.uTopColor.value.set('#3d5064');
+        skyUniforms.uMidColor.value.set('#8094a8');
+        skyUniforms.uHorizonColor.value.set('#c4d2e0');
+        skyUniforms.uSunColor.value.set('#e6eef8');
+        skyUniforms.uCloudLight.value.set('#e2eaf2');
+        skyUniforms.uCloudShadow.value.set('#647486');
+        skyUniforms.uSunIntensity.value = 0.35;
+        skyUniforms.uCloudOpacity.value = 0.9;
+
+        sunLight.position.set(170, 145, 220);
+        sunLight.color.setHex(0xd6e8fc);
+        sunLight.intensity = 1.65;
+        sunLight.castShadow = true;
+        hemiLight.color.setHex(0xc4d8ec);
+        hemiLight.groundColor.setHex(0x7d8b96);
+        hemiLight.intensity = 1.5;
+        fillLight.color.setHex(0xb4cae0);
+        fillLight.intensity = 0.75;
+        baseSunColorHex = 0xd6e8fc;
+        baseSunIntensity = 1.65;
+        baseHemiIntensity = 1.5;
 
         applyEnvForSkyParams('hangar:snowy', {
           turbidity: 3.0,
           rayleigh: 1.1,
           mieCoefficient: 0.015,
           mieDirectionalG: 0.55,
+          skyLum: 0.36,
+          skySat: 0.9,
+          zenithTint: [0.68, 0.82, 1.08],
+          horizonTint: [0.88, 0.94, 1.04],
           sunVec: computeSunVector(20, -135),
         });
       } else {
-        skyUniforms.uTopColor.value.set('#1f3c63');
-        skyUniforms.uMidColor.value.set('#847f98');
-        skyUniforms.uHorizonColor.value.set('#f2a468');
-        skyUniforms.uSunColor.value.set('#ffcf84');
-        skyUniforms.uCloudLight.value.set('#ffdcb4');
-        skyUniforms.uCloudShadow.value.set('#5a627d');
-        skyUniforms.uSunIntensity.value = 1.0;
-        skyUniforms.uCloudOpacity.value = 0.72;
+        skyUniforms.uTopColor.value.set('#142f58');
+        skyUniforms.uMidColor.value.set('#687498');
+        skyUniforms.uHorizonColor.value.set('#f49852');
+        skyUniforms.uSunColor.value.set('#ffd27a');
+        skyUniforms.uCloudLight.value.set('#ffe2b4');
+        skyUniforms.uCloudShadow.value.set('#465070');
+        skyUniforms.uSunIntensity.value = 1.15;
+        skyUniforms.uCloudOpacity.value = 0.76;
 
         sunLight.position.set(170, 145, 220);
-        sunLight.color.setHex(0xffd6ac);
-        sunLight.intensity = 2.75;
+        sunLight.color.setHex(0xffd2a0);
+        sunLight.intensity = 2.95;
         sunLight.castShadow = true;
         hemiLight.color.setHex(0xb4d6f4);
         hemiLight.groundColor.setHex(0x465442);
         hemiLight.intensity = 1.55;
         fillLight.color.setHex(0x88acd4);
-        fillLight.intensity = 0.82;
+        fillLight.intensity = 0.85;
+        baseSunColorHex = 0xffd2a0;
+        baseSunIntensity = 2.95;
+        baseHemiIntensity = 1.55;
 
         applyEnvForSkyParams('hangar:sunny', {
-          turbidity: 8.5,
+          turbidity: 5.5,
           rayleigh: 2.3,
           mieCoefficient: 0.0055,
           mieDirectionalG: 0.84,
+          skyLum: 0.44,
+          skySat: 1.32,
+          zenithTint: [0.6, 0.78, 1.24],
+          horizonTint: [1.14, 0.94, 0.78],
           sunVec: computeSunVector(10.5, -136),
         });
       }
       return;
     }
 
-    // Combat 16km Theater Atmosphere
+    // Combat 16km Theater Atmosphere + 4 Extreme Weather Overrides
     const theaterId = THEATER_ATMOS[weatherOrTheater] ? weatherOrTheater : 'PACIFIC_ATOLL';
     activeTheater = theaterId;
+    activeCombatWeather = ['sunny', 'rainy', 'foggy', 'snowy'].includes(combatWeather)
+      ? combatWeather
+      : 'sunny';
     const spec = THEATER_ATMOS[theaterId];
 
     const sunVec = computeSunVector(spec.elevation, spec.azimuth);
     sunDirection.copy(sunVec);
 
+    let turbidity = spec.turbidity;
+    let skyLum = spec.skyLum;
+    let skySat = spec.skySat;
+    let zenithTint = [...spec.zenithTint];
+    let horizonTint = [...spec.horizonTint];
+    let sunColor = spec.sunColor;
+    let sunIntensity = spec.sunIntensity;
+    let hemiSky = spec.hemiSky;
+    let hemiGround = spec.hemiGround;
+    let hemiIntensity = spec.hemiIntensity;
+    let waterColor = spec.waterColor;
+    let waterSunColor = spec.waterSunColor;
+    let distortionScale = spec.distortionScale;
+    let fogColor = spec.fogColor;
+    let fogDensity = spec.fogDensity;
+
+    if (activeCombatWeather === 'rainy') {
+      turbidity = Math.min(18, spec.turbidity + 6.5);
+      skyLum = 0.22;
+      skySat = 0.85;
+      zenithTint = [0.46, 0.62, 0.88];
+      horizonTint = [0.58, 0.68, 0.80];
+      sunColor = 0x8eaad0;
+      sunIntensity = spec.sunIntensity * 0.42;
+      hemiSky = 0x627c98;
+      hemiGround = 0x1e2832;
+      hemiIntensity = 1.25;
+      waterColor = 0x051c2e;
+      waterSunColor = 0x7ea2c6;
+      distortionScale = spec.distortionScale * 1.85;
+      fogColor = 0x4b5c6e;
+      fogDensity = spec.fogDensity * 2.2;
+    } else if (activeCombatWeather === 'foggy') {
+      const isDesert = theaterId === 'EL_ALAMEIN';
+      turbidity = 12.0;
+      skyLum = 0.34;
+      skySat = 0.55;
+      zenithTint = isDesert ? [0.95, 0.86, 0.72] : [0.78, 0.84, 0.90];
+      horizonTint = isDesert ? [1.10, 0.94, 0.74] : [0.88, 0.91, 0.94];
+      sunColor = isDesert ? 0xf5c892 : 0xd2dce6;
+      sunIntensity = spec.sunIntensity * 0.50;
+      hemiSky = isDesert ? 0xdec09a : 0xb2bec8;
+      hemiIntensity = 1.48;
+      waterColor = 0x1b3446;
+      waterSunColor = 0xc8d4df;
+      fogColor = isDesert ? 0xd9b382 : 0x96a3b0;
+      fogDensity = 0.00052;
+    } else if (activeCombatWeather === 'snowy') {
+      turbidity = 4.2;
+      skyLum = 0.35;
+      skySat = 0.88;
+      zenithTint = [0.64, 0.80, 1.12];
+      horizonTint = [0.88, 0.94, 1.05];
+      sunColor = 0xd6e8ff;
+      sunIntensity = spec.sunIntensity * 0.74;
+      hemiSky = 0xc2d8ee;
+      hemiGround = 0x6c7c8c;
+      hemiIntensity = 1.58;
+      waterColor = 0x103046;
+      waterSunColor = 0xd2e4f8;
+      distortionScale = spec.distortionScale * 1.25;
+      fogColor = 0xb6c8da;
+      fogDensity = 0.00044;
+    } else {
+      // Hyper-Golden Sunny Contrast
+      skySat = Math.min(1.42, spec.skySat * 1.12);
+      sunIntensity = spec.sunIntensity * 1.18;
+      horizonTint = [
+        spec.horizonTint[0] * 1.06,
+        spec.horizonTint[1] * 1.01,
+        spec.horizonTint[2] * 0.95,
+      ];
+    }
+
+    currentFogConfig = { color: fogColor, density: fogDensity };
+    baseSunColorHex = sunColor;
+    baseSunIntensity = sunIntensity;
+    baseHemiIntensity = hemiIntensity;
+
     skyMesh.visible = false;
     combatSky.visible = true;
     const skyU = combatSky.material.uniforms;
-    skyU.turbidity.value = spec.turbidity;
+    skyU.turbidity.value = turbidity;
     skyU.rayleigh.value = spec.rayleigh;
     skyU.mieCoefficient.value = spec.mieCoefficient;
     skyU.mieDirectionalG.value = spec.mieDirectionalG;
     skyU.sunPosition.value.copy(sunVec);
-    setSkyGrade(combatSky, spec);
+    setSkyGrade(combatSky, { skyLum, skySat, zenithTint, horizonTint });
 
     sunLight.position.copy(sunVec).multiplyScalar(1800);
-    sunLight.color.setHex(spec.sunColor);
-    sunLight.intensity = spec.sunIntensity;
+    sunLight.color.setHex(sunColor);
+    sunLight.intensity = sunIntensity;
     sunLight.castShadow = true;
     configureShadowRig('combat');
 
-    rimLight.intensity = 0.35;
+    rimLight.intensity = activeCombatWeather === 'sunny' ? 0.44 : 0.28;
     rimLight.position.set(sunVec.x, 0.12, sunVec.z).normalize().multiplyScalar(500);
 
-    hemiLight.color.setHex(spec.hemiSky);
-    hemiLight.groundColor.setHex(spec.hemiGround);
-    hemiLight.intensity = spec.hemiIntensity;
+    hemiLight.color.setHex(hemiSky);
+    hemiLight.groundColor.setHex(hemiGround);
+    hemiLight.intensity = hemiIntensity;
 
     fillLight.color.setHex(0x88acd4);
-    fillLight.intensity = 0.78;
+    fillLight.intensity = activeCombatWeather === 'rainy' ? 0.56 : 0.80;
 
     water.visible = spec.hasWater;
     if (spec.hasWater) {
       const wu = water.material.uniforms;
       wu.sunDirection.value.copy(sunVec);
-      wu.sunColor.value.setHex(spec.waterSunColor);
-      wu.waterColor.value.setHex(spec.waterColor);
-      wu.distortionScale.value = spec.distortionScale;
+      wu.sunColor.value.setHex(waterSunColor);
+      wu.waterColor.value.setHex(waterColor);
+      wu.distortionScale.value = distortionScale;
       wu.size.value = spec.waterSize;
     }
 
-    cloudDeck.setTheater(theaterId, spec.fogColor, spec.fogDensity);
+    cloudDeck.setTheater(theaterId, fogColor, fogDensity, activeCombatWeather);
     cloudDeck.setSunDir(sunVec);
     cloudDeck.setVisible(true);
 
-    applyEnvForSkyParams(`combat:${theaterId}`, {
-      turbidity: spec.turbidity,
+    applyEnvForSkyParams(`combat:${theaterId}:${activeCombatWeather}`, {
+      turbidity,
       rayleigh: spec.rayleigh,
       mieCoefficient: spec.mieCoefficient,
       mieDirectionalG: spec.mieDirectionalG,
-      skyLum: spec.skyLum,
-      skySat: spec.skySat,
-      zenithTint: spec.zenithTint,
-      horizonTint: spec.horizonTint,
+      skyLum,
+      skySat,
+      zenithTint,
+      horizonTint,
       sunVec,
     });
+  }
+
+  function setLightningFlash(intensity = 0) {
+    if (intensity > 0.005) {
+      sunLight.color.setHex(0xdbeaff);
+      sunLight.intensity = baseSunIntensity + intensity * 4.5;
+      hemiLight.intensity = baseHemiIntensity + intensity * 2.2;
+    } else {
+      sunLight.color.setHex(baseSunColorHex);
+      sunLight.intensity = baseSunIntensity;
+      hemiLight.intensity = baseHemiIntensity;
+    }
+  }
+
+  function getCurrentFogConfig() {
+    return currentFogConfig;
   }
 
   function getWindState(elapsed = 0) {
     const spec = THEATER_ATMOS[activeTheater] || THEATER_ATMOS.PACIFIC_ATOLL;
     const base = spec.windBase;
-    const gust = 1 + Math.sin(elapsed * 0.42) * 0.25 + Math.cos(elapsed * 0.87) * 0.12;
+    const wMult =
+      activeMode === 'combat'
+        ? activeCombatWeather === 'rainy'
+          ? 1.6
+          : activeCombatWeather === 'snowy'
+            ? 1.85
+            : 1.0
+        : 0.7;
+    const gust = (1 + Math.sin(elapsed * 0.42) * 0.25 + Math.cos(elapsed * 0.87) * 0.12) * wMult;
     return {
       x: base.x * gust,
       z: base.z * gust,
@@ -663,6 +829,8 @@ export function createSkyAndOcean(scene, renderer = null) {
     oceanMesh: water,
     cloudDeck,
     setAtmosphere,
+    setLightningFlash,
+    getCurrentFogConfig,
     getWindState,
     sampleCloudDensity,
     update,

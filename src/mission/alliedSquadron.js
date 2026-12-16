@@ -33,10 +33,17 @@ export class AlliedSquadronManager {
       ? [
           { key: 'fw190_a8', name: 'Staffel Eins 1', cx: cx + 180, cz: cz - 180, rx: 640, rz: 580, alt: altBase, speed: 0.14, phase: 0.4 },
           { key: 'bf109_g14', name: 'Staffel Eins 2', cx: cx - 180, cz: cz + 210, rx: 720, rz: 620, alt: altBase + 45, speed: -0.12, phase: 2.3 },
+          { key: 'ju87_stuka', name: 'Stuka Zwei 1', cx: cx + 280, cz: cz + 140, rx: 560, rz: 520, alt: altBase - 40, speed: 0.15, phase: 1.4 },
+          { key: 'bf109_g14', name: 'Staffel Eins 3', cx: cx - 260, cz: cz - 240, rx: 780, rz: 640, alt: altBase + 95, speed: -0.13, phase: 4.1 },
+          { key: 'do335_pfeil', name: 'Zerstörer 1', cx: cx + 60, cz: cz - 280, rx: 840, rz: 690, alt: altBase + 130, speed: 0.16, phase: 5.2 },
         ]
       : [
           { key: 'bf109_g14', name: 'Jagdgeschwader 1', cx: cx + 220, cz: cz + 180, rx: 820, rz: 660, alt: altBase, speed: 0.14, phase: 1.1 },
           { key: 'fw190_a8', name: 'Jagdgeschwader 2', cx: cx - 260, cz: cz - 150, rx: 760, rz: 700, alt: altBase - 50, speed: -0.13, phase: 3.6 },
+          { key: 'bf109_g14', name: 'Jagdgeschwader 3', cx: cx + 380, cz: cz - 260, rx: 890, rz: 740, alt: altBase + 85, speed: 0.15, phase: 2.2 },
+          { key: 'fw190_a8', name: 'Jagdgeschwader 4', cx: cx - 340, cz: cz + 310, rx: 860, rz: 710, alt: altBase + 120, speed: -0.14, phase: 4.8 },
+          { key: 'do335_pfeil', name: 'Jagdgeschwader 5', cx: cx + 110, cz: cz + 420, rx: 940, rz: 790, alt: altBase + 165, speed: 0.16, phase: 0.3 },
+          { key: 'bf109_g14', name: 'Jagdgeschwader 6', cx: cx - 140, cz: cz - 380, rx: 790, rz: 650, alt: altBase - 90, speed: -0.15, phase: 5.5 },
         ];
 
     for (let i = 0; i < specs.length; i += 1) {

@@ -521,7 +521,7 @@ export function renderDebriefScreen(uiRoot, summary, handlers) {
           <div class="debrief-head">
             <img class="debrief-medal" src="./images/victory-medal.jpg" alt="Honor Medal" />
             <div class="debrief-stats">
-              <div><span>Targets</span><strong>${summary.destroyedCount}/${summary.totalTargets}</strong></div>
+              <div><span>Targets</span><strong>${summary.destroyedCount}/${summary.killQuota || summary.totalTargets}</strong></div>
               <div><span>Time</span><strong>${summary.timeSec}s</strong></div>
               <div><span>Accuracy</span><strong>${summary.accuracy}%</strong></div>
               <div><span>Earned</span><strong class="wt-rp-reward">+${rp.earnedRp} RP</strong></div>

@@ -194,6 +194,12 @@ export function createTerrainMaterial({
     uHazeColor: { value: new THREE.Color(hazeColor) },
     uSunDir: { value: (sunDir || new THREE.Vector3(-0.6, 0.25, -0.7)).clone().normalize() },
     uHazeDensity: { value: hazeDensity },
+    uWetness: { value: 0.0 },
+    uSnowBoost: { value: 0.0 },
+    uLowMistDensity: { value: 0.0 },
+    uLowMistHeight: { value: 210.0 },
+    uMistColor: { value: new THREE.Color(hazeColor) },
+    uTime: { value: 0.0 },
   };
 
   const mat = new THREE.MeshStandardMaterial({
@@ -206,7 +212,7 @@ export function createTerrainMaterial({
 
   mat.userData.terrainUniforms = uniforms;
   mat.userData.theaterId = theaterId;
-  mat.customProgramCacheKey = () => 'eor_terrain_pbr_v2';
+  mat.customProgramCacheKey = () => 'eor_terrain_pbr_v3';
 
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -238,6 +244,12 @@ uniform float uSnowLine;
 uniform vec3 uHazeColor;
 uniform vec3 uSunDir;
 uniform float uHazeDensity;
+uniform float uWetness;
+uniform float uSnowBoost;
+uniform float uLowMistDensity;
+uniform float uLowMistHeight;
+uniform vec3 uMistColor;
+uniform float uTime;
 
 varying vec3 vTerrWorldPos;
 varying vec3 vTerrWorldNormal;
@@ -406,6 +418,21 @@ vec3 sampleRotatedGround(sampler2D tex, vec2 xz, float s) {
     finalTerrain *= mix(1.0, 0.74, wetBand * 0.75);
   }
 
+  // Blizzard heavy snowfall blanket
+  if (uSnowBoost > 0.01) {
+    float flatSnow = smoothstep(0.56, 0.88, slopeY) * smoothstep(-0.5, 4.0, wy);
+    float snowNoise = terrNoise(vTerrWorldPos.xz * 0.012);
+    float cov = clamp(flatSnow * (0.72 + 0.38 * snowNoise) * uSnowBoost, 0.0, 0.96);
+    vec3 snowTint = vec3(0.90, 0.95, 1.04) * mix(0.86, 1.08, sunRelief);
+    finalTerrain = mix(finalTerrain, snowTint, cov);
+  }
+
+  // Mirror-wet rain darkening + pooled tarmac/cliff saturation
+  if (uWetness > 0.01) {
+    float puddle = smoothstep(0.28, 0.72, terrNoise(vTerrWorldPos.xz * 0.018)) * smoothstep(0.72, 0.96, slopeY);
+    finalTerrain *= mix(1.0, mix(0.68, 0.48, puddle), uWetness);
+  }
+
   diffuseColor.rgb *= clamp(finalTerrain, 0.04, 1.45);
 }`
       )
@@ -415,11 +442,30 @@ vec3 sampleRotatedGround(sampler2D tex, vec2 xz, float s) {
 if (uBiomeMode != 2.0) {
   float shoreWet = 1.0 - smoothstep(-0.4, 3.2, vTerrWorldPos.y);
   roughnessFactor = mix(roughnessFactor, 0.38, shoreWet * 0.65);
+}
+if (uWetness > 0.01) {
+  vec3 rWn = normalize(vTerrWorldNormal);
+  float rPuddle = smoothstep(0.28, 0.72, terrNoise(vTerrWorldPos.xz * 0.018)) * smoothstep(0.72, 0.96, rWn.y);
+  float rRipple = 0.03 * sin(vTerrWorldPos.x * 0.7 + vTerrWorldPos.z * 0.6 + uTime * 11.0);
+  roughnessFactor = mix(roughnessFactor, clamp(0.18 - rPuddle * 0.12 + rRipple, 0.06, 0.24), uWetness);
+}
+if (uSnowBoost > 0.01) {
+  float rSnow = smoothstep(0.56, 0.88, normalize(vTerrWorldNormal).y);
+  roughnessFactor = mix(roughnessFactor, 0.42, rSnow * uSnowBoost * 0.65);
 }`
       )
       .replace(
         '#include <fog_fragment>',
         `{
+  if (uWetness > 0.01) {
+    vec3 Vw = normalize(cameraPosition - vTerrWorldPos);
+    vec3 Nw = normalize(vTerrWorldNormal);
+    float fres = pow(1.0 - max(dot(Vw, Nw), 0.0), 3.0);
+    float puddle = smoothstep(0.28, 0.70, terrNoise(vTerrWorldPos.xz * 0.018)) * smoothstep(0.72, 0.96, Nw.y);
+    float ripple = 0.85 + 0.15 * sin(vTerrWorldPos.x * 0.65 + vTerrWorldPos.z * 0.55 + uTime * 11.0);
+    vec3 wetSpec = mix(vec3(0.24, 0.34, 0.48), vec3(0.58, 0.70, 0.86), fres) * (0.28 + 0.72 * puddle) * ripple;
+    gl_FragColor.rgb += wetSpec * uWetness * (0.35 + 0.75 * fres);
+  }
   vec3 toFrag = vTerrWorldPos - cameraPosition;
   float dist = length(toFrag);
   vec3 viewDir = toFrag / max(0.001, dist);
@@ -427,6 +473,12 @@ if (uBiomeMode != 2.0) {
   float fogAmt = 1.0 - exp(-uHazeDensity * uHazeDensity * dist * dist * altDamp);
   float sunScatter = pow(max(dot(viewDir, uSunDir), 0.0), 6.0) * 0.55;
   vec3 horizonHaze = uHazeColor + vec3(0.30, 0.18, 0.06) * sunScatter;
+  if (uLowMistDensity > 0.01) {
+    float valley = 1.0 - smoothstep(10.0, uLowMistHeight, vTerrWorldPos.y);
+    float mistDist = 1.0 - exp(-dist * 0.00075 * (0.35 + 1.15 * uLowMistDensity));
+    float mistBand = clamp(valley * mistDist * uLowMistDensity, 0.0, 0.92);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, uMistColor, mistBand);
+  }
   gl_FragColor.rgb = mix(gl_FragColor.rgb, horizonHaze, clamp(fogAmt, 0.0, 0.985));
 }`
       );
@@ -450,4 +502,22 @@ export function refreshTerrainMaterialTextures(mat, textures) {
   normTex.needsUpdate = true;
   mat.normalMap = normTex;
   mat.needsUpdate = true;
+}
+
+export function updateTerrainWeather(mat, { weather = 'sunny', theaterId = 'PACIFIC_ATOLL', hazeColor, hazeDensity } = {}) {
+  if (!mat?.userData?.terrainUniforms) return;
+  const u = mat.userData.terrainUniforms;
+  u.uWetness.value = weather === 'rainy' ? 1.0 : 0.0;
+  u.uSnowBoost.value = weather === 'snowy' ? 0.95 : 0.0;
+  u.uLowMistDensity.value =
+    weather === 'foggy' ? 1.0 : weather === 'snowy' ? 0.45 : weather === 'rainy' ? 0.38 : 0.08;
+  u.uLowMistHeight.value = theaterId === 'NORWEGIAN_FJORD' ? 320.0 : 210.0;
+  if (hazeColor !== undefined) {
+    u.uHazeColor.value.setHex(hazeColor);
+    u.uMistColor.value.setHex(hazeColor);
+  }
+  if (hazeDensity !== undefined) {
+    u.uHazeDensity.value = hazeDensity;
+  }
+  mat.envMapIntensity = weather === 'rainy' ? 2.4 : weather === 'snowy' ? 1.25 : 1.0;
 }

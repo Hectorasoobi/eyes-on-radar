@@ -14,6 +14,7 @@ import {
   createTerrainMaterial,
   loadTerrainShaderTextures,
   refreshTerrainMaterialTextures,
+  updateTerrainWeather,
 } from './TerrainShader.js';
 import { CityBuilder } from './CityBuilder.js';
 
@@ -649,6 +650,9 @@ export class MapGenerator {
     this.beaconMesh = null;
     this.terrainMat = null;
     this.runwayMat = null;
+    this.shoulderMat = null;
+    this.activeWeather = 'sunny';
+    this.activeFogConfig = null;
     this.theaterGroup = this._buildTheaterGeometry(id);
     this.root.add(this.theaterGroup);
     this.root.visible = true;
@@ -764,6 +768,7 @@ export class MapGenerator {
         polygonOffsetUnits: -1,
       })
     );
+    this.shoulderMat = shoulderMat;
     const shoulder = new THREE.Mesh(
       new THREE.BoxGeometry(rw.width + 12, 0.2, rw.length + 20),
       shoulderMat
@@ -1105,6 +1110,72 @@ export class MapGenerator {
     }
   }
 
+  setWeather(weather = 'sunny', fogConfig = null) {
+    this.activeWeather = weather;
+    if (fogConfig) this.activeFogConfig = fogConfig;
+
+    const theaterId = this.currentTheaterId || activeTheaterId;
+    const spec = THEATERS[theaterId] || THEATERS.PACIFIC_ATOLL;
+    const hazeColor = this.activeFogConfig?.color ?? spec.fogColor;
+    const hazeDensity = this.activeFogConfig?.density ?? spec.fogDensity;
+
+    if (this.terrainMat) {
+      updateTerrainWeather(this.terrainMat, {
+        weather,
+        theaterId,
+        hazeColor,
+        hazeDensity,
+      });
+    }
+
+    if (this.runwayMat) {
+      if (weather === 'rainy') {
+        this.runwayMat.color.setHex(0x3b424a);
+        this.runwayMat.roughness = 0.08;
+        this.runwayMat.metalness = 0.4;
+        this.runwayMat.envMapIntensity = 2.6;
+      } else if (weather === 'snowy') {
+        this.runwayMat.color.setHex(0x9faab6);
+        this.runwayMat.roughness = 0.42;
+        this.runwayMat.metalness = 0.08;
+        this.runwayMat.envMapIntensity = 1.25;
+      } else if (weather === 'foggy') {
+        this.runwayMat.color.setHex(spec.runwayColor);
+        this.runwayMat.roughness = 0.84;
+        this.runwayMat.metalness = 0.05;
+        this.runwayMat.envMapIntensity = 0.85;
+      } else {
+        this.runwayMat.color.setHex(spec.runwayColor);
+        this.runwayMat.roughness = spec.runwayRoughness;
+        this.runwayMat.metalness = 0.06;
+        this.runwayMat.envMapIntensity = 1.15;
+      }
+      this.runwayMat.needsUpdate = true;
+    }
+
+    if (this.shoulderMat) {
+      if (weather === 'rainy') {
+        this.shoulderMat.color.setHex(0x453e34);
+        this.shoulderMat.roughness = 0.14;
+        this.shoulderMat.metalness = 0.25;
+        this.shoulderMat.envMapIntensity = 2.0;
+      } else if (weather === 'snowy') {
+        this.shoulderMat.color.setHex(0xd6e2ee);
+        this.shoulderMat.roughness = 0.56;
+        this.shoulderMat.metalness = 0.04;
+        this.shoulderMat.envMapIntensity = 1.15;
+      } else {
+        this.shoulderMat.color.setHex(spec.shoulderColor ?? 0x8a7d62);
+        this.shoulderMat.roughness = 0.97;
+        this.shoulderMat.metalness = 0.0;
+        this.shoulderMat.envMapIntensity = 1.0;
+      }
+      this.shoulderMat.needsUpdate = true;
+    }
+
+    this.cityBuilder?.setWeather(weather);
+  }
+
   setRtbGatesVisible(visible) {
     if (this.rtbGatesGroup) {
       this.rtbGatesGroup.visible = Boolean(visible);
@@ -1130,6 +1201,9 @@ export class MapGenerator {
       this.windsockSegments[i].rotation.z =
         -0.06 + Math.sin(elapsed * (2.8 + flutterAmp * 0.9) - i * 0.85) * 0.08 * flutterAmp;
       this.windsockSegments[i].rotation.y = Math.cos(elapsed * 2.2 - i * 0.7) * 0.1 * flutterAmp;
+    }
+    if (this.terrainMat?.userData?.terrainUniforms) {
+      this.terrainMat.userData.terrainUniforms.uTime.value = elapsed;
     }
     if (this.cityBuilder && this.currentTheaterId === 'BOSPHORUS_CITY') {
       this.cityBuilder.update(dt, elapsed, windState, playerPos, explosions);

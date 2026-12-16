@@ -13,9 +13,23 @@ export class AirTargetManager {
     this.scene = scene;
     this.explosions = explosionManager;
     this.targets = [];
+    this.enemyTracers = [];
+    this.enemyTracerGeo = new THREE.BoxGeometry(0.28, 0.28, 5.8);
+    this.enemyTracerMat = new THREE.MeshBasicMaterial({ color: 0xff6b3d });
     this.flakTimer = 1.7;
     this.missionType = MISSION_TYPES.AIR_INTERCEPT;
     this.runwayBreached = false;
+  }
+
+  getNearestBomberDistance(pos) {
+    if (!pos) return 99999;
+    let best = 99999;
+    for (const t of this.targets) {
+      if (!t.alive || t.isFighter) continue;
+      const d = t.position.distanceTo(pos);
+      if (d < best) best = d;
+    }
+    return best;
   }
 
   async spawnSquadron(mission) {
@@ -27,64 +41,114 @@ export class AirTargetManager {
     const cx = mission.targetPos?.x ?? 180;
     const cy = mission.targetAltM ?? 1650;
     const cz = mission.targetPos?.z ?? -900;
+    const b17Liveries = [
+      `${import.meta.env.BASE_URL}textures/liveries/b17_memphis.png`,
+      `${import.meta.env.BASE_URL}textures/liveries/b17_398bg.png`,
+    ];
 
     if (isDefense) {
-      const attackerSlots = [
-        [0, 0, 0],
-        [-220, 35, -240],
-        [220, -25, -260],
-        [0, 65, -520],
+      // 12 Enemy Aircraft: Two staggered 3-ship B-17 V-flights + 6 weaving Spitfire Mk II escorts
+      const slots = [
+        // Vanguard V-Flight
+        { ox: 0, oy: 0, oz: 0, key: 'b17_fortress', name: 'Raider Lead #1', hp: 215, radius: 18, boss: true, fighter: false, liveryIdx: 0 },
+        { ox: -165, oy: 22, oz: -160, key: 'b17_fortress', name: 'Raider Flight #2', hp: 205, radius: 18, boss: false, fighter: false, liveryIdx: 1 },
+        { ox: 165, oy: -18, oz: -165, key: 'b17_fortress', name: 'Raider Flight #3', hp: 205, radius: 18, boss: false, fighter: false, liveryIdx: 0 },
+        // Second Trailing V-Flight
+        { ox: 40, oy: 75, oz: -420, key: 'b17_fortress', name: 'Raider Lead #4', hp: 210, radius: 18, boss: false, fighter: false, liveryIdx: 1 },
+        { ox: -150, oy: 95, oz: -580, key: 'b17_fortress', name: 'Raider Flight #5', hp: 200, radius: 18, boss: false, fighter: false, liveryIdx: 0 },
+        { ox: 190, oy: 65, oz: -590, key: 'b17_fortress', name: 'Raider Flight #6', hp: 200, radius: 18, boss: false, fighter: false, liveryIdx: 1 },
+        // 6 Escort Fighters
+        { ox: -340, oy: 120, oz: 80, key: 'spitfire_mk2', name: 'Escort Spitfire #1', hp: 155, radius: 11, boss: false, fighter: true },
+        { ox: 340, oy: 110, oz: 70, key: 'spitfire_mk2', name: 'Escort Spitfire #2', hp: 155, radius: 11, boss: false, fighter: true },
+        { ox: -420, oy: 165, oz: -260, key: 'spitfire_mk2', name: 'Escort Spitfire #3', hp: 155, radius: 11, boss: false, fighter: true },
+        { ox: 420, oy: 150, oz: -280, key: 'spitfire_mk2', name: 'Escort Spitfire #4', hp: 155, radius: 11, boss: false, fighter: true },
+        { ox: -220, oy: 195, oz: -680, key: 'spitfire_mk2', name: 'Escort Spitfire #5', hp: 160, radius: 11, boss: false, fighter: true },
+        { ox: 220, oy: 185, oz: -700, key: 'spitfire_mk2', name: 'Escort Spitfire #6', hp: 160, radius: 11, boss: false, fighter: true },
       ];
-      for (let i = 0; i < attackerSlots.length; i += 1) {
-        const slot = attackerSlots[i];
-        const mesh = await createHistoricalModel('ww2_bomber', { inFlight: true });
-        const x = cx + slot[0];
-        const y = cy + slot[1];
-        const z = cz + slot[2];
-        mesh.position.set(x, y, z);
+
+      const meshes = await Promise.all(
+        slots.map((sp) =>
+          createHistoricalModel(sp.key, {
+            inFlight: true,
+            liveryUrl: !sp.fighter ? b17Liveries[sp.liveryIdx % b17Liveries.length] : null,
+          })
+        )
+      );
+
+      for (let i = 0; i < slots.length; i += 1) {
+        const sp = slots[i];
+        const mesh = meshes[i];
+        mesh.position.set(cx + sp.ox, cy + sp.oy, cz + sp.oz);
         this.scene.add(mesh);
 
         this.targets.push({
           id: `attacker_${i}`,
-          name: `Raid Bomber #${i + 1}`,
+          name: sp.name,
           isAir: true,
           isWater: false,
-          isBoss: i === 0,
-          isFighter: false,
+          isBoss: sp.boss,
+          isFighter: sp.fighter,
           mesh,
           position: mesh.position,
-          velocity: new THREE.Vector3(0, 0, 44),
-          radius: 16,
-          hp: 210,
-          maxHp: 210,
+          velocity: new THREE.Vector3(0, 0, sp.fighter ? 58 : 44),
+          radius: sp.radius,
+          hp: sp.hp,
+          maxHp: sp.hp,
           alive: true,
           crashing: false,
           crashTimer: 0,
           smokeTimer: 0,
-          mode: 'defense_inbound',
-          cruiseSpeed: 46,
+          contrailTimer: (i % 4) * 0.08,
+          fireCooldown: 1.0 + i * 0.35,
+          mode: sp.fighter ? 'fighter_sweep' : 'defense_inbound',
+          cruiseSpeed: sp.fighter ? 64 : 46,
           yaw: Math.PI,
           pitch: 0,
           bank: 0,
-          maxTurnRate: 0.22,
-          phase: i * 1.3,
+          maxTurnRate: sp.fighter ? 0.44 : 0.22,
+          baseAlt: cy + sp.oy,
+          phase: i * 1.15,
         });
       }
     } else {
-      const bomberSlots = [
-        { ox: 0, oy: 0, oz: 0, key: 'ww2_bomber', name: 'Heavy Bomber #1', hp: 320, radius: 17, boss: true, fighter: false },
-        { ox: -240, oy: 40, oz: 220, key: 'ww2_bomber', name: 'Heavy Bomber #2', hp: 290, radius: 17, boss: false, fighter: false },
-        { ox: 240, oy: -35, oz: 240, key: 'ww2_bomber', name: 'Heavy Bomber #3', hp: 290, radius: 17, boss: false, fighter: false },
-        { ox: -420, oy: 110, oz: -180, key: 'bf109_g14', name: 'Escort Fighter #1', hp: 185, radius: 11, boss: false, fighter: true },
-        { ox: 420, oy: 95, oz: -220, key: 'fw190_a8', name: 'Escort Fighter #2', hp: 195, radius: 11, boss: false, fighter: true },
+      // 15 Enemy Aircraft: Authentic 3x3 WWII Staggered Combat Box (9 B-17 Bombers) + 6 Escort Fighters
+      const combatBoxSlots = [
+        // Box 1: Lead Squadron V
+        { ox: 0, oy: 0, oz: 0, angleOff: 0, radOff: 0, key: 'b17_fortress', name: 'B-17 Lead #1', hp: 310, radius: 18, boss: true, fighter: false, liveryIdx: 0 },
+        { ox: -155, oy: 18, oz: -140, angleOff: -0.11, radOff: -120, key: 'b17_fortress', name: 'B-17 Wing #2', hp: 285, radius: 18, boss: false, fighter: false, liveryIdx: 1 },
+        { ox: 155, oy: 18, oz: -140, angleOff: -0.11, radOff: 120, key: 'b17_fortress', name: 'B-17 Wing #3', hp: 285, radius: 18, boss: false, fighter: false, liveryIdx: 0 },
+        // Box 2: High-Right Squadron V
+        { ox: 260, oy: 120, oz: -320, angleOff: -0.26, radOff: 190, key: 'b17_fortress', name: 'B-17 High #4', hp: 290, radius: 18, boss: false, fighter: false, liveryIdx: 1 },
+        { ox: 120, oy: 135, oz: -460, angleOff: -0.37, radOff: 70, key: 'b17_fortress', name: 'B-17 High #5', hp: 280, radius: 18, boss: false, fighter: false, liveryIdx: 0 },
+        { ox: 400, oy: 110, oz: -460, angleOff: -0.37, radOff: 310, key: 'b17_fortress', name: 'B-17 High #6', hp: 280, radius: 18, boss: false, fighter: false, liveryIdx: 1 },
+        // Box 3: Low-Left Squadron V
+        { ox: -260, oy: -95, oz: -340, angleOff: -0.28, radOff: -190, key: 'b17_fortress', name: 'B-17 Low #7', hp: 290, radius: 18, boss: false, fighter: false, liveryIdx: 0 },
+        { ox: -400, oy: -110, oz: -480, angleOff: -0.39, radOff: -310, key: 'b17_fortress', name: 'B-17 Low #8', hp: 280, radius: 18, boss: false, fighter: false, liveryIdx: 1 },
+        { ox: -120, oy: -85, oz: -480, angleOff: -0.39, radOff: -70, key: 'b17_fortress', name: 'B-17 Low #9', hp: 280, radius: 18, boss: false, fighter: false, liveryIdx: 0 },
+        // 6 High-Cover Spitfire Mk II Escorts
+        { ox: -480, oy: 190, oz: 120, angleOff: 0.08, radOff: -340, key: 'spitfire_mk2', name: 'Escort Spitfire #1', hp: 165, radius: 11, boss: false, fighter: true },
+        { ox: 480, oy: 185, oz: 110, angleOff: 0.08, radOff: 340, key: 'spitfire_mk2', name: 'Escort Spitfire #2', hp: 165, radius: 11, boss: false, fighter: true },
+        { ox: -520, oy: 220, oz: -220, angleOff: -0.18, radOff: -380, key: 'spitfire_mk2', name: 'Escort Spitfire #3', hp: 170, radius: 11, boss: false, fighter: true },
+        { ox: 520, oy: 215, oz: -220, angleOff: -0.18, radOff: 380, key: 'spitfire_mk2', name: 'Escort Spitfire #4', hp: 170, radius: 11, boss: false, fighter: true },
+        { ox: -220, oy: 260, oz: -560, angleOff: -0.45, radOff: -160, key: 'spitfire_mk2', name: 'Escort Spitfire #5', hp: 175, radius: 11, boss: false, fighter: true },
+        { ox: 220, oy: 255, oz: -560, angleOff: -0.45, radOff: 160, key: 'spitfire_mk2', name: 'Escort Spitfire #6', hp: 175, radius: 11, boss: false, fighter: true },
       ];
 
-      for (let i = 0; i < bomberSlots.length; i += 1) {
-        const sp = bomberSlots[i];
-        const mesh = await createHistoricalModel(sp.key, { inFlight: true });
-        const angle = (mission.orbitAngle ?? 1.9) - i * 0.24;
-        const rx = (mission.orbitRadiusX ?? 950) + Math.abs(sp.ox) * 0.6;
-        const rz = (mission.orbitRadiusZ ?? 720) + Math.abs(sp.oz) * 0.5;
+      const meshes = await Promise.all(
+        combatBoxSlots.map((sp) =>
+          createHistoricalModel(sp.key, {
+            inFlight: true,
+            liveryUrl: !sp.fighter ? b17Liveries[sp.liveryIdx % b17Liveries.length] : null,
+          })
+        )
+      );
+
+      for (let i = 0; i < combatBoxSlots.length; i += 1) {
+        const sp = combatBoxSlots[i];
+        const mesh = meshes[i];
+        const angle = (mission.orbitAngle ?? 1.9) + sp.angleOff;
+        const rx = Math.max(240, (mission.orbitRadiusX ?? 950) + sp.radOff);
+        const rz = Math.max(240, (mission.orbitRadiusZ ?? 720) + sp.radOff * 0.72);
         const x = cx + Math.cos(angle) * rx;
         const z = cz + Math.sin(angle) * rz;
         const y = cy + sp.oy;
@@ -108,6 +172,8 @@ export class AirTargetManager {
           crashing: false,
           crashTimer: 0,
           smokeTimer: 0,
+          contrailTimer: (i % 5) * 0.06,
+          fireCooldown: 0.9 + i * 0.25,
           mode: sp.fighter ? 'fighter_sweep' : 'orbit',
           cruiseSpeed: sp.fighter ? 68 : 48,
           yaw: angle + Math.PI / 2,
@@ -153,7 +219,11 @@ export class AirTargetManager {
     for (const t of this.targets) {
       this.scene.remove(t.mesh);
     }
+    for (const tr of this.enemyTracers) {
+      this.scene.remove(tr.mesh);
+    }
     this.targets = [];
+    this.enemyTracers = [];
     this.runwayBreached = false;
   }
 
@@ -278,6 +348,52 @@ export class AirTargetManager {
         if (t.mesh.userData.propeller) {
           t.mesh.userData.propeller.rotation.z += dt * 30;
         }
+
+        // Staggered bomber contrails
+        if (!t.isFighter) {
+          t.contrailTimer = (t.contrailTimer || 0) - dt;
+          if (t.contrailTimer <= 0) {
+            t.contrailTimer = 0.28;
+            this.explosions.spawnSmokePuff(
+              t.mesh.position.clone().add(new THREE.Vector3(0, -0.4, 0)),
+              { onFire: false, color: 0xeef5ff, scale: 0.78 }
+            );
+          }
+        }
+
+        // Red/amber defensive & escort tracer fire toward player within 950m
+        if (playerAircraft && playerAircraft.alive && this.enemyTracers.length < 44) {
+          t.fireCooldown = (t.fireCooldown ?? 1.2) - dt;
+          if (t.fireCooldown <= 0) {
+            const distP = t.mesh.position.distanceTo(playerAircraft.root.position);
+            if (distP < 950) {
+              t.fireCooldown = t.isFighter ? 0.55 + Math.random() * 0.45 : 0.75 + Math.random() * 0.65;
+              const aimErr = (t.isFighter ? 22 : 34);
+              const aimTarget = playerAircraft.root.position
+                .clone()
+                .add(
+                  new THREE.Vector3(
+                    (Math.random() - 0.5) * aimErr,
+                    (Math.random() - 0.5) * aimErr * 0.6,
+                    (Math.random() - 0.5) * aimErr
+                  )
+                );
+              const dir = aimTarget.sub(t.mesh.position).normalize();
+              const trMesh = new THREE.Mesh(this.enemyTracerGeo, this.enemyTracerMat);
+              trMesh.position.copy(t.mesh.position);
+              trMesh.lookAt(t.mesh.position.clone().add(dir));
+              this.scene.add(trMesh);
+              this.enemyTracers.push({
+                mesh: trMesh,
+                vel: dir.multiplyScalar(255),
+                life: 1.4,
+              });
+              eventBus.emit('enemy:gunFired', { distance: distP, isBomber: !t.isFighter });
+            } else {
+              t.fireCooldown = 0.8;
+            }
+          }
+        }
       } else if (t.crashing) {
         t.crashTimer += dt;
         const spin = t.spinDir || 1;
@@ -312,6 +428,22 @@ export class AirTargetManager {
             { scale: 2.3, isWater: ground <= 0.2 }
           );
         }
+      }
+    }
+
+    for (let i = this.enemyTracers.length - 1; i >= 0; i -= 1) {
+      const tr = this.enemyTracers[i];
+      tr.life -= dt;
+      tr.mesh.position.addScaledVector(tr.vel, dt);
+      if (playerAircraft && playerAircraft.alive && tr.mesh.position.distanceTo(playerAircraft.root.position) < 9.5) {
+        playerAircraft.takeDamage(2.5, 'DEFENSIVE_FIRE');
+        this.scene.remove(tr.mesh);
+        this.enemyTracers.splice(i, 1);
+        continue;
+      }
+      if (tr.life <= 0) {
+        this.scene.remove(tr.mesh);
+        this.enemyTracers.splice(i, 1);
       }
     }
 

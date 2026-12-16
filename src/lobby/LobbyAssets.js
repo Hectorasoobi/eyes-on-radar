@@ -7,6 +7,7 @@ import { applyPsxMaterial } from '../vfx/psxPipeline.js';
 import { getPsxTextures, pixelateExistingTexture } from '../vfx/psxTextures.js';
 
 const gltfLoader = new GLTFLoader();
+const fgTexLoader = new THREE.TextureLoader();
 const templateCache = new Map();
 const pendingLoads = new Map();
 const liveryTexCache = new Map();
@@ -683,7 +684,56 @@ export const PAINT_SCHEMES = [
     roughness: 0.92,
     metalness: 0.05,
   },
+  {
+    id: 'fg_squadron',
+    label: 'FGAddon Ace Livery',
+    swatches: ['#4f6246', '#d8b24c'],
+    tint: [0.58, 0.64, 0.48],
+    whitewash: 0.05,
+    roughness: 0.72,
+    metalness: 0.16,
+    fgTextures: {
+      bf109_g14: 'bf109_jg53.png',
+      fw190_a8: 'fw190_jg2.png',
+      ju87_stuka: 'ju87_trop.png',
+      me262_schwalbe: 'me262_kg54.png',
+    },
+  },
+  {
+    id: 'fg_theater',
+    label: 'FGAddon Frontline Camo',
+    swatches: ['#b6996c', '#d5e0eb'],
+    tint: [0.76, 0.74, 0.66],
+    whitewash: 0.25,
+    roughness: 0.84,
+    metalness: 0.08,
+    fgTextures: {
+      bf109_g14: 'bf109_trop.png',
+      fw190_a8: 'fw190_winter.png',
+    },
+  },
 ];
+
+function getFgLiveryTexture(filename, flipY = false) {
+  const cacheKey = `fg_${filename}_${flipY ? 1 : 0}`;
+  if (liveryTexCache.has(cacheKey)) return liveryTexCache.get(cacheKey);
+  const url = `${import.meta.env.BASE_URL}textures/liveries/${filename}`;
+  const tex = fgTexLoader.load(url, (loaded) => {
+    loaded.minFilter = THREE.NearestFilter;
+    loaded.magFilter = THREE.NearestFilter;
+    loaded.generateMipmaps = false;
+    loaded.colorSpace = THREE.SRGBColorSpace;
+    loaded.flipY = flipY;
+    loaded.needsUpdate = true;
+  });
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.flipY = flipY;
+  liveryTexCache.set(cacheKey, tex);
+  return tex;
+}
 
 function createPaintedTexture(origTex, scheme) {
   const cacheKey = `${origTex.uuid}_${scheme.id}`;
@@ -929,8 +979,13 @@ export function applyAircraftLivery(
 
       const origMap = mat.userData._origMap;
       const origColor = mat.userData._origColor;
+      const craftKey = aircraftMesh.userData?.aircraftKey;
+      const fgFile = craftKey && scheme.fgTextures ? scheme.fgTextures[craftKey] : null;
 
-      if (scheme.id === 'standard' || !scheme.tint) {
+      if (fgFile && origMap) {
+        mat.map = getFgLiveryTexture(fgFile, Boolean(origMap.flipY));
+        if (mat.color && origColor) mat.color.copy(origColor);
+      } else if (scheme.id === 'standard' || !scheme.tint) {
         mat.map = origMap;
         if (mat.color && origColor) mat.color.copy(origColor);
       } else if (origMap) {

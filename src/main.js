@@ -9,6 +9,7 @@ import { progression } from './core/progression.js';
 import { preloadAllModels } from './core/assets.js';
 import { InputManager } from './core/input.js';
 import { createSkyAndOcean } from './world/skyAndOcean.js';
+import { WeatherEffects } from './world/WeatherEffects.js';
 import { MapGenerator, preloadAllTheaterHeightmaps, THEATERS } from './world/MapGenerator.js';
 import { createLobbyScene } from './lobby/LobbyScene.js';
 import { renderLobbyScreen } from './lobby/LobbyUI.js';
@@ -72,6 +73,7 @@ const camera = new THREE.PerspectiveCamera(
 
 // --- Core Subsystems ---
 const skyAndOcean = createSkyAndOcean(scene, renderer);
+const weatherEffects = new WeatherEffects(scene);
 const mapGenerator = new MapGenerator(scene, renderer);
 const radarSystem = new RadarSystem();
 const lobby = createLobbyScene(scene, {
@@ -139,15 +141,45 @@ let lastFlapsDown = false;
 
 function applyLobbyFogForWeather(w) {
   if (w === 'rainy') {
-    hangarFog.color.setHex(0x5b6a78);
-    hangarFog.density = 0.0042;
+    hangarFog.color.setHex(0x4b5c6e);
+    hangarFog.density = 0.0046;
+  } else if (w === 'foggy') {
+    hangarFog.color.setHex(0x9aa6b2);
+    hangarFog.density = 0.0068;
   } else if (w === 'snowy') {
     hangarFog.color.setHex(0xbac8d6);
-    hangarFog.density = 0.0034;
+    hangarFog.density = 0.0038;
   } else {
     hangarFog.color.setHex(0xcfa88d);
     hangarFog.density = 0.00105;
   }
+}
+
+const WEATHER_ORDER = ['sunny', 'rainy', 'foggy', 'snowy'];
+const WEATHER_LABELS = {
+  sunny: 'SUNNY GOD RAYS',
+  rainy: 'STORM & HEAVY RAIN',
+  foggy: 'DENSE FOG / DRY HAZE',
+  snowy: 'BLIZZARD SNOW',
+};
+
+function applyLobbyWeather(w) {
+  lobby.setWeather(w);
+  applyLobbyFogForWeather(w);
+  weatherEffects.setWeather(w, 'hangar');
+  psxPipeline.setWeatherPreset(w);
+  sound.setWeatherAmbience(w, 'hangar');
+}
+
+function applyCombatWeather(w, theaterId) {
+  skyAndOcean.setAtmosphere('combat', theaterId, w);
+  const cfg = skyAndOcean.getCurrentFogConfig();
+  combatFog.color.setHex(cfg.color);
+  combatFog.density = cfg.density;
+  mapGenerator.setWeather(w, cfg);
+  weatherEffects.setWeather(w, 'combat', theaterId);
+  psxPipeline.setWeatherPreset(w);
+  sound.setWeatherAmbience(w, 'combat');
 }
 
 // --- Event Bus Wiring ---
@@ -188,6 +220,16 @@ eventBus.on('target:destroyed', ({ target } = {}) => {
 });
 eventBus.on('hud:banner', (payload) => {
   hud.showEventBanner(payload);
+});
+eventBus.on('weather:thunder', ({ delayMs = 350 } = {}) => {
+  setTimeout(() => {
+    if (weather === 'rainy' && (gameState === GAME_STATES.HANGAR || gameState === GAME_STATES.PLAYING)) {
+      sound.playThunder();
+    }
+  }, delayMs);
+});
+eventBus.on('enemy:gunFired', ({ distance = 400, isBomber = false } = {}) => {
+  sound.playEnemyGunFire(distance, isBomber);
 });
 eventBus.on('player:damaged', ({ amount = 15 } = {}) => {
   sound.playAirframeHit();
@@ -396,8 +438,7 @@ const sharedUiHandlers = {
   onSetWeather: (nextWeather) => {
     sound.unlock();
     weather = nextWeather;
-    lobby.setWeather(weather);
-    applyLobbyFogForWeather(weather);
+    applyLobbyWeather(weather);
     refreshCurrentScreen();
   },
   onToggleQuests: () => {
@@ -522,8 +563,8 @@ function enterHangar() {
   tentMap.setVisible(false);
   mapGenerator.setVisible(false);
   lobby.setVisible(true);
-  lobby.setWeather(weather);
-  applyLobbyFogForWeather(weather);
+  weatherEffects.setVisible(true);
+  applyLobbyWeather(weather);
   scene.fog = hangarFog;
 
   lobby.setAircraft(progression.getSelectedAircraft().id);
@@ -543,6 +584,9 @@ function enterRadarRoom() {
   scene.fog = null;
   lobby.setVisible(false);
   mapGenerator.setVisible(false);
+  weatherEffects.setVisible(false);
+  psxPipeline.setLightningFlash(0);
+  skyAndOcean.setLightningFlash(0);
   tentMap.setVisible(true);
   tentMap.setPowerLed(radarSystem.poweredOn);
   cameraRig.setMode('RADAR_VIEW');
@@ -569,10 +613,8 @@ async function startGtaMissionLaunch(contact) {
   mapGenerator.setVisible(true);
 
   const theaterId = contact.theaterId || 'PACIFIC_ATOLL';
-  const tSpec = THEATERS[theaterId] || THEATERS.PACIFIC_ATOLL;
-  combatFog.color.setHex(tSpec.fogColor);
-  combatFog.density = tSpec.fogDensity;
-  skyAndOcean.setAtmosphere('combat', theaterId);
+  weatherEffects.setVisible(true);
+  applyCombatWeather(weather, theaterId);
   scene.fog = combatFog;
   hud.setTheater(theaterId);
   trails.setTheater(theaterId);
@@ -581,6 +623,7 @@ async function startGtaMissionLaunch(contact) {
   renderGtaTransitionOverlay(uiRoot, contact);
   trails.clear();
   await missionManager.prepareMission(contact, (summary) => enterDebrief(summary));
+  applyCombatWeather(weather, theaterId);
   hud.setTheater(theaterId, true);
 
   if (contact.sirenOnStart) {
@@ -609,6 +652,7 @@ function enterCombat() {
   lastGearDown = playerAircraft.gearDown;
   lastFlapsDown = playerAircraft.flapsDown;
   sound.setFlightMode(progression.getSelectedAircraft().id);
+  sound.setWeatherAmbience(weather, 'combat');
   missionManager.activateCombat();
   hud.update(0, {
     aircraft: playerAircraft,
@@ -770,6 +814,7 @@ function animate() {
       input.setEnabled(true);
       sound.playUiClick();
       sound.setFlightMode(progression.getSelectedAircraft().id);
+      sound.setWeatherAmbience(weather, 'combat');
     }
   } else if (gameState === GAME_STATES.PLAYING) {
     if (input.consumePause()) {
@@ -786,12 +831,27 @@ function animate() {
       if (input.consumeCameraCycle()) {
         cycleCameraAndNotify();
       }
+      if (input.consumeWeatherCycle()) {
+        const idx = WEATHER_ORDER.indexOf(weather);
+        weather = WEATHER_ORDER[(idx + 1) % WEATHER_ORDER.length];
+        applyCombatWeather(weather, missionManager.contact?.theaterId || 'PACIFIC_ATOLL');
+        sound.playUiClick();
+        hud.showEventBanner({
+          title: `WEATHER: ${WEATHER_LABELS[weather] || weather.toUpperCase()}`,
+          subtitle: 'PRESS [U] TO CYCLE ENVIRONMENT',
+        });
+      }
       const frameInput = input.getState(missionManager.missionType);
       const cloudDensity = skyAndOcean.sampleCloudDensity(playerAircraft.root.position);
       const windState = skyAndOcean.getWindState(elapsed);
       missionManager.update(dt, elapsed, frameInput, { cloudDensity, windState });
       explosions.update(dt);
       trails.update(dt, elapsed, playerAircraft, missionManager.getActiveTargets(), camera);
+
+      const bomberDist = missionManager.airTargets.getNearestBomberDistance(
+        playerAircraft.root.position
+      );
+      const bomberProximity = bomberDist < 1400 ? Math.max(0, 1 - bomberDist / 1400) : 0;
 
       sound.updateFlightAudio(dt, {
         throttle: playerAircraft.actualThrottle || 0,
@@ -801,6 +861,7 @@ function animate() {
         cloudDensity,
         gLocIntensity: Math.max(playerAircraft.gLocBlackout || 0, playerAircraft.gLocRedout || 0),
         cameraView: cameraRig.flightView,
+        bomberProximity,
       });
       if (playerAircraft.gearDown !== lastGearDown) {
         lastGearDown = playerAircraft.gearDown;
@@ -839,13 +900,26 @@ function animate() {
   }
 
   skyAndOcean.update(dt, elapsed, camera.position, playerAircraft?.root?.position || null);
+  const lightning = weatherEffects.update(
+    dt,
+    elapsed,
+    camera.position,
+    skyAndOcean.getWindState(elapsed)
+  );
+  skyAndOcean.setLightningFlash(lightning);
+  psxPipeline.setLightningFlash(lightning);
+
   camera.getWorldDirection(_camFwd);
   const sunDot = _camFwd.dot(skyAndOcean.sunDirection);
   let sunVis = 0;
   if (sunDot > 0.2) {
     _sunNdc.copy(camera.position).addScaledVector(skyAndOcean.sunDirection, 5000).project(camera);
     const edge = Math.max(Math.abs(_sunNdc.x), Math.abs(_sunNdc.y));
-    sunVis = THREE.MathUtils.smoothstep(sunDot, 0.2, 0.85) * (1 - THREE.MathUtils.smoothstep(edge, 0.7, 1.25));
+    const wAtt = weather === 'rainy' ? 0.12 : weather === 'foggy' ? 0.35 : weather === 'snowy' ? 0.25 : 1.0;
+    sunVis =
+      THREE.MathUtils.smoothstep(sunDot, 0.2, 0.85) *
+      (1 - THREE.MathUtils.smoothstep(edge, 0.7, 1.25)) *
+      wAtt;
   }
   psxPipeline.setSunGlare(_sunNdc.x * 0.5 + 0.5, _sunNdc.y * 0.5 + 0.5, sunVis);
   psxPipeline.render(scene, camera);

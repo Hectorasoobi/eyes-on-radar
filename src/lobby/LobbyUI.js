@@ -46,8 +46,14 @@ const WEATHER_BTNS = [
   {
     id: 'snowy',
     label: 'SNOWY',
-    title: 'Weather: Winter Snow',
+    title: 'Weather: Winter Blizzard',
     svg: `<svg viewBox="0 0 18 18" width="14" height="14" aria-hidden="true"><path d="M9 2v14M3 5.5l12 7M15 5.5l-12 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="9" cy="9" r="1.6" fill="currentColor"/></svg>`,
+  },
+  {
+    id: 'foggy',
+    label: 'FOG',
+    title: 'Weather: Dense Fog / Dry Haze',
+    svg: `<svg viewBox="0 0 18 18" width="14" height="14" aria-hidden="true"><path d="M2.5 6h13M4 9.5h10M2.5 13h11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
   },
 ];
 

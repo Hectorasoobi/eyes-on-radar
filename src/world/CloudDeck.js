@@ -133,17 +133,18 @@ const CLOUD_FRAGMENT_SHADER = /* glsl */ `
     float cosT = dot(viewDir, normalize(uSunDir));
     float density = texel.a;
     float topLit = smoothstep(0.0, 1.0, clamp(vUv.y * 0.7 + vShade * 0.45 - 0.1, 0.0, 1.0));
-    vec3 col = mix(uShadowColor, uSunlitColor * 1.25, topLit);
-    col *= mix(1.0, 0.82, smoothstep(0.55, 0.95, density) * (1.0 - topLit));
-    float edge = 1.0 - smoothstep(0.08, 0.6, density);
-    col += uSunlitColor * clamp(hgPhase(cosT, 0.72) * 0.06, 0.0, 3.0) * edge * 1.6;
-    col += uSunlitColor * max(-cosT, 0.0) * topLit * 0.12;
+    vec3 col = mix(uShadowColor * 0.72, uSunlitColor * 1.55, topLit);
+    col *= mix(1.0, 0.68, smoothstep(0.48, 0.92, density) * (1.0 - topLit));
+    float edge = 1.0 - smoothstep(0.06, 0.58, density);
+    float mie = clamp(hgPhase(cosT, 0.78) * 0.13, 0.0, 4.5);
+    col += uSunlitColor * vec3(1.18, 0.96, 0.72) * mie * edge * 2.6;
+    col += uSunlitColor * max(-cosT, 0.0) * topLit * 0.18;
 
     float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vCamDist * vCamDist);
     col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
     float nearFade = smoothstep(22.0, 120.0, vCamDist);
-    float farFade = 1.0 - smoothstep(10500.0, 14800.0, vCamDist);
+    float farFade = 1.0 - smoothstep(12500.0, 17200.0, vCamDist);
     float alpha = texel.a * uOpacity * nearFade * farFade;
     if (alpha < 0.01) discard;
 
@@ -153,28 +154,28 @@ const CLOUD_FRAGMENT_SHADER = /* glsl */ `
 
 const THEATER_CLOUD_PRESETS = {
   PACIFIC_ATOLL: {
-    sunlit: 0xffe2be,
-    shadow: 0x5d6e8e,
-    opacity: 0.78,
-    densityScale: 1.0,
+    sunlit: 0xffe4b8,
+    shadow: 0x45567c,
+    opacity: 0.84,
+    densityScale: 1.05,
   },
   NORWEGIAN_FJORD: {
-    sunlit: 0xdce7f2,
-    shadow: 0x4a5c70,
-    opacity: 0.86,
-    densityScale: 1.15,
+    sunlit: 0xdde9f5,
+    shadow: 0x3b4d66,
+    opacity: 0.88,
+    densityScale: 1.2,
   },
   EL_ALAMEIN: {
-    sunlit: 0xffebd2,
-    shadow: 0x9a816e,
-    opacity: 0.58,
-    densityScale: 0.72,
+    sunlit: 0xffe8c4,
+    shadow: 0x826854,
+    opacity: 0.66,
+    densityScale: 0.78,
   },
   BOSPHORUS_CITY: {
-    sunlit: 0xffc796,
-    shadow: 0x434d68,
-    opacity: 0.74,
-    densityScale: 0.92,
+    sunlit: 0xffc688,
+    shadow: 0x363e5c,
+    opacity: 0.82,
+    densityScale: 1.0,
   },
 };
 
@@ -184,34 +185,34 @@ export class CloudDeck {
     this.banks = [];
     this.puffBankIdx = [];
     this.puffLocalOffset = [];
-    this.bankCount = 62;
+    this.bankCount = 96;
     this.densityScale = 1.0;
 
     const rng = createRng(194406);
     const totalPuffsList = [];
 
     for (let b = 0; b < this.bankCount; b += 1) {
-      let cx = (rng() * 2 - 1) * 7200;
-      let cz = (rng() * 2 - 1) * 7200;
-      // Keep low-altitude immediate runway climb-out lane relatively clear below 1,050m
+      let cx = (rng() * 2 - 1) * 7600;
+      let cz = (rng() * 2 - 1) * 7600;
+      // Keep low-altitude immediate runway climb-out lane clear below 1,280m
       const distRw = Math.hypot(cx, cz - 5500);
-      const cy = distRw < 1400 ? 1280 + rng() * 1050 : 820 + rng() * 1560;
-      const rx = 320 + rng() * 240;
-      const ry = 105 + rng() * 75;
-      const rz = 260 + rng() * 210;
+      const cy = distRw < 1500 ? 1280 + rng() * 1450 : 750 + rng() * 2150;
+      const rx = 760 + rng() * 640;
+      const ry = 280 + rng() * 250;
+      const rz = 680 + rng() * 580;
 
       const bank = { cx, cy, cz, rx, ry, rz };
       this.banks.push(bank);
 
-      const puffCount = 5 + (b % 2);
+      const puffCount = 5 + (b % 3);
       for (let p = 0; p < puffCount; p += 1) {
-        const lx = (rng() * 2 - 1) * rx * 0.78;
-        const ly = (rng() * 2 - 1) * ry * 0.45;
-        const lz = (rng() * 2 - 1) * rz * 0.78;
-        const sx = 240 + rng() * 220;
-        const sy = 125 + rng() * 105;
-        const shade = THREE.MathUtils.clamp(0.45 + ly / (ry || 1) * 0.45 + (rng() - 0.5) * 0.25, 0, 1);
-        const roll = (rng() - 0.5) * 0.5;
+        const lx = (rng() * 2 - 1) * rx * 0.74;
+        const ly = (rng() * 2 - 1) * ry * 0.48;
+        const lz = (rng() * 2 - 1) * rz * 0.74;
+        const sx = 620 + rng() * 620;
+        const sy = 330 + rng() * 340;
+        const shade = THREE.MathUtils.clamp(0.45 + ly / (ry || 1) * 0.48 + (rng() - 0.5) * 0.25, 0, 1);
+        const roll = (rng() - 0.5) * 0.55;
 
         totalPuffsList.push({
           bankIdx: b,
@@ -294,13 +295,31 @@ export class CloudDeck {
     this.uniforms.uSunDir.value.copy(v).normalize();
   }
 
-  setTheater(theaterId, fogColorHex = 0xb69c8c, fogDensity = 0.00011) {
+  setTheater(theaterId, fogColorHex = 0x9fa8b6, fogDensity = 0.00011, weather = 'sunny') {
     const preset = THEATER_CLOUD_PRESETS[theaterId] || THEATER_CLOUD_PRESETS.PACIFIC_ATOLL;
-    this.uniforms.uSunlitColor.value.setHex(preset.sunlit);
-    this.uniforms.uShadowColor.value.setHex(preset.shadow);
+    let sunlitHex = preset.sunlit;
+    let shadowHex = preset.shadow;
+    let opacity = preset.opacity;
+
+    if (weather === 'rainy') {
+      sunlitHex = 0x8ea0b8;
+      shadowHex = 0x222c3c;
+      opacity = 0.94;
+    } else if (weather === 'foggy') {
+      sunlitHex = theaterId === 'EL_ALAMEIN' ? 0xe6c89e : 0xcad4de;
+      shadowHex = theaterId === 'EL_ALAMEIN' ? 0x9c8264 : 0x6e7b8a;
+      opacity = 0.86;
+    } else if (weather === 'snowy') {
+      sunlitHex = 0xe8f1fa;
+      shadowHex = 0x5c728a;
+      opacity = 0.92;
+    }
+
+    this.uniforms.uSunlitColor.value.setHex(sunlitHex);
+    this.uniforms.uShadowColor.value.setHex(shadowHex);
     this.uniforms.uFogColor.value.setHex(fogColorHex);
     this.uniforms.uFogDensity.value = fogDensity;
-    this.uniforms.uOpacity.value = preset.opacity;
+    this.uniforms.uOpacity.value = opacity;
     this.densityScale = preset.densityScale;
   }
 

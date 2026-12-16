@@ -314,6 +314,7 @@ export class CombatHud {
           <div class="hud-help-row"><span>W / S / A / D</span><strong>Pitch &amp; Roll</strong></div>
           <div class="hud-help-row"><span>MOUSE</span><strong>Instructor Aim</strong></div>
           <div class="hud-help-row"><span>V / C (HOLD)</span><strong>Gunsight Cam / Free Look</strong></div>
+          <div class="hud-help-row"><span>U</span><strong>Cycle Weather Live</strong></div>
           <div class="hud-help-row"><span>Q / E</span><strong>Rudder / Steer</strong></div>
           <div class="hud-help-row"><span>G / F / B</span><strong>Gear / Flaps / Brakes</strong></div>
           <div class="hud-help-row"><span>SPACE / LMB / RMB</span><strong>Fire / Bomb</strong></div>
@@ -710,8 +711,10 @@ export class CombatHud {
           : bestD >= 1000
             ? `${(bestD / 1000).toFixed(1)} KM`
             : `${Math.round(bestD)} M`;
+        const goalTargets = missionManager.killQuota || missionManager.totalTargets;
+        const hitsDone = Math.min(missionManager.destroyedCount, goalTargets);
         objLabel.textContent = 'OBJECTIVE';
-        objDetail.textContent = `${objectiveLabelForMission(missionManager.missionType)} — ${distTxt} ${bearingToCardinal(dx, dz)} [${missionManager.destroyedCount}/${missionManager.totalTargets}]`;
+        objDetail.textContent = `${objectiveLabelForMission(missionManager.missionType)} — ${distTxt} ${bearingToCardinal(dx, dz)} [${hitsDone}/${goalTargets}]`;
         objWrap.classList.remove('is-rtb');
       }
     }
@@ -725,14 +728,13 @@ export class CombatHud {
     }
 
     if (ticketBlue) ticketBlue.style.width = `${hpPct}%`;
-    const remainingFrac =
-      missionManager.totalTargets > 0
-        ? (missionManager.totalTargets - missionManager.destroyedCount) / missionManager.totalTargets
-        : 1;
+    const goalTargets = missionManager.killQuota || missionManager.totalTargets;
+    const remTargets = Math.max(0, goalTargets - missionManager.destroyedCount);
+    const remainingFrac = goalTargets > 0 ? remTargets / goalTargets : 1;
     if (ticketRed) ticketRed.style.width = `${Math.max(0, Math.round(remainingFrac * 100))}%`;
 
     if (tgtEl) {
-      tgtEl.textContent = `${missionManager.totalTargets - missionManager.destroyedCount}/${missionManager.totalTargets}`;
+      tgtEl.textContent = `${remTargets}/${goalTargets}`;
     }
 
     if (timerEl) {

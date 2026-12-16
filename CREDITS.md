@@ -21,8 +21,9 @@
 
 ## 3. Aircraft Models, Cockpit Instruments, Historical Specs & Audio (FlightGear FGAddon)
 - **FlightGear Official FGAddon Aircraft Packages** (`https://svn.code.sf.net/p/flightgear/fgaddon/trunk/Aircraft/`) — **GNU GPL v2+**:
-  - Player 3D `.glb` conversions in `public/models/`: `bf109-g14.glb`, `fw190-a8.glb`, `ju87-stuka.glb`, `do335-pfeil.glb`, `me262-schwalbe.glb` (Detlef Faber, Emmanuel Baranger, Marco Schüle et al.).
-  - 22 transcoded mono `.mp3` SFX in `public/audio/` (`bf109`, `P47`, `Ju-87`, `DO-335`, `ME-262`, `F6F-Hellcat`, `Douglas-Dc3`, `f-14b` — see `AUDIO_CREDITS.md` for full file-by-file log).
+  - Player & Enemy 3D `.glb` conversions in `public/models/`: `bf109-g14.glb`, `fw190-a8.glb`, `ju87-stuka.glb`, `do335-pfeil.glb`, `me262-schwalbe.glb`, `b17-fortress.glb`, `spitfire-mk2.glb` (Detlef Faber, Emmanuel Baranger, Marco Schüle et al.).
+  - 28 transcoded mono `.mp3` SFX in `public/audio/` (`bf109`, `P47`, `Ju-87`, `DO-335`, `ME-262`, `F6F-Hellcat`, `Douglas-Dc3`, `f-14b`, `707`, `B-17`, `Spitfire` — see `AUDIO_CREDITS.md` for full file-by-file log).
+  - 8 historical squadron livery PNGs in `public/textures/liveries/` (`bf109`, `fw190`, `Ju-87`, `ME-262`, `B-17`).
   - 4 analog cockpit dial faces in `public/textures/instruments/`: `asi.png`, `alt.png`, `compass.png`, `attitude.png` (`bf109` & `Spitfire`).
   - Historical engine/aircraft metadata verified from `*-set.xml` definitions.
 

@@ -1055,55 +1055,78 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas 
   }
 
   function setWeather(weather) {
-    currentWeather = ['sunny', 'rainy', 'snowy'].includes(weather) ? weather : 'sunny';
+    currentWeather = ['sunny', 'rainy', 'foggy', 'snowy'].includes(weather) ? weather : 'sunny';
     skyAndOcean.setAtmosphere('hangar', currentWeather);
 
+    // Unified WeatherEffects system handles torrential rain, blizzard snow, mist wisps & lightning
     dustPoints.visible = currentWeather === 'sunny';
-    rainLines.visible = currentWeather === 'rainy';
-    snowPoints.visible = currentWeather === 'snowy';
+    rainLines.visible = false;
+    snowPoints.visible = false;
 
     if (currentWeather === 'rainy') {
-      apronMat.color.setHex(0x525962);
-      apronMat.roughness = 0.24;
-      apronMat.metalness = 0.28;
-      steelPadMat.color.setHex(0x363d45);
-      steelPadMat.roughness = 0.2;
-      steelPadMat.metalness = 0.42;
-      runwayMat.color.setHex(0x363b42);
-      runwayMat.roughness = 0.26;
-      runwayMat.metalness = 0.24;
-      valleyMat.color.setHex(0x3c4d35);
-      seaMat.color.setHex(0x183042);
-      islands.islandMat.color.setHex(0x3e4a3d);
-      psxPipeline?.setBloomStrength(0.48);
-    } else if (currentWeather === 'snowy') {
-      apronMat.color.setHex(0xa8b3bd);
-      apronMat.roughness = 0.86;
+      apronMat.color.setHex(0x404750);
+      apronMat.roughness = 0.08;
+      apronMat.metalness = 0.42;
+      apronMat.envMapIntensity = 2.8;
+      steelPadMat.color.setHex(0x282f37);
+      steelPadMat.roughness = 0.06;
+      steelPadMat.metalness = 0.62;
+      steelPadMat.envMapIntensity = 3.0;
+      runwayMat.color.setHex(0x2c3239);
+      runwayMat.roughness = 0.1;
+      runwayMat.metalness = 0.36;
+      runwayMat.envMapIntensity = 2.6;
+      valleyMat.color.setHex(0x364430);
+      seaMat.color.setHex(0x102232);
+      islands.islandMat.color.setHex(0x354035);
+    } else if (currentWeather === 'foggy') {
+      apronMat.color.setHex(0x70767d);
+      apronMat.roughness = 0.84;
       apronMat.metalness = 0.06;
-      steelPadMat.color.setHex(0x646f7a);
+      apronMat.envMapIntensity = 0.85;
+      steelPadMat.color.setHex(0x464e56);
       steelPadMat.roughness = 0.72;
-      steelPadMat.metalness = 0.16;
-      runwayMat.color.setHex(0x7c8690);
-      runwayMat.roughness = 0.88;
-      runwayMat.metalness = 0.05;
-      valleyMat.color.setHex(0xc2ced9);
-      seaMat.color.setHex(0x284d6b);
-      islands.islandMat.color.setHex(0x9fb0bf);
-      psxPipeline?.setBloomStrength(0.3);
+      steelPadMat.metalness = 0.2;
+      steelPadMat.envMapIntensity = 0.9;
+      runwayMat.color.setHex(0x4a5056);
+      runwayMat.roughness = 0.86;
+      runwayMat.metalness = 0.06;
+      runwayMat.envMapIntensity = 0.85;
+      valleyMat.color.setHex(0x556250);
+      seaMat.color.setHex(0x203a4e);
+      islands.islandMat.color.setHex(0x525d56);
+    } else if (currentWeather === 'snowy') {
+      apronMat.color.setHex(0xb4c0cb);
+      apronMat.roughness = 0.58;
+      apronMat.metalness = 0.06;
+      apronMat.envMapIntensity = 1.25;
+      steelPadMat.color.setHex(0x6e7b88);
+      steelPadMat.roughness = 0.54;
+      steelPadMat.metalness = 0.18;
+      steelPadMat.envMapIntensity = 1.25;
+      runwayMat.color.setHex(0x8a95a0);
+      runwayMat.roughness = 0.62;
+      runwayMat.metalness = 0.06;
+      runwayMat.envMapIntensity = 1.2;
+      valleyMat.color.setHex(0xd2dde8);
+      seaMat.color.setHex(0x224462);
+      islands.islandMat.color.setHex(0xb4c4d4);
     } else {
       apronMat.color.setHex(0x7d8287);
       apronMat.roughness = 0.92;
       apronMat.metalness = 0.04;
+      apronMat.envMapIntensity = 1.0;
       steelPadMat.color.setHex(0x4c545c);
       steelPadMat.roughness = 0.78;
       steelPadMat.metalness = 0.22;
+      steelPadMat.envMapIntensity = 1.0;
       runwayMat.color.setHex(0x4c5157);
       runwayMat.roughness = 0.92;
       runwayMat.metalness = 0.05;
+      runwayMat.envMapIntensity = 1.0;
       valleyMat.color.setHex(0x526741);
       seaMat.color.setHex(0x1b4566);
       islands.islandMat.color.setHex(0x52614d);
-      psxPipeline?.setBloomStrength(0.34);
     }
   }
 

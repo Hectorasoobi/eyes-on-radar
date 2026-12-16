@@ -34,6 +34,29 @@ All in-game aircraft engines, weaponry, mechanical SFX, airflow, and explosion r
 | `bomb_whistle.mp3` | 19.6 KB | `F6F-Hellcat/Sounds/missile.wav` | trimmed to 1.60 s | Falling bomb ordnance release whistle |
 | `flaps.mp3` | 16.0 KB | `bf109/Sounds/flaps.wav` | trimmed to 1.30 s | Flaps toggle (`[V]`) actuator |
 | `airframe_hit.mp3` | 8.3 KB | `Ju-87/Sounds/airframe-torsion.wav` | trimmed to 0.65 s | Player airframe impact / flak hit crunch |
+| `rain_storm.mp3` | 20.2 KB | `707/Sounds/rain.wav` | 8.0 s loop | Torrential storm rain ambience (Lobby & Flight `RAINY` weather) |
+| `thunder.mp3` | 36.1 KB | `f-14b/Sounds/aircraft-explode.wav` | 3.6 s (down-pitched & echoed) | Distant rolling thunderclap synced to storm lightning flashes |
+| `blizzard_wind.mp3` | 39.7 KB | `Douglas-Dc3/Sounds/Vent.wav` | 8.0 s loop | Howling winter blizzard wind ambience (`SNOWY` weather) |
+| `bomber_drone.mp3` | 20.5 KB | `B-17/Sounds/running.wav` | 7.0 s loop | Heavy multi-engine B-17 formation drone (proximity modulated) |
+| `gun_spitfire.mp3` | 12.5 KB | `Spitfire/Sounds/gunfire_1.wav` | 1.2 s | Enemy Spitfire Mk II wing machine gun fire |
+| `gun_b17.mp3` | 6.2 KB | `B-17/Sounds/gunfire.wav` | 1.2 s | Enemy B-17 defensive waist/tail turret gunfire |
+
+---
+
+## Historical Squadron Livery Textures (`public/textures/liveries/`)
+
+Resized to `256px` crisp PS1 nearest-neighbor PNGs from FlightGear FGAddon under GNU GPLv2+:
+
+| Output File (`public/textures/liveries/`) | Size | FGAddon Source Path | Used By |
+|---|---:|---|---|
+| `bf109_jg53.png` | 56.3 KB | `bf109/Models/Liveries/bf109g2.png` | Bf 109 G-14 (`FGAddon Ace Livery`) |
+| `bf109_trop.png` | 55.0 KB | `bf109/Models/Liveries/bf109g3.png` | Bf 109 G-14 (`FGAddon Frontline Camo`) |
+| `fw190_jg2.png` | 120.8 KB | `fw190/Models/Liveries/fw190-1b.png` | Fw 190 A-8 (`FGAddon Ace Livery`) |
+| `fw190_winter.png` | 90.5 KB | `fw190/Models/Liveries/fw190-1d.png` | Fw 190 A-8 (`FGAddon Frontline Camo`) |
+| `ju87_trop.png` | 119.5 KB | `Ju-87/Models/Liveries/2048x2048/S2+HU.png` | Ju 87 B-2 Stuka (`FGAddon Ace Livery`) |
+| `me262_kg54.png` | 72.6 KB | `ME-262/Models/Liveries/2048x2048/KG54.png` | Me 262 A-1a (`FGAddon Ace Livery`) |
+| `b17_memphis.png` | 79.2 KB | `B-17/Models/Liveries/2048x2048/Memphis-Belle.png` | B-17 Flying Fortress Combat Box Lead/Wing |
+| `b17_398bg.png` | 131.5 KB | `B-17/Models/Liveries/2048x2048/398bg.png` | B-17 Flying Fortress Combat Box Alt Wing |
 
 ---
 

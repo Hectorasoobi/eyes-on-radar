@@ -14,6 +14,7 @@ export class InputManager {
     this.cameraCycleQueued = false;
     this.helpToggleQueued = false;
     this.instrumentsToggleQueued = false;
+    this.weatherCycleQueued = false;
     this.rtbConfirmQueued = false;
     this.wheelThrottleDelta = 0;
 
@@ -61,7 +62,7 @@ export class InputManager {
             'ControlRight',
           ].includes(e.code) ||
           (e.ctrlKey &&
-            ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyF', 'KeyG', 'KeyV', 'KeyC'].includes(e.code))
+            ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyF', 'KeyG', 'KeyV', 'KeyC', 'KeyU'].includes(e.code))
         ) {
           e.preventDefault();
         }
@@ -76,6 +77,7 @@ export class InputManager {
         if (e.code === 'KeyV' && this.enabled) this.cameraCycleQueued = true;
         if (e.code === 'KeyH' && this.enabled) this.helpToggleQueued = true;
         if (e.code === 'KeyI' && this.enabled) this.instrumentsToggleQueued = true;
+        if (e.code === 'KeyU' && this.enabled) this.weatherCycleQueued = true;
         if (e.code === 'Enter' && this.enabled) this.rtbConfirmQueued = true;
       }
       this.keys.add(e.code);
@@ -101,6 +103,7 @@ export class InputManager {
     this.cameraCycleQueued = false;
     this.helpToggleQueued = false;
     this.instrumentsToggleQueued = false;
+    this.weatherCycleQueued = false;
     this.rtbConfirmQueued = false;
     this.wheelThrottleDelta = 0;
     this.freeLookDeltaX = 0;
@@ -293,6 +296,12 @@ export class InputManager {
     return was;
   }
 
+  consumeWeatherCycle() {
+    const was = this.weatherCycleQueued;
+    this.weatherCycleQueued = false;
+    return was;
+  }
+
   setEnabled(enabled) {
     this.enabled = enabled;
     if (enabled && document.activeElement instanceof HTMLElement) {
@@ -385,6 +394,7 @@ export class InputManager {
     this.cameraCycleQueued = false;
     this.helpToggleQueued = false;
     this.instrumentsToggleQueued = false;
+    this.weatherCycleQueued = false;
     this.rtbConfirmQueued = false;
 
     const primaryTap = this.primaryTapQueued;

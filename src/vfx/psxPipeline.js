@@ -141,13 +141,57 @@ const BLOOM_BLUR_V_SHADER = /* glsl */ `
   }
 `;
 
+const GODRAY_FRAGMENT_SHADER = /* glsl */ `
+  uniform sampler2D tDiffuse;
+  uniform vec2 uSunScreenPos;
+  uniform float uSunVisible;
+  uniform float uGodRayStrength;
+  uniform vec3 uRayColor;
+  uniform float uAspect;
+  varying vec2 vUv;
+
+  void main() {
+    if (uSunVisible <= 0.005 || uGodRayStrength <= 0.005) {
+      gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+      return;
+    }
+
+    vec2 delta = (vUv - uSunScreenPos) * (0.94 / 32.0);
+    vec2 uv = vUv;
+    float decay = 1.0;
+    vec3 accum = vec3(0.0);
+
+    for (int i = 0; i < 32; i++) {
+      uv -= delta;
+      vec3 s = texture2D(tDiffuse, clamp(uv, 0.002, 0.998)).rgb;
+      float lum = max(s.r, max(s.g, s.b));
+      float mask = smoothstep(0.46, 1.25, lum);
+      accum += s * mask * decay * 0.048;
+      decay *= 0.948;
+    }
+
+    float radialDist = length((vUv - uSunScreenPos) * vec2(uAspect, 1.0));
+    float falloff = exp(-radialDist * 0.95);
+    vec3 rays = accum * uRayColor * uGodRayStrength * uSunVisible * falloff;
+    gl_FragColor = vec4(min(rays, vec3(2.6)), 1.0);
+  }
+`;
+
 const POST_FRAGMENT_SHADER = /* glsl */ `
   uniform sampler2D tDiffuse;
   uniform sampler2D tBloom;
+  uniform sampler2D tGodRays;
   uniform vec2 uLowRes;
   uniform float uColorSteps;
   uniform float uDitherStrength;
   uniform float uBloomStrength;
+  uniform float uGodRayIntensity;
+  uniform float uLightningFlash;
+  uniform float uGradeSat;
+  uniform float uGradeContrast;
+  uniform vec3 uShadowTint;
+  uniform vec3 uHighlightTint;
+  uniform float uSunGlareBoost;
   uniform float uApplyPsx;
   uniform vec2 uSunScreenPos;
   uniform float uSunVisible;
@@ -177,24 +221,27 @@ const POST_FRAGMENT_SHADER = /* glsl */ `
   }
 
   void main() {
-    vec3 hdr = texture2D(tDiffuse, vUv).rgb + texture2D(tBloom, vUv).rgb * uBloomStrength;
+    vec3 hdr = texture2D(tDiffuse, vUv).rgb
+      + texture2D(tBloom, vUv).rgb * uBloomStrength
+      + texture2D(tGodRays, vUv).rgb * uGodRayIntensity
+      + vec3(0.72, 0.85, 1.12) * uLightningFlash;
     gl_FragColor = vec4(hdr, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
 
     vec3 col = gl_FragColor.rgb;
-    // 1940s Kodachrome filmic balance + sun glare before dithering
+    // 10x Hyper-Cinematic Kodachrome grading + sun glare + god ray bloom harmony
     float gl = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = mix(vec3(gl), col, 1.10);
-    col = mix(col, smoothstep(vec3(0.0), vec3(1.0), col), 0.16);
-    col *= mix(vec3(0.94, 0.98, 1.06), vec3(1.05, 1.0, 0.92), smoothstep(0.15, 0.75, gl));
-    col = max(col - 0.012, 0.0) * 1.012;
+    col = mix(vec3(gl), col, uGradeSat);
+    col = mix(col, smoothstep(vec3(0.0), vec3(1.0), col), uGradeContrast);
+    col *= mix(uShadowTint, uHighlightTint, smoothstep(0.14, 0.78, gl));
+    col = max(col - 0.014, 0.0) * 1.015;
     if (uSunVisible > 0.001) {
       vec2 sd = (vUv - uSunScreenPos) * vec2(uAspect, 1.0);
       float r = length(sd);
-      float glare = exp(-r * 9.0) * 0.22 + exp(-r * 2.6) * 0.17 + exp(-abs(sd.y) * 60.0) * exp(-abs(sd.x) * 3.0) * 0.18;
-      col += vec3(1.0, 0.82, 0.56) * glare * uSunVisible;
-      col = mix(col, col * vec3(1.03, 0.99, 0.93) + vec3(0.025, 0.015, 0.0), uSunVisible * 0.35);
+      float glare = exp(-r * 7.5) * 0.34 + exp(-r * 2.0) * 0.26 + exp(-abs(sd.y) * 46.0) * exp(-abs(sd.x) * 2.2) * 0.30;
+      col += vec3(1.0, 0.80, 0.46) * glare * uSunVisible * uSunGlareBoost;
+      col = mix(col, col * vec3(1.06, 0.99, 0.90) + vec3(0.04, 0.022, 0.0), uSunVisible * 0.42 * min(1.0, uSunGlareBoost));
     }
     col = clamp(col, 0.0, 1.0);
 
@@ -220,7 +267,8 @@ export class PsxRenderPipeline {
     this.modeKey = 'ps1_450p';
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.jitterEnabled = !this.reducedMotion;
-    this.bloomStrength = 0.30;
+    this.bloomStrength = 0.38;
+    this.godRayActive = 1.15;
 
     this.width = window.innerWidth;
     this.height = window.innerHeight;
@@ -258,6 +306,13 @@ export class PsxRenderPipeline {
       type: rtType,
       depthBuffer: false,
     });
+    this.godRayTarget = new THREE.WebGLRenderTarget(180, 112, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      generateMipmaps: false,
+      type: rtType,
+      depthBuffer: false,
+    });
 
     this.postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     const quadGeo = new THREE.PlaneGeometry(2, 2);
@@ -266,7 +321,7 @@ export class PsxRenderPipeline {
     this.bloomExtractUniforms = {
       tDiffuse: { value: this.psxTarget.texture },
       uTexelSize: { value: new THREE.Vector2(1 / 180, 1 / 112) },
-      uThreshold: { value: 1.28 },
+      uThreshold: { value: 1.15 },
     };
     this.bloomExtractScene.add(
       new THREE.Mesh(
@@ -301,14 +356,45 @@ export class PsxRenderPipeline {
       )
     );
 
+    this.godRayScene = new THREE.Scene();
+    this.godRayUniforms = {
+      tDiffuse: { value: this.psxTarget.texture },
+      uSunScreenPos: { value: new THREE.Vector2(0.5, 0.5) },
+      uSunVisible: { value: 0 },
+      uGodRayStrength: { value: 1.65 },
+      uRayColor: { value: new THREE.Color(1.0, 0.78, 0.42) },
+      uAspect: { value: 1 },
+    };
+    this.godRayScene.add(
+      new THREE.Mesh(
+        quadGeo,
+        new THREE.ShaderMaterial({
+          vertexShader: POST_VERTEX_SHADER,
+          fragmentShader: GODRAY_FRAGMENT_SHADER,
+          uniforms: this.godRayUniforms,
+          depthTest: false,
+          depthWrite: false,
+          toneMapped: false,
+        })
+      )
+    );
+
     this.postScene = new THREE.Scene();
     this.postUniforms = {
       tDiffuse: { value: this.psxTarget.texture },
       tBloom: { value: this.bloomTargetB.texture },
+      tGodRays: { value: this.godRayTarget.texture },
       uLowRes: { value: new THREE.Vector2(this.lowWidth, this.lowHeight) },
       uColorSteps: { value: PSX_PRESETS.ps1_450p.colorSteps },
       uDitherStrength: { value: PSX_PRESETS.ps1_450p.ditherStrength },
       uBloomStrength: { value: this.bloomStrength },
+      uGodRayIntensity: { value: 0.0 },
+      uLightningFlash: { value: 0.0 },
+      uGradeSat: { value: 1.28 },
+      uGradeContrast: { value: 0.24 },
+      uShadowTint: { value: new THREE.Vector3(0.86, 0.94, 1.12) },
+      uHighlightTint: { value: new THREE.Vector3(1.10, 1.01, 0.86) },
+      uSunGlareBoost: { value: 1.65 },
       uApplyPsx: { value: 1.0 },
       uSunScreenPos: { value: new THREE.Vector2(0.5, 0.5) },
       uSunVisible: { value: 0 },
@@ -336,8 +422,54 @@ export class PsxRenderPipeline {
   }
 
   setSunGlare(x, y, vis) {
+    const v = Math.max(0, Math.min(1, vis));
     this.postUniforms.uSunScreenPos.value.set(x, y);
-    this.postUniforms.uSunVisible.value = Math.max(0, Math.min(1, vis));
+    this.postUniforms.uSunVisible.value = v;
+    this.godRayUniforms.uSunScreenPos.value.set(x, y);
+    this.godRayUniforms.uSunVisible.value = v;
+  }
+
+  setLightningFlash(intensity) {
+    this.postUniforms.uLightningFlash.value = Math.max(0, Math.min(1.4, intensity));
+  }
+
+  setWeatherPreset(weather = 'sunny') {
+    if (weather === 'rainy') {
+      this.setBloomStrength(0.44);
+      this.godRayActive = 0.0;
+      this.postUniforms.uGradeSat.value = 0.94;
+      this.postUniforms.uGradeContrast.value = 0.26;
+      this.postUniforms.uShadowTint.value.set(0.80, 0.92, 1.10);
+      this.postUniforms.uHighlightTint.value.set(0.94, 1.0, 1.08);
+      this.postUniforms.uSunGlareBoost.value = 0.22;
+    } else if (weather === 'foggy') {
+      this.setBloomStrength(0.26);
+      this.godRayActive = 0.28;
+      this.godRayUniforms.uGodRayStrength.value = 0.85;
+      this.postUniforms.uGradeSat.value = 0.90;
+      this.postUniforms.uGradeContrast.value = 0.16;
+      this.postUniforms.uShadowTint.value.set(0.92, 0.95, 1.0);
+      this.postUniforms.uHighlightTint.value.set(1.03, 0.99, 0.93);
+      this.postUniforms.uSunGlareBoost.value = 0.45;
+    } else if (weather === 'snowy') {
+      this.setBloomStrength(0.32);
+      this.godRayActive = 0.18;
+      this.godRayUniforms.uGodRayStrength.value = 0.7;
+      this.postUniforms.uGradeSat.value = 0.98;
+      this.postUniforms.uGradeContrast.value = 0.22;
+      this.postUniforms.uShadowTint.value.set(0.84, 0.94, 1.12);
+      this.postUniforms.uHighlightTint.value.set(0.95, 0.99, 1.08);
+      this.postUniforms.uSunGlareBoost.value = 0.4;
+    } else {
+      this.setBloomStrength(0.38);
+      this.godRayActive = 1.15;
+      this.godRayUniforms.uGodRayStrength.value = 1.65;
+      this.postUniforms.uGradeSat.value = 1.28;
+      this.postUniforms.uGradeContrast.value = 0.24;
+      this.postUniforms.uShadowTint.value.set(0.86, 0.94, 1.12);
+      this.postUniforms.uHighlightTint.value.set(1.10, 1.01, 0.86);
+      this.postUniforms.uSunGlareBoost.value = 1.65;
+    }
   }
 
   _applyPreset() {
@@ -377,6 +509,7 @@ export class PsxRenderPipeline {
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
     this.postUniforms.uAspect.value = this.width / this.height;
+    this.godRayUniforms.uAspect.value = this.width / this.height;
     const preset = PSX_PRESETS[this.modeKey] || PSX_PRESETS.ps1_450p;
 
     if (this.modeKey === 'modern_hd') {
@@ -393,9 +526,11 @@ export class PsxRenderPipeline {
       const bh = Math.max(64, Math.round(hdH * 0.25));
       this.bloomTargetA.setSize(bw, bh);
       this.bloomTargetB.setSize(bw, bh);
+      this.godRayTarget.setSize(bw, bh);
       this.bloomExtractUniforms.uTexelSize.value.set(1 / bw, 1 / bh);
       this.bloomBlurUniforms.uTexelSize.value.set(1 / bw, 1 / bh);
       this.bloomExtractUniforms.tDiffuse.value = this.hdTarget.texture;
+      this.godRayUniforms.tDiffuse.value = this.hdTarget.texture;
       this.postUniforms.tDiffuse.value = this.hdTarget.texture;
       PSX_SHARED_UNIFORMS.uPsxJitter.value = 0.0;
       return;
@@ -415,9 +550,11 @@ export class PsxRenderPipeline {
     const bh = Math.max(60, Math.round(lowH * 0.35));
     this.bloomTargetA.setSize(bw, bh);
     this.bloomTargetB.setSize(bw, bh);
+    this.godRayTarget.setSize(bw, bh);
     this.bloomExtractUniforms.uTexelSize.value.set(1 / bw, 1 / bh);
     this.bloomBlurUniforms.uTexelSize.value.set(1 / bw, 1 / bh);
     this.bloomExtractUniforms.tDiffuse.value = this.psxTarget.texture;
+    this.godRayUniforms.tDiffuse.value = this.psxTarget.texture;
     this.postUniforms.tDiffuse.value = this.psxTarget.texture;
 
     this.postUniforms.uLowRes.value.set(lowW, lowH);
@@ -441,6 +578,14 @@ export class PsxRenderPipeline {
 
       this.renderer.setRenderTarget(this.bloomTargetB);
       this.renderer.render(this.bloomBlurScene, this.postCam);
+    }
+
+    if (this.godRayActive > 0.01 && this.godRayUniforms.uSunVisible.value > 0.01) {
+      this.renderer.setRenderTarget(this.godRayTarget);
+      this.renderer.render(this.godRayScene, this.postCam);
+      this.postUniforms.uGodRayIntensity.value = this.godRayActive;
+    } else {
+      this.postUniforms.uGodRayIntensity.value = 0.0;
     }
 
     this.renderer.setRenderTarget(null);

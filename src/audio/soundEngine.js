@@ -90,6 +90,14 @@ export class SoundEngine {
     this.stallSoundId = null;
     this.rollHowl = null;
     this.rollSoundId = null;
+    this.rainHowl = null;
+    this.rainSoundId = null;
+    this.blizzardHowl = null;
+    this.blizzardSoundId = null;
+    this.bomberDroneHowl = null;
+    this.bomberDroneSoundId = null;
+    this.activeWeather = 'sunny';
+    this.lastEnemyGunTime = 0;
     this.starterPlayedForSortie = false;
 
     // Smoothed modulation state
@@ -98,6 +106,7 @@ export class SoundEngine {
     this.smoothWindVol = 0;
     this.smoothStallVol = 0;
     this.smoothRollVol = 0;
+    this.smoothBomberDroneVol = 0;
 
     // Web Audio Mastering Chain (low-shelf warmth, presence, G-LOC filter, soft compressor)
     this.masterWired = false;
@@ -119,6 +128,9 @@ export class SoundEngine {
       'bomb_whistle.mp3',
       'flaps.mp3',
       'airframe_hit.mp3',
+      'thunder.mp3',
+      'gun_spitfire.mp3',
+      'gun_b17.mp3',
     ].forEach((file) => this._getHowl(file, false));
   }
 
@@ -195,8 +207,10 @@ export class SoundEngine {
     if (firstUnlock && this.mode !== 'stopped' && this.engineSoundId === null) {
       if (this.mode === 'lobby') {
         this._startEngineForLobby(this.activeAircraftId);
+        this.setWeatherAmbience(this.activeWeather, 'hangar');
       } else if (this.mode === 'flight') {
         this._startFlightLoops(this.activeAircraftId);
+        this.setWeatherAmbience(this.activeWeather, 'combat');
       }
     }
   }
@@ -262,9 +276,75 @@ export class SoundEngine {
       this.rollHowl.stop(this.rollSoundId);
       this.rollSoundId = null;
     }
+    if (this.bomberDroneHowl && this.bomberDroneSoundId !== null) {
+      this.bomberDroneHowl.stop(this.bomberDroneSoundId);
+      this.bomberDroneSoundId = null;
+    }
     this.smoothWindVol = 0;
     this.smoothStallVol = 0;
     this.smoothRollVol = 0;
+    this.smoothBomberDroneVol = 0;
+  }
+
+  _stopWeatherAmbience() {
+    if (this.rainHowl && this.rainSoundId !== null) {
+      this.rainHowl.stop(this.rainSoundId);
+      this.rainSoundId = null;
+    }
+    if (this.blizzardHowl && this.blizzardSoundId !== null) {
+      this.blizzardHowl.stop(this.blizzardSoundId);
+      this.blizzardSoundId = null;
+    }
+  }
+
+  setWeatherAmbience(weather = 'sunny', mode = 'combat') {
+    this.activeWeather = weather;
+    if (!this.unlocked) return;
+    this._ensureMasteringChain();
+
+    if (weather === 'rainy') {
+      if (this.blizzardHowl && this.blizzardSoundId !== null) {
+        this._fadeOutEngine(this.blizzardHowl, this.blizzardSoundId, 260);
+        this.blizzardSoundId = null;
+      }
+      if (!this.rainHowl) this.rainHowl = this._getHowl('rain_storm.mp3', true);
+      const targetVol = mode === 'hangar' ? 0.24 : 0.30;
+      if (this.rainSoundId === null) {
+        this.rainSoundId = this.rainHowl.play();
+        this.rainHowl.volume(0, this.rainSoundId);
+        this.rainHowl.fade(0, targetVol, 400, this.rainSoundId);
+      } else {
+        this.rainHowl.fade(this.rainHowl.volume(this.rainSoundId) ?? 0, targetVol, 300, this.rainSoundId);
+      }
+    } else if (weather === 'snowy') {
+      if (this.rainHowl && this.rainSoundId !== null) {
+        this._fadeOutEngine(this.rainHowl, this.rainSoundId, 260);
+        this.rainSoundId = null;
+      }
+      if (!this.blizzardHowl) this.blizzardHowl = this._getHowl('blizzard_wind.mp3', true);
+      const targetVol = mode === 'hangar' ? 0.22 : 0.28;
+      if (this.blizzardSoundId === null) {
+        this.blizzardSoundId = this.blizzardHowl.play();
+        this.blizzardHowl.volume(0, this.blizzardSoundId);
+        this.blizzardHowl.fade(0, targetVol, 400, this.blizzardSoundId);
+      } else {
+        this.blizzardHowl.fade(
+          this.blizzardHowl.volume(this.blizzardSoundId) ?? 0,
+          targetVol,
+          300,
+          this.blizzardSoundId
+        );
+      }
+    } else {
+      if (this.rainHowl && this.rainSoundId !== null) {
+        this._fadeOutEngine(this.rainHowl, this.rainSoundId, 320);
+        this.rainSoundId = null;
+      }
+      if (this.blizzardHowl && this.blizzardSoundId !== null) {
+        this._fadeOutEngine(this.blizzardHowl, this.blizzardSoundId, 320);
+        this.blizzardSoundId = null;
+      }
+    }
   }
 
   _startFlightLoops(aircraftId) {
@@ -307,6 +387,12 @@ export class SoundEngine {
       this.rollSoundId = this.rollHowl.play();
       this.rollHowl.volume(0, this.rollSoundId);
     }
+
+    if (!this.bomberDroneHowl) this.bomberDroneHowl = this._getHowl('bomber_drone.mp3', true);
+    if (this.bomberDroneSoundId === null) {
+      this.bomberDroneSoundId = this.bomberDroneHowl.play();
+      this.bomberDroneHowl.volume(0, this.bomberDroneSoundId);
+    }
   }
 
   // Smooth per-aircraft engine idle loop for the Lobby Hangar
@@ -339,6 +425,7 @@ export class SoundEngine {
       this.engineSoundId = null;
     }
     this._stopAuxFlightLoops();
+    this._stopWeatherAmbience();
   }
 
   // Exponentially smoothed pitch/volume modulation every frame during combat
@@ -352,6 +439,7 @@ export class SoundEngine {
       cloudDensity = 0,
       gLocIntensity = 0,
       cameraView = 'CHASE',
+      bomberProximity = 0,
     } = {}
   ) {
     if (this.mode !== 'flight' || !this.unlocked || !this.engineHowl || this.engineSoundId === null) {
@@ -421,6 +509,14 @@ export class SoundEngine {
     if (this.rollHowl && this.rollSoundId !== null) {
       this.rollHowl.volume(this.smoothRollVol, this.rollSoundId);
       this.rollHowl.rate(0.78 + Math.min(1, iasKmh / 180) * 0.45, this.rollSoundId);
+    }
+
+    // Heavy multi-engine B-17 bomber drone scales with proximity to combat box
+    const targetDroneVol = Math.max(0, Math.min(1, bomberProximity)) * 0.28;
+    this.smoothBomberDroneVol += (targetDroneVol - this.smoothBomberDroneVol) * alpha;
+    if (this.bomberDroneHowl && this.bomberDroneSoundId !== null) {
+      this.bomberDroneHowl.volume(this.smoothBomberDroneVol, this.bomberDroneSoundId);
+      this.bomberDroneHowl.rate(0.94, this.bomberDroneSoundId);
     }
   }
 
@@ -529,6 +625,26 @@ export class SoundEngine {
     const sid = howl.play();
     howl.volume(0.48, sid);
     howl.rate(0.94 + Math.random() * 0.14, sid);
+  }
+
+  playThunder() {
+    if (this.muted || !this.unlocked) return;
+    const howl = this._getHowl('thunder.mp3', false);
+    const sid = howl.play();
+    howl.volume(0.58, sid);
+    howl.rate(0.88 + Math.random() * 0.22, sid);
+  }
+
+  playEnemyGunFire(distance = 400, isBomber = false) {
+    if (this.muted || !this.unlocked) return;
+    const now = performance.now();
+    if (now - this.lastEnemyGunTime < 180) return;
+    this.lastEnemyGunTime = now;
+    const att = Math.max(0.06, Math.min(0.85, 1 - distance / 1100));
+    const howl = this._getHowl(isBomber ? 'gun_b17.mp3' : 'gun_spitfire.mp3', false);
+    const sid = howl.play();
+    howl.volume(0.32 * att, sid);
+    howl.rate(0.92 + Math.random() * 0.16, sid);
   }
 
   playUiClick() {
