@@ -14,19 +14,18 @@ export const REALISTIC_PHYSICS_CONFIG = {
 
   // Takeoff & Stall speeds (km/h)
   rotateSpeedKmh: 160,
-  minLiftOffKmh: 150,
-  autoLiftOffKmh: 190,
+  minLiftOffKmh: 146,
   stallSpeedKmh: 144,
   flapsStallSpeedKmh: 124,
   maxDiveSpeedKmh: 625,
 
   // Mass & Aerodynamic constants
   gravity: 9.81,
-  baseThrustAccel: 7.6, // m/s^2 at 100% spooled thrust (clean ~6s takeoff roll + spool)
-  inducedTurnDragFactor: 0.95,
+  baseThrustAccel: 7.4, // m/s^2 at 100% spooled thrust (clean ~6s takeoff roll + spool)
+  inducedTurnDragFactor: 1.38,
   groundRollFriction: 0.032,
-  wheelBrakeDecel: 6.0,
-  autoGearRetractAgl: 22,
+  wheelBrakeDecel: 7.2,
+  autoGearRetractAgl: 26,
 };
 
 const CFG = REALISTIC_PHYSICS_CONFIG;
@@ -88,7 +87,7 @@ export function stepRealisticFlight(state, dt, elapsed, input, { getTerrainHeigh
   state.actualThrottle += (effectiveTarget - state.actualThrottle) * spoolAlpha;
 
   state.isBoosting = state.actualThrottle > 1.01;
-  state.isBraking = Boolean(input.throttleDown && state.targetThrottle <= 0.05);
+  state.isBraking = Boolean((input.wheelBrake || input.throttleDown) && (state.onGround || state.targetThrottle <= 0.08));
   state.throttlePercent = Math.round(state.targetThrottle * 100);
 
   // Toggles for Gear (G) and Flaps (V)
@@ -119,11 +118,11 @@ export function stepRealisticFlight(state, dt, elapsed, input, { getTerrainHeigh
   const gravAccel = state.onGround ? 0 : CFG.gravity * Math.sin(state.pitch);
   let netAccel = thrustAccel - aeroDragAccel - inducedDragAccel - gravAccel;
 
-  // Ground rolling friction & wheel brakes
+  // Ground rolling friction & wheel brakes (Ctrl or B)
   if (state.onGround) {
     const rolling = state.speed > 0.2 ? CFG.groundRollFriction * CFG.gravity : 0;
     const braking =
-      state.targetThrottle <= 0.04 && (input.throttleDown || state.speed < 8)
+      input.wheelBrake || (state.targetThrottle <= 0.04 && state.speed < 8)
         ? CFG.wheelBrakeDecel
         : 0;
     netAccel -= rolling + braking;
@@ -136,12 +135,14 @@ export function stepRealisticFlight(state, dt, elapsed, input, { getTerrainHeigh
 
   state.iasKmh = state.speed * 3.6;
 
-  // 3. Control Authority & Ground Roll vs Airborne Flight
-  const speedAuth = THREE.MathUtils.clamp(state.iasKmh / 240, 0.28, 1.25);
+  // 3. Control Authority & Continuous Aerodynamic Takeoff vs Airborne Flight
+  const compFactor =
+    state.iasKmh > 460 ? THREE.MathUtils.clamp(1 - (state.iasKmh - 460) / 360, 0.52, 1) : 1.0;
+  const speedAuth = THREE.MathUtils.clamp(state.iasKmh / 260, 0.2, 1.15) * compFactor;
 
   if (state.onGround) {
-    // Keep wings level and nose gently on ground until rotation speed
-    state.bank *= Math.exp(-dt * 8);
+    // Keep wings level on wheels until airborne
+    state.bank *= Math.exp(-dt * 9);
     state.rollVel = 0;
 
     // Rudder / ground steering (A/D or Q/E or gentle mouse X)
@@ -149,69 +150,85 @@ export function stepRealisticFlight(state, dt, elapsed, input, { getTerrainHeigh
       (input.rudder || 0) !== 0
         ? input.rudder
         : Math.abs(input.roll || 0) > 0.02
-          ? input.roll * 0.7
+          ? input.roll * 0.65
           : input.mouseAimActive
-            ? input.mouseAimX * 0.45
+            ? input.mouseAimX * 0.42
             : 0;
     const steerAuth = THREE.MathUtils.clamp(state.speed / 28, 0, 1);
-    state.yaw -= steerCmd * 0.48 * steerAuth * dt;
+    state.yaw -= steerCmd * 0.44 * steerAuth * dt;
 
-    // Pull up command for rotation once above minimum lift-off speed
-    const wantsRotate =
-      input.hasManualControl
-        ? input.pitch > 0.1
-        : input.mouseAimActive && input.mouseAimY < -0.14;
+    // Progressive elevator authority (100-175 km/h) & continuous aerodynamic lift
+    const elevAuth = THREE.MathUtils.clamp((state.iasKmh - 95) / 65, 0, 1);
+    const manualPull = input.hasManualControl ? Math.max(0, input.pitch) : 0;
+    const mousePull =
+      !input.hasManualControl && input.mouseAimActive && input.mouseAimY < -0.1
+        ? THREE.MathUtils.clamp((-input.mouseAimY - 0.1) / 0.6, 0, 1)
+        : 0;
+    const pullAmt = Math.max(manualPull, mousePull);
 
-    if (
-      (state.iasKmh >= CFG.minLiftOffKmh && wantsRotate) ||
-      state.iasKmh >= CFG.autoLiftOffKmh
-    ) {
+    // Smoothly rotate nose toward +8..+12 deg (0.14..0.21 rad) once elevator has authority
+    const targetGroundPitch =
+      elevAuth > 0.15 && pullAmt > 0.05
+        ? pullAmt * elevAuth * 0.19
+        : state.iasKmh > effectiveRotateKmh * 1.12
+          ? 0.075
+          : 0;
+    state.pitch = THREE.MathUtils.lerp(state.pitch, targetGroundPitch, Math.min(1, dt * 2.6));
+    state.pitchVel = 0;
+
+    // Continuous progressive lift: lift = liftCoeff * v^2 * effectiveAoA
+    const effectiveAoA = Math.max(0, state.pitch) + (state.flapsDown ? 0.045 : 0);
+    const liftFactor =
+      Math.pow(state.iasKmh / effectiveRotateKmh, 2) * (0.86 + effectiveAoA * 3.8);
+    state.liftProgress = THREE.MathUtils.clamp((liftFactor - 0.72) / 0.35, 0, 1);
+
+    // Smooth liftoff only when lift cleanly exceeds weight (zero vertical jump!)
+    if (liftFactor >= 1.0 && state.pitch >= 0.055 && state.iasKmh >= CFG.minLiftOffKmh) {
       state.onGround = false;
-      state.pitch = Math.max(state.pitch, 0.14);
-      state.pitchVel = 0.22;
       state.stallWarning = false;
-    } else if (state.iasKmh >= effectiveRotateKmh * 0.65 && wantsRotate) {
-      state.pitch = THREE.MathUtils.lerp(state.pitch, 0.08, dt * 3);
-    } else {
-      state.pitch = THREE.MathUtils.lerp(state.pitch, 0, dt * 6);
-      state.pitchVel = 0;
+      state.gearPromptTimer = 4.5;
     }
   } else {
-    // Weighty War Thunder RB flight control + Instructor Mouse Aim
-    const baseRollRate = real.rollRate || 1.75;
-    const basePitchRate = real.pitchRate || 0.85;
+    state.liftProgress = 1;
+    // Weighty War Thunder RB flight control + Instructor Mouse Aim + soft G-limiter
+    const baseRollRate = (real.rollRate || 1.75) * 0.86;
+    const basePitchRate = (real.pitchRate || 0.85) * 0.86;
+    const gLimiter =
+      state.loadG > 4.6 ? THREE.MathUtils.clamp(1 - (state.loadG - 4.6) * 0.3, 0.34, 1) : 1.0;
 
     if (input.hasManualControl) {
       const rollIn = input.roll || 0;
       const pitchIn = input.pitch || 0;
 
       if (Math.abs(rollIn) > 0.02) {
-        state.rollVel += (-rollIn * baseRollRate * 2.8 * speedAuth - state.rollVel * 3.0) * dt;
+        state.rollVel += (-rollIn * baseRollRate * 2.35 * speedAuth - state.rollVel * 3.4) * dt;
       } else {
-        state.rollVel += (-state.bank * 0.45 - state.rollVel * 3.6) * dt;
+        state.rollVel += (-state.bank * 0.42 - state.rollVel * 4.2) * dt;
       }
 
       if (Math.abs(pitchIn) > 0.02) {
-        state.pitchVel += (pitchIn * basePitchRate * 2.5 * speedAuth - state.pitchVel * 3.4) * dt;
+        const pitchScale = pitchIn > 0 ? gLimiter : 1.0;
+        state.pitchVel +=
+          (pitchIn * basePitchRate * 2.05 * speedAuth * pitchScale - state.pitchVel * 3.9) * dt;
       } else {
-        state.pitchVel += (-state.pitchVel * 4.2) * dt;
+        state.pitchVel += -state.pitchVel * 4.6 * dt;
       }
     } else if (input.mouseAimActive) {
       const mx = Math.abs(input.mouseAimX) > 0.03 ? input.mouseAimX : 0;
       const my = Math.abs(input.mouseAimY) > 0.03 ? input.mouseAimY : 0;
 
       const targetBank = THREE.MathUtils.clamp(
-        -mx * FLIGHT.maxBankRad * 1.1,
+        -mx * FLIGHT.maxBankRad * 1.05,
         -FLIGHT.maxBankRad,
         FLIGHT.maxBankRad
       );
-      state.rollVel += ((targetBank - state.bank) * 4.8 * speedAuth - state.rollVel * 3.8) * dt;
+      state.rollVel += ((targetBank - state.bank) * 3.9 * speedAuth - state.rollVel * 4.2) * dt;
 
-      const desiredPitchRate = -my * basePitchRate * 1.35 * speedAuth;
-      state.pitchVel += (desiredPitchRate - state.pitchVel) * Math.min(1, dt * 4.8);
+      const desiredPitchRate = -my * basePitchRate * 1.18 * speedAuth * (my < 0 ? gLimiter : 1.0);
+      state.pitchVel += (desiredPitchRate - state.pitchVel) * Math.min(1, dt * 4.0);
     } else {
-      state.rollVel += (-state.bank * 0.45 - state.rollVel * 4.2) * dt;
-      state.pitchVel += (-state.pitchVel * 4.2) * dt;
+      state.rollVel += (-state.bank * 0.42 - state.rollVel * 4.6) * dt;
+      state.pitchVel += -state.pitchVel * 4.6 * dt;
     }
 
     // Stall behavior below effectiveStallKmh
@@ -234,8 +251,8 @@ export function stepRealisticFlight(state, dt, elapsed, input, { getTerrainHeigh
     );
 
     // Aerodynamic lift-vector turn + gentle rudder yaw
-    const liftTurn = Math.sin(state.bank) * 0.72 * speedAuth;
-    const rudderTurn = -(input.rudder || 0) * 0.22;
+    const liftTurn = Math.sin(state.bank) * 0.64 * speedAuth;
+    const rudderTurn = -(input.rudder || 0) * 0.2;
     state.yaw += (liftTurn + rudderTurn) * dt;
   }
 
@@ -304,26 +321,54 @@ export function stepRealisticFlight(state, dt, elapsed, input, { getTerrainHeigh
     state.pullUpWarning = state.agl < FLIGHT.seaSkimWarnAltitude && !onRunwayPad;
 
     // Check smooth landing touchdown on the 1,200m runway (only when descending onto runway)
-    const descendingToRunway = state.pitch <= 0.03 && state.pitchVel <= 0.05;
+    const descendingToRunway = state.pitch <= 0.04 && state.pitchVel <= 0.06;
     if (
       onRunwayPad &&
       descendingToRunway &&
-      state.root.position.y <= groundY + gearY + 0.55 &&
-      state.pitch > -0.28 &&
-      Math.abs(state.bank) < 0.42 &&
-      state.iasKmh < 255
+      state.root.position.y <= groundY + gearY + 0.65
     ) {
-      state.onGround = true;
-      state.gearDown = true;
-      state.manualGearOverride = false;
-      state.root.position.y = groundY + gearY;
-      state.pitch = 0;
-      state.pitchVel = 0;
-      state.bank = 0;
-      state.agl = 0;
+      const safeGear = state.gearDown || state.fixedGear;
+      const sinkRate = Math.max(0, -Math.sin(state.pitch) * state.speed);
+      if (safeGear && sinkRate <= 11.5 && Math.abs(state.bank) < 0.45 && state.iasKmh < 245) {
+        state.onGround = true;
+        state.gearDown = true;
+        state.manualGearOverride = false;
+        state.root.position.y = groundY + gearY;
+        state.pitch = 0;
+        state.pitchVel = 0;
+        state.bank = 0;
+        state.agl = 0;
+        if (state.emitTouchdown) state.emitTouchdown(state.root.position.clone());
+      } else {
+        // Hard belly / overspeed runway impact
+        state.root.position.y = groundY + gearY + 1.5;
+        state.pitch = Math.max(state.pitch, 0.22);
+        if (state.bounceCooldown <= 0) {
+          state.bounceCooldown = 1.1;
+          state.takeDamage(safeGear ? 35 : 55, 'HARD_LANDING');
+        }
+      }
+    } else if (!onRunwayPad && state.root.position.y <= groundY + 1.25) {
+      // Strict terrain/water collision check — never clip under map mesh
+      const steepOrFast =
+        state.speed > 56 || state.pitch < -0.18 || Math.abs(state.bank) > 0.55;
+      state.root.position.y = groundY + 1.6;
+      if (steepOrFast) {
+        if (groundY <= 0.4) state.emitWaterSplash(state.root.position.clone());
+        state.takeDamage(999, groundY > 0.5 ? 'TERRAIN_CRASH' : 'WATER_CRASH');
+      } else {
+        state.pitch = Math.max(state.pitch, 0.34);
+        if (state.bounceCooldown <= 0) {
+          state.bounceCooldown = 1.25;
+          state.takeDamage(18, groundY > 0.5 ? 'TERRAIN' : 'SEA_SKIM');
+          if (groundY <= 0.5) {
+            state.emitWaterSplash(state.root.position.clone());
+          }
+        }
+      }
     } else if (!onRunwayPad && state.agl <= FLIGHT.seaSkimBounceAltitude) {
-      state.root.position.y = groundY + FLIGHT.seaSkimBounceAltitude + 2.4;
-      state.pitch = Math.max(state.pitch, 0.34);
+      state.root.position.y = groundY + FLIGHT.seaSkimBounceAltitude + 2.2;
+      state.pitch = Math.max(state.pitch, 0.3);
       if (state.bounceCooldown <= 0) {
         state.bounceCooldown = 1.25;
         state.takeDamage(14, groundY > 0.5 ? 'TERRAIN' : 'SEA_SKIM');

@@ -2579,6 +2579,29 @@ body {
   color: var(--wt-green);
 }
 
+.rtb-checklist {
+  position: fixed;
+  left: 50%;
+  bottom: 108px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  padding: 5px 12px;
+  background: rgba(12, 17, 24, 0.82);
+  border: 1px solid rgba(255, 184, 108, 0.45);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: #cbd5e1;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.rtb-checklist span.is-ok {
+  color: var(--wt-green);
+  font-weight: 700;
+}
+
 .touch-throttle-box {
   pointer-events: auto;
   position: fixed;

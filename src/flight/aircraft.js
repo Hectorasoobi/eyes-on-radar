@@ -58,6 +58,8 @@ export class PlayerAircraft {
     this.flapsDown = false;
     this.stallWarning = false;
     this.isStoppedOnRunway = true;
+    this.liftProgress = 0;
+    this.gearPromptTimer = 0;
 
     this.gearOffset = 1.65;
     this.taildraggerPitch = 0;
@@ -103,7 +105,7 @@ export class PlayerAircraft {
     const prevVis = gear ? gear.visible : true;
     if (gear) gear.visible = true;
     const box = computeLocalBounds(model);
-    this.gearOffset = Math.max(1.25, -box.min.y + 0.08);
+    this.gearOffset = Math.max(1.15, -box.min.y + 0.04);
     if (gear) gear.visible = prevVis;
 
     applyAircraftLivery(this.activeMesh, progression.getCustomization());
@@ -138,6 +140,8 @@ export class PlayerAircraft {
     this.flapsDown = false;
     this.stallWarning = false;
     this.isStoppedOnRunway = true;
+    this.liftProgress = 0;
+    this.gearPromptTimer = 0;
     this.pullUpWarning = false;
     this.outOfBoundsWarning = false;
     this.runwayTailPitch = this.taildraggerPitch;
@@ -194,6 +198,10 @@ export class PlayerAircraft {
     eventBus.emit('vfx:waterSplash', { position: pos });
   }
 
+  emitTouchdown(pos) {
+    eventBus.emit('vfx:touchdown', { position: pos });
+  }
+
   _syncGearVisuals() {
     if (!this.activeMesh) return;
     const gear = this.activeMesh.userData.gear;
@@ -229,16 +237,22 @@ export class PlayerAircraft {
   update(dt, elapsed, input = {}) {
     if (!this.root.visible || !this.alive) return;
     if (this.bounceCooldown > 0) this.bounceCooldown -= dt;
+    if (this.gearPromptTimer > 0) this.gearPromptTimer = Math.max(0, this.gearPromptTimer - dt);
 
     stepRealisticFlight(this, dt, elapsed, input, {
       getTerrainHeight,
       runwayInfo: getRunwayBounds(),
     });
 
-    // Visual bank + subtle stall buffet + gear/propeller animation
+    // Visual bank + subtle runway vibration + stall buffet + gear/propeller animation
     this.visualPivot.rotation.z = this.bank;
+    const groundRollVib =
+      this.onGround && this.iasKmh > 12
+        ? Math.sin(elapsed * 42) * 0.032 * Math.min(1, this.iasKmh / 140) * (1 - (this.liftProgress || 0) * 0.65)
+        : 0;
     const buffet = this.stallWarning ? Math.sin(elapsed * 32) * 0.14 : 0;
-    this.visualPivot.position.y = (this.isBoosting ? Math.sin(elapsed * 45) * 0.04 : 0) + buffet;
+    this.visualPivot.position.y =
+      (this.isBoosting ? Math.sin(elapsed * 45) * 0.04 : 0) + buffet + groundRollVib;
 
     this._syncGearVisuals();
 

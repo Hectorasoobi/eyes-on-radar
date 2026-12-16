@@ -6,6 +6,7 @@
 // 5. VICTORY_ORBIT (Slow-mo post-mission celebration orbit)
 
 import * as THREE from 'three';
+import { getTerrainHeight } from '../world/terrain.js';
 
 function easeOutExpo(t) {
   return t >= 1 ? 1 : 1 - Math.pow(2, -10 * t);
@@ -355,24 +356,30 @@ export class CameraRig {
         this.camera.updateProjectionMatrix();
       }
 
-      this.camRollLag = THREE.MathUtils.lerp(this.camRollLag, aircraft.bank * 0.14, Math.min(1, dt * 3.8));
-      const backDist = aircraft.onGround ? 14.8 : aircraft.isBoosting ? 17.4 : 15.2 + speedFrac * 1.4;
-      const upHeight = aircraft.onGround ? 3.8 : 4.6;
+      this.camRollLag = THREE.MathUtils.lerp(this.camRollLag, aircraft.bank * 0.18, Math.min(1, dt * 3.1));
+      const backDist = aircraft.onGround ? 14.8 : aircraft.isBoosting ? 17.6 : 15.4 + speedFrac * 1.4;
+      const upHeight = aircraft.onGround ? 3.8 : 4.7;
       this._offset.set(0, upHeight, backDist).applyQuaternion(pQuat);
       this._desiredPos.copy(pPos).add(this._offset);
 
-      const minGroundClearance = pPos.y - (aircraft.gearOffset || 1.5) + 1.8;
-      if (this._desiredPos.y < minGroundClearance && aircraft.onGround) {
-        this._desiredPos.y = minGroundClearance;
-      } else if (this._desiredPos.y < 2.2) {
-        this._desiredPos.y = 2.2;
+      const desiredTerrainY = Math.max(0, getTerrainHeight(this._desiredPos.x, this._desiredPos.z));
+      const minCamY = aircraft.onGround
+        ? Math.max(desiredTerrainY + 2.0, pPos.y - (aircraft.gearOffset || 1.5) + 1.8)
+        : desiredTerrainY + 2.5;
+      if (this._desiredPos.y < minCamY) {
+        this._desiredPos.y = minCamY;
       }
 
-      this.camera.position.lerp(this._desiredPos, Math.min(1, dt * 5.8));
+      this.camera.position.lerp(this._desiredPos, Math.min(1, dt * 5.2));
+      // Strict anti-clipping clamp on final camera position
+      const actualTerrainY = Math.max(0, getTerrainHeight(this.camera.position.x, this.camera.position.z));
+      if (this.camera.position.y < actualTerrainY + 2.5) {
+        this.camera.position.y = actualTerrainY + 2.5;
+      }
 
       const forward = aircraft.getForward(new THREE.Vector3());
       this._desiredLook.copy(pPos).addScaledVector(forward, 42).add(new THREE.Vector3(0, 1.0, 0));
-      this.currentLook.lerp(this._desiredLook, Math.min(1, dt * 7.5));
+      this.currentLook.lerp(this._desiredLook, Math.min(1, dt * 7.2));
 
       if (this.shakeTrauma > 0.001) {
         const shake = this.shakeTrauma * this.shakeTrauma * 1.4;
@@ -396,7 +403,15 @@ export class CameraRig {
         Math.max(8, pPos.y + 6.5),
         pPos.z + Math.sin(this.victoryAngle) * 19
       );
+      const orbitTerrainY = Math.max(0, getTerrainHeight(this._desiredPos.x, this._desiredPos.z));
+      if (this._desiredPos.y < orbitTerrainY + 2.5) {
+        this._desiredPos.y = orbitTerrainY + 2.5;
+      }
       this.camera.position.lerp(this._desiredPos, Math.min(1, dt * 3.5));
+      const finalOrbitY = Math.max(0, getTerrainHeight(this.camera.position.x, this.camera.position.z));
+      if (this.camera.position.y < finalOrbitY + 2.5) {
+        this.camera.position.y = finalOrbitY + 2.5;
+      }
       this.currentLook.lerp(pPos, Math.min(1, dt * 5));
       this.camera.lookAt(this.currentLook);
     }

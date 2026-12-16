@@ -21,10 +21,10 @@ export class NavalTargetManager {
     const cz = mission.targetPos?.z ?? -200;
 
     const specs = [
-      { key: 'ww2_battleship', name: 'Lead Battleship', hp: 220, radius: 28, isBoss: true, ox: 0, oz: 0, phase: 0 },
-      { key: 'ww2_carrier', name: 'Escort Carrier', hp: 160, radius: 26, isBoss: false, ox: 280, oz: -220, phase: 0.25 },
-      { key: 'ww2_carrier', name: 'Cargo Ship #1', hp: 110, radius: 22, isBoss: false, ox: -290, oz: 180, phase: 0.55, cargoScale: 0.72 },
-      { key: 'ww2_battleship', name: 'Cargo Ship #2', hp: 110, radius: 22, isBoss: false, ox: -120, oz: -320, phase: 0.8, cargoScale: 0.68 },
+      { key: 'ww2_battleship', name: 'Lead Battleship', hp: 280, radius: 28, isBoss: true, ox: 0, oz: 0, phase: 0 },
+      { key: 'ww2_carrier', name: 'Escort Carrier', hp: 210, radius: 26, isBoss: false, ox: 340, oz: -260, phase: 0.25 },
+      { key: 'ww2_carrier', name: 'Cargo Ship #1', hp: 145, radius: 22, isBoss: false, ox: -340, oz: 220, phase: 0.55, cargoScale: 0.72 },
+      { key: 'ww2_battleship', name: 'Cargo Ship #2', hp: 145, radius: 22, isBoss: false, ox: -150, oz: -380, phase: 0.8, cargoScale: 0.68 },
     ];
 
     for (let i = 0; i < specs.length; i += 1) {
@@ -127,6 +127,23 @@ export class NavalTargetManager {
 
         const heading = Math.atan2(-t.velocity.x, -t.velocity.z);
         t.mesh.rotation.y = heading;
+
+        const hpFrac = t.hp / t.maxHp;
+        if (hpFrac <= 0.7) {
+          t.smokeTimer = (t.smokeTimer || 0) - dt;
+          if (t.smokeTimer <= 0) {
+            const crit = hpFrac <= 0.35;
+            t.smokeTimer = crit ? 0.14 : 0.28;
+            this.explosions.spawnSmokePuff(
+              t.mesh.position.clone().add(new THREE.Vector3(0, 10, 0)),
+              {
+                onFire: crit && Math.random() < 0.35,
+                color: crit ? 0x2b2f36 : 0xdce6f0,
+                scale: crit ? 1.5 : 0.95,
+              }
+            );
+          }
+        }
       } else if (t.sinkingAge < 5.0) {
         t.sinkingAge += dt;
         t.mesh.position.y -= dt * 2.2;

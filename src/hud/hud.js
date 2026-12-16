@@ -107,8 +107,8 @@ export class CombatHud {
       missionType === MISSION_TYPES.DEPOT_RAID;
 
     const controlHint = isStrike
-      ? 'SHIFT/CTRL: Throttle · MOUSE: Aim · WASD: Pitch/Roll · Q/E: Rudder · G: Gear · V: Flaps · SPACE/RMB: Bomb · LMB: Guns'
-      : 'SHIFT/CTRL: Throttle · MOUSE: Aim · WASD: Pitch/Roll · Q/E: Rudder · G: Gear · V: Flaps · LMB/SPACE: Guns';
+      ? 'SHIFT/CTRL: Throttle · B: Brakes · MOUSE: Aim · WASD: Pitch/Roll · G: Gear · V: Flaps · SPACE/RMB: Bomb · LMB: Guns'
+      : 'SHIFT/CTRL: Throttle · B: Brakes · MOUSE: Aim · WASD: Pitch/Roll · G: Gear · V: Flaps · LMB/SPACE: Guns';
 
     this.root.innerHTML = `
       <div class="combat-hud">
@@ -135,6 +135,7 @@ export class CombatHud {
           <div class="wt-tel-row"><span>ALT</span><strong id="hud-alt">0 m</strong></div>
           <div class="wt-tel-row"><span>HDG</span><strong id="hud-hdg">000°</strong></div>
           <div class="wt-tel-row"><span>${isStrike ? 'BOMB' : 'GUNS'}</span><strong id="hud-wpn">RDY</strong></div>
+          <div class="wt-wep-heat-track" id="hud-gun-wrap" title="Gun Barrel Heat"><div class="wt-wep-heat-fill" id="hud-gun-heat" style="width:0%"></div></div>
           <div class="wt-status-badges" id="hud-status-badges">
             <span class="wt-badge is-gear" id="badge-gear">GEAR</span>
             <span class="wt-badge" id="badge-flaps">FLAPS</span>
@@ -142,10 +143,11 @@ export class CombatHud {
           </div>
         </div>
 
-        <!-- Runway Takeoff Prompt / RTB Prompt -->
+        <!-- Runway Takeoff Prompt / RTB Prompt & Approach Checklist -->
         <div class="runway-takeoff-prompt" id="runway-prompt">
           HOLD [SHIFT] TO INCREASE THROTTLE — ROTATE AT 160 KM/H
         </div>
+        <div class="rtb-checklist" id="rtb-checklist" style="display:none"></div>
 
         <!-- Top-Center War Thunder Blue vs Red Ticket Bar -->
         <div class="wt-tickets-wrap">
@@ -446,13 +448,25 @@ export class CombatHud {
     if (flapsBadge) flapsBadge.style.display = aircraft.flapsDown ? 'inline-block' : 'none';
     if (stallBadge) stallBadge.style.display = aircraft.stallWarning ? 'inline-block' : 'none';
 
-    // Runway Takeoff Prompt or RTB Completion Prompt
+    // Runway Takeoff Prompt, Gear Retract Hint, or RTB Approach Checklist
     const runwayPrompt = this.root.querySelector('#runway-prompt');
+    const rtbChecklist = this.root.querySelector('#rtb-checklist');
+    const rwDistNow = Math.hypot(
+      aircraft.root.position.x - WORLD.runwayPos.x,
+      aircraft.root.position.z - WORLD.runwayPos.z
+    );
+
     if (runwayPrompt) {
       if (missionManager.rtbAvailable) {
         runwayPrompt.style.display = 'block';
-        runwayPrompt.textContent =
-          'DEPOT DESTROYED — LAND ON RUNWAY (+120 RP RTB) OR PRESS [ENTER] TO FINISH';
+        if (aircraft.onGround) {
+          runwayPrompt.textContent = 'TOUCHDOWN — HOLD [CTRL] OR [B] FOR WHEEL BRAKES TO STOP';
+        } else if (missionManager.rtbMandatory) {
+          runwayPrompt.textContent = `RTB — RETURN TO AIRFIELD (${(rwDistNow / 1000).toFixed(1)} KM) · FOLLOW APPROACH GATES`;
+        } else {
+          runwayPrompt.textContent =
+            'OBJECTIVE CLEARED — LAND ON RUNWAY (+RTB BONUS) OR PRESS [ENTER] TO FINISH';
+        }
         runwayPrompt.classList.add('is-ready');
       } else if (aircraft.onGround) {
         runwayPrompt.style.display = 'block';
@@ -463,9 +477,39 @@ export class CombatHud {
           runwayPrompt.textContent = 'HOLD [SHIFT] TO INCREASE THROTTLE — ROTATE AT 160 KM/H';
           runwayPrompt.classList.remove('is-ready');
         }
+      } else if (aircraft.gearPromptTimer > 0 && aircraft.gearDown && !aircraft.fixedGear) {
+        runwayPrompt.style.display = 'block';
+        runwayPrompt.textContent = 'AIRBORNE — PRESS [G] TO RETRACT LANDING GEAR';
+        runwayPrompt.classList.add('is-ready');
       } else {
         runwayPrompt.style.display = 'none';
       }
+    }
+
+    if (rtbChecklist) {
+      if (missionManager.rtbAvailable && rwDistNow <= 2600) {
+        const gearOk = aircraft.gearDown || aircraft.fixedGear;
+        const spdOk = aircraft.iasKmh < 180;
+        const alignOk = Math.abs(aircraft.root.position.x - WORLD.runwayPos.x) < 140;
+        rtbChecklist.style.display = 'flex';
+        rtbChecklist.innerHTML = `
+          <span class="${gearOk ? 'is-ok' : ''}">${gearOk ? '✓' : '○'} GEAR [G]</span>
+          <span class="${spdOk ? 'is-ok' : ''}">${spdOk ? '✓' : '○'} SPD &lt; 180</span>
+          <span class="${alignOk ? 'is-ok' : ''}">${alignOk ? '✓' : '○'} ALIGN RWY</span>
+        `;
+      } else {
+        rtbChecklist.style.display = 'none';
+      }
+    }
+
+    const gunHeatEl = this.root.querySelector('#hud-gun-heat');
+    if (gunHeatEl) {
+      gunHeatEl.style.width = `${Math.round((weapons.gunHeat || 0) * 100)}%`;
+      gunHeatEl.style.background = weapons.gunOverheated
+        ? '#ff3b3b'
+        : weapons.gunHeat > 0.7
+          ? '#ff7a45'
+          : '#ffd38c';
     }
 
     const isStrike =
@@ -474,7 +518,10 @@ export class CombatHud {
       missionManager.missionType === MISSION_TYPES.DEPOT_RAID;
 
     if (wpnEl) {
-      if (isStrike) {
+      if (weapons.gunOverheated) {
+        wpnEl.textContent = 'OVERHEAT';
+        wpnEl.style.color = '#ff3b3b';
+      } else if (isStrike) {
         wpnEl.textContent = weapons.bombCooldown <= 0.05 ? 'RDY' : `${weapons.bombCooldown.toFixed(1)}s`;
         wpnEl.style.color = weapons.ccipLocked
           ? '#ff4d4d'
@@ -482,8 +529,8 @@ export class CombatHud {
             ? '#8cff9e'
             : '#ffb86c';
       } else {
-        wpnEl.textContent = 'LIVE';
-        wpnEl.style.color = '#8cff9e';
+        wpnEl.textContent = weapons.gunHeat > 0.72 ? 'HOT' : 'LIVE';
+        wpnEl.style.color = weapons.gunHeat > 0.72 ? '#ffb86c' : '#8cff9e';
       }
     }
 
@@ -654,17 +701,20 @@ export class CombatHud {
             </div>
           `;
 
-          if (t.isAir && dist < 950) {
-            const leadWorld = weapons.computeLeadPoint(aircraft.root.position, t);
-            this._leadVec.copy(leadWorld).project(camera);
-            if (this._leadVec.z < 1) {
-              const lx = (this._leadVec.x * 0.5 + 0.5) * w;
-              const ly = (-this._leadVec.y * 0.5 + 0.5) * h;
-              html += `
-                <div class="lead-ring" style="left:${lx.toFixed(1)}px; top:${ly.toFixed(1)}px;" title="Lead Indicator">
-                  <span></span>
-                </div>
-              `;
+          if (t.isAir && dist < 700) {
+            const toTarget = t.position.clone().sub(aircraft.root.position).normalize();
+            if (toTarget.dot(fwd) > 0.88) {
+              const leadWorld = weapons.computeLeadPoint(aircraft.root.position, t);
+              this._leadVec.copy(leadWorld).project(camera);
+              if (this._leadVec.z < 1) {
+                const lx = (this._leadVec.x * 0.5 + 0.5) * w;
+                const ly = (-this._leadVec.y * 0.5 + 0.5) * h;
+                html += `
+                  <div class="lead-ring" style="left:${lx.toFixed(1)}px; top:${ly.toFixed(1)}px;" title="Lead Indicator">
+                    <span></span>
+                  </div>
+                `;
+              }
             }
           }
         } else {

@@ -19,6 +19,8 @@ export class WeaponsSystem {
     this.bullets = [];
     this.bombCooldown = 0;
     this.gunCooldown = 0;
+    this.gunHeat = 0;
+    this.gunOverheated = false;
     this.gunBarrelToggle = 1;
 
     this.shotsFired = 0;
@@ -90,6 +92,8 @@ export class WeaponsSystem {
     this.shotsHit = 0;
     this.bombCooldown = 0;
     this.gunCooldown = 0;
+    this.gunHeat = 0;
+    this.gunOverheated = false;
     this.clearProjectiles();
   }
 
@@ -154,6 +158,15 @@ export class WeaponsSystem {
     if (this.bombCooldown > 0) this.bombCooldown = Math.max(0, this.bombCooldown - dt);
     if (this.gunCooldown > 0) this.gunCooldown = Math.max(0, this.gunCooldown - dt);
 
+    // Weapon barrel cooling & overheat recovery (encourages 1.5-2.5s bursts)
+    const coolingRate = this.gunOverheated ? 0.22 : 0.28;
+    if (!input.fireGun || this.gunOverheated) {
+      this.gunHeat = Math.max(0, this.gunHeat - coolingRate * dt);
+      if (this.gunOverheated && this.gunHeat <= 0.32) {
+        this.gunOverheated = false;
+      }
+    }
+
     const blastRadius = FLIGHT.bombBlastRadius * reticleAssistMult;
 
     const isGroundOrNaval =
@@ -202,8 +215,12 @@ export class WeaponsSystem {
     }
 
     // 3. Fire Wing Machine Guns (Space/Left-Click in Air Intercept, F/Right-Click in Naval Strike)
-    if (input.fireGun && this.gunCooldown <= 0 && aircraft.alive) {
+    if (input.fireGun && !this.gunOverheated && this.gunCooldown <= 0 && aircraft.alive) {
       this.gunCooldown = aircraft.stats.gunFireRate;
+      this.gunHeat = Math.min(1, this.gunHeat + aircraft.stats.gunFireRate * 3.8);
+      if (this.gunHeat >= 1) {
+        this.gunOverheated = true;
+      }
       this.shotsFired += 1;
       this.gunBarrelToggle *= -1;
 
@@ -213,37 +230,46 @@ export class WeaponsSystem {
       const origin = aircraft.root.position.clone().add(wingOffset);
       const forward = aircraft.getForward(new THREE.Vector3());
 
-      // Slight arcade auto-assist toward nearby target inside reticle cone (expanded by IFF research!)
-      const assistCone = 0.965 - (reticleAssistMult - 1) * 0.04;
+      // Subtle deflection assist only inside a tight cone (no instant laser lock)
+      const assistCone = 0.975 - (reticleAssistMult - 1) * 0.025;
       let aimDir = forward.clone();
       for (const t of targets) {
         if (!t.alive) continue;
         const lead = t.isAir ? this.computeLeadPoint(origin, t) : t.position;
         const toLead = lead.clone().sub(origin);
         const dist = toLead.length();
-        if (dist < 950) {
+        if (dist < 720) {
           toLead.normalize();
           if (toLead.dot(forward) > assistCone) {
-            aimDir.lerp(toLead, 0.72).normalize();
+            aimDir.lerp(toLead, 0.26).normalize();
             break;
           }
         }
       }
 
+      // Realistic WW2 machine gun dispersion (widens as barrels heat up)
+      const spread = 0.011 + this.gunHeat * 0.014;
+      aimDir.x += (Math.random() - 0.5) * spread;
+      aimDir.y += (Math.random() - 0.5) * spread;
+      aimDir.z += (Math.random() - 0.5) * spread;
+      aimDir.normalize();
+
       const mesh = new THREE.Mesh(this.bulletGeo, this.bulletMat);
       mesh.position.copy(origin);
       mesh.lookAt(origin.clone().add(aimDir));
 
+      const tracerColors = [0xfff0b2, 0xffc857, 0xff8a3d];
+      const tracerTint = tracerColors[this.shotsFired % tracerColors.length];
       const sparkle = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: this.tracerTex,
-          color: 0xffffff,
+          color: tracerTint,
           transparent: true,
           opacity: 0.95,
           depthWrite: false,
         })
       );
-      sparkle.scale.set(1.6, 1.6, 1);
+      sparkle.scale.set(1.75, 1.75, 1);
       mesh.add(sparkle);
       this.scene.add(mesh);
 

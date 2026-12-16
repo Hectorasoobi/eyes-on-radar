@@ -158,7 +158,7 @@ export class ExplosionManager {
   }
 
   // Lightweight smoke/fire trail puff for burning bombers & damaged warships
-  spawnSmokePuff(position, { onFire = false, scale = 1.0 } = {}) {
+  spawnSmokePuff(position, { onFire = false, scale = 1.0, color = 0xffffff } = {}) {
     if (this.activePuffs.length >= MAX_SMOKE_PUFFS) {
       const oldest = this.activePuffs.shift();
       this.scene.remove(oldest.sprite);
@@ -166,7 +166,7 @@ export class ExplosionManager {
     }
 
     const map = onFire ? this.tex.spriteFireball : this.tex.spriteSmoke;
-    const sp = this._makeSprite(map, { opacity: onFire ? 0.92 : 0.78 });
+    const sp = this._makeSprite(map, { color, opacity: onFire ? 0.92 : 0.78 });
     sp.position.copy(position);
     sp.material.rotation = Math.random() * Math.PI * 2;
     const baseSize = (onFire ? 5.2 : 6.4) * scale;

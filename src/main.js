@@ -169,6 +169,13 @@ eventBus.on('player:damaged', () => {
 eventBus.on('vfx:waterSplash', ({ position }) => {
   explosions.spawnWaterSplash(position);
 });
+eventBus.on('vfx:touchdown', ({ position }) => {
+  explosions.spawnSmokePuff(position.clone().add(new THREE.Vector3(0, 0.5, 0)), {
+    onFire: false,
+    color: 0xd6cfc2,
+    scale: 0.9,
+  });
+});
 eventBus.on('radio:say', ({ text }) => {
   sound.playRadioSquelch();
   hud.showRadioMessage(text);

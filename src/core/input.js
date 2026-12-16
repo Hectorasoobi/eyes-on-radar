@@ -264,6 +264,7 @@ export class InputManager {
         mouseAimActive: false,
         throttleUp: false,
         throttleDown: false,
+        wheelBrake: false,
         wheelThrottleDelta: 0,
         sliderThrottle: null,
         toggleGear: false,
@@ -303,6 +304,7 @@ export class InputManager {
       this.keys.has('ControlRight') ||
       this.keys.has('KeyC') ||
       this.touchBrake;
+    const wheelBrake = this.keys.has('KeyB') || throttleDown;
 
     const wheelDelta = this.wheelThrottleDelta;
     this.wheelThrottleDelta = 0;
@@ -348,6 +350,7 @@ export class InputManager {
       mouseAimActive: this.mouseAimActive,
       throttleUp,
       throttleDown,
+      wheelBrake,
       wheelThrottleDelta: wheelDelta,
       sliderThrottle: sliderVal,
       toggleGear,

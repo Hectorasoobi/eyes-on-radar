@@ -27,12 +27,12 @@ export class GroundTargetManager {
     ]);
 
     const convoySpecs = [
-      { kind: 'tank', name: 'Lead Panzer IV', ox: 0, oz: -4, hp: 90, isBoss: true },
-      { kind: 'flak', name: 'Mobile Flak #1', ox: 125, oz: 5, hp: 70, isBoss: false },
-      { kind: 'tank', name: 'Medium Tank #2', ox: 250, oz: -3, hp: 90, isBoss: false },
-      { kind: 'tank', name: 'Medium Tank #3', ox: 375, oz: 4, hp: 90, isBoss: false },
-      { kind: 'flak', name: 'Mobile Flak #2', ox: 500, oz: -5, hp: 70, isBoss: false },
-      { kind: 'truck', name: 'Supply Halftrack', ox: 625, oz: 2, hp: 65, isBoss: false },
+      { kind: 'tank', name: 'Lead Panzer IV', ox: 0, oz: -4, hp: 125, isBoss: true },
+      { kind: 'flak', name: 'Mobile Flak #1', ox: 145, oz: 5, hp: 95, isBoss: false },
+      { kind: 'tank', name: 'Medium Tank #2', ox: 290, oz: -3, hp: 120, isBoss: false },
+      { kind: 'tank', name: 'Medium Tank #3', ox: 435, oz: 4, hp: 120, isBoss: false },
+      { kind: 'flak', name: 'Mobile Flak #2', ox: 580, oz: -5, hp: 95, isBoss: false },
+      { kind: 'truck', name: 'Supply Halftrack', ox: 725, oz: 2, hp: 85, isBoss: false },
     ];
 
     for (let i = 0; i < convoySpecs.length; i += 1) {
@@ -82,13 +82,13 @@ export class GroundTargetManager {
     ]);
 
     const complexSpecs = [
-      { kind: 'radar', name: 'Valley Radar Alpha', ox: -70, oz: -45, hp: 110, isBoss: true },
-      { kind: 'radar', name: 'Valley Radar Bravo', ox: 85, oz: 40, hp: 110, isBoss: true },
-      { kind: 'fuel', name: 'Fuel Depot North', ox: 0, oz: -85, hp: 80, isBoss: false },
-      { kind: 'fuel', name: 'Fuel Depot Center', ox: 35, oz: 15, hp: 80, isBoss: false },
-      { kind: 'fuel', name: 'Fuel Depot South', ox: -55, oz: 70, hp: 80, isBoss: false },
-      { kind: 'flak', name: 'Flak 88 Battery #1', ox: -135, oz: 25, hp: 75, isBoss: false },
-      { kind: 'flak', name: 'Flak 88 Battery #2', ox: 135, oz: -55, hp: 75, isBoss: false },
+      { kind: 'radar', name: 'Valley Radar Alpha', ox: -85, oz: -55, hp: 145, isBoss: true },
+      { kind: 'radar', name: 'Valley Radar Bravo', ox: 100, oz: 50, hp: 145, isBoss: true },
+      { kind: 'fuel', name: 'Fuel Depot North', ox: 0, oz: -105, hp: 110, isBoss: false },
+      { kind: 'fuel', name: 'Fuel Depot Center', ox: 42, oz: 18, hp: 110, isBoss: false },
+      { kind: 'fuel', name: 'Fuel Depot South', ox: -68, oz: 82, hp: 110, isBoss: false },
+      { kind: 'flak', name: 'Flak 88 Battery #1', ox: -155, oz: 32, hp: 95, isBoss: false },
+      { kind: 'flak', name: 'Flak 88 Battery #2', ox: 155, oz: -65, hp: 95, isBoss: false },
     ];
 
     for (let i = 0; i < complexSpecs.length; i += 1) {
@@ -172,13 +172,31 @@ export class GroundTargetManager {
   update(dt, playerAircraft) {
     for (const t of this.targets) {
       if (!t.alive) continue;
+      const hpFrac = t.hp / t.maxHp;
       if (t.moveSpeed > 0) {
-        t.mesh.position.x += t.moveSpeed * dt;
+        const spd = hpFrac <= 0.35 ? t.moveSpeed * 0.55 : t.moveSpeed;
+        t.mesh.position.x += spd * dt;
         if (t.mesh.position.x > 4600) t.mesh.position.x = -2400;
         t.mesh.position.y = getTerrainHeight(t.mesh.position.x, t.mesh.position.z);
-        t.velocity.set(t.moveSpeed, 0, 0);
+        t.velocity.set(spd, 0, 0);
       } else if (t.isRadar) {
         t.mesh.rotation.y += dt * 1.1;
+      }
+
+      if (hpFrac <= 0.7) {
+        t.smokeTimer = (t.smokeTimer || 0) - dt;
+        if (t.smokeTimer <= 0) {
+          const crit = hpFrac <= 0.35;
+          t.smokeTimer = crit ? 0.14 : 0.28;
+          this.explosions.spawnSmokePuff(
+            t.mesh.position.clone().add(new THREE.Vector3(0, 6, 0)),
+            {
+              onFire: crit && Math.random() < 0.3,
+              color: crit ? 0x2b2f36 : 0xdce6f0,
+              scale: crit ? 1.2 : 0.78,
+            }
+          );
+        }
       }
     }
 

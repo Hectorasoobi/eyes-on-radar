@@ -37,6 +37,7 @@ export class MissionManager {
     this.totalTargets = 0;
     this.destroyedCount = 0;
     this.rtbAvailable = false;
+    this.rtbMandatory = false;
     this.rtbBonusEarned = false;
     this.onMissionEnd = null;
   }
@@ -53,7 +54,9 @@ export class MissionManager {
     this.elapsedTime = 0;
     this.destroyedCount = 0;
     this.rtbAvailable = false;
+    this.rtbMandatory = false;
     this.rtbBonusEarned = false;
+    this.mapGenerator.setRtbGatesVisible(false);
 
     this.navalTargets.clear();
     this.airTargets.clear();
@@ -113,6 +116,8 @@ export class MissionManager {
     this.active = false;
     this.finishing = false;
     this.rtbAvailable = false;
+    this.rtbMandatory = false;
+    this.mapGenerator.setRtbGatesVisible(false);
     this.aircraft.hide();
     this.alliedSquadron.clear();
     this.navalTargets.clear();
@@ -259,17 +264,21 @@ export class MissionManager {
       const aliveCount = this.getAliveCount();
 
       if (aliveCount === 0 && this.totalTargets > 0) {
-        if (this.contact?.rtbOptional) {
+        if (this.contact?.requiresRTB || this.contact?.rtbOptional) {
+          this.rtbMandatory = Boolean(this.contact?.requiresRTB);
           if (!this.rtbAvailable) {
             this.rtbAvailable = true;
+            this.mapGenerator.setRtbGatesVisible(true);
             eventBus.emit('radio:say', {
-              text: 'Eagle Control: Valley depot destroyed! Land on friendly runway for +120 RP RTB bonus or press [ENTER] to complete now.',
+              text: this.rtbMandatory
+                ? 'Eagle Control: All targets destroyed! RTB — Follow green approach gates and land on friendly runway!'
+                : 'Eagle Control: Area cleared! Land on friendly runway for RTB bonus or press [ENTER] to complete now.',
               priority: 'high',
             });
           }
           if (this.aircraft.isStoppedOnRunway) {
             this._finishMission(true, true);
-          } else if (input.confirmRtb) {
+          } else if (!this.rtbMandatory && input.confirmRtb) {
             this._finishMission(true, false);
           }
         } else {

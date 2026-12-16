@@ -572,6 +572,29 @@ export class MapGenerator {
     }
     airfield.add(sockGroup);
 
+    // Animated 3D RTB Approach Alignment Gates (North glideslope into runway)
+    const gatesGroup = new THREE.Group();
+    gatesGroup.visible = false;
+    const gateOffsets = [
+      { dz: -600 - 380, dy: 34, w: 68, h: 32, col: 0x45e68b },
+      { dz: -600 - 920, dy: 72, w: 78, h: 36, col: 0x45e68b },
+      { dz: -600 - 1520, dy: 118, w: 88, h: 42, col: 0xffb86c },
+      { dz: -600 - 2180, dy: 168, w: 98, h: 48, col: 0xffb86c },
+    ];
+    for (const g of gateOffsets) {
+      const boxGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(g.w, g.h, 2));
+      const mat = new THREE.LineBasicMaterial({
+        color: g.col,
+        transparent: true,
+        opacity: 0.85,
+      });
+      const frame = new THREE.LineSegments(boxGeo, mat);
+      frame.position.set(0, g.dy, g.dz);
+      gatesGroup.add(frame);
+    }
+    airfield.add(gatesGroup);
+    this.rtbGatesGroup = gatesGroup;
+
     grp.add(airfield);
 
     // 3. El Alamein Supply Highway Corridor (z = -600)
@@ -671,10 +694,22 @@ export class MapGenerator {
     grp.add(crownInst);
   }
 
+  setRtbGatesVisible(visible) {
+    if (this.rtbGatesGroup) {
+      this.rtbGatesGroup.visible = Boolean(visible);
+    }
+  }
+
   update(elapsed) {
     if (!this.root.visible) return;
     if (this.beaconMesh) {
       this.beaconMesh.visible = (elapsed % 1.4) / 1.4 < 0.35;
+    }
+    if (this.rtbGatesGroup && this.rtbGatesGroup.visible) {
+      const pulse = 0.62 + Math.sin(elapsed * 4.2) * 0.25;
+      for (const child of this.rtbGatesGroup.children) {
+        if (child.material) child.material.opacity = pulse;
+      }
     }
     for (let i = 0; i < this.windsockSegments.length; i += 1) {
       this.windsockSegments[i].rotation.z =
