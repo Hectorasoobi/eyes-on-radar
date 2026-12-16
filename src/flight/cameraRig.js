@@ -74,12 +74,14 @@ export class CameraRig {
     this.currentLook = new THREE.Vector3();
     this.camRollLag = 0;
     this.victoryAngle = 0;
+    this.crashSite = new THREE.Vector3();
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.lowGraphics = false;
 
     this._desiredPos = new THREE.Vector3();
     this._desiredLook = new THREE.Vector3();
     this._offset = new THREE.Vector3();
+    this._sampleVec = new THREE.Vector3();
   }
 
   addShake(amount) {
@@ -92,7 +94,13 @@ export class CameraRig {
     this.lerpingPreset = false;
     this.idleSinceInput = 0;
     this.hangarYaw -= dx * 0.0065;
-    this.hangarPitch = THREE.MathUtils.clamp(this.hangarPitch + dy * 0.0045, 0.09, 0.56);
+    this.hangarPitch = THREE.MathUtils.clamp(this.hangarPitch + dy * 0.0045, 0.11, 0.56);
+  }
+
+  startCrashOrbit(position) {
+    this.mode = 'CRASH_ORBIT';
+    this.crashSite.copy(position);
+    this.victoryAngle = 0;
   }
 
   zoomHangar(deltaY) {
@@ -274,7 +282,7 @@ export class CameraRig {
         this.hangarTarget.z +
         Math.cos(this.hangarYaw) * Math.cos(this.hangarPitch) * this.hangarDist;
 
-      this._desiredPos.set(x, Math.max(1.8, y), z);
+      this._desiredPos.set(x, Math.max(2.5, y), z);
       this.camera.position.lerp(this._desiredPos, Math.min(1, dt * 8));
       this.currentLook.lerp(this.hangarTarget, Math.min(1, dt * 8));
       this.camera.lookAt(this.currentLook);
@@ -362,20 +370,28 @@ export class CameraRig {
       this._offset.set(0, upHeight, backDist).applyQuaternion(pQuat);
       this._desiredPos.copy(pPos).add(this._offset);
 
+      // Sightline occlusion pull-in & terrain clearance across 3 samples
+      for (const sFrac of [0.35, 0.68, 1.0]) {
+        this._sampleVec.lerpVectors(pPos, this._desiredPos, sFrac);
+        const hFloor = Math.max(0, getTerrainHeight(this._sampleVec.x, this._sampleVec.z)) + 2.5;
+        if (this._sampleVec.y < hFloor) {
+          if (sFrac < 0.99) {
+            // Lift/pull camera clear above intervening ridge
+            this._desiredPos.lerpVectors(pPos, this._desiredPos, Math.max(0.45, sFrac));
+          }
+          this._desiredPos.y = Math.max(this._desiredPos.y, hFloor + (1 - sFrac) * 2.0);
+        }
+      }
+
       const desiredTerrainY = Math.max(0, getTerrainHeight(this._desiredPos.x, this._desiredPos.z));
       const minCamY = aircraft.onGround
-        ? Math.max(desiredTerrainY + 2.0, pPos.y - (aircraft.gearOffset || 1.5) + 1.8)
+        ? Math.max(desiredTerrainY + 2.2, pPos.y - (aircraft.gearOffset || 1.4) + 1.8)
         : desiredTerrainY + 2.5;
       if (this._desiredPos.y < minCamY) {
         this._desiredPos.y = minCamY;
       }
 
       this.camera.position.lerp(this._desiredPos, Math.min(1, dt * 5.2));
-      // Strict anti-clipping clamp on final camera position
-      const actualTerrainY = Math.max(0, getTerrainHeight(this.camera.position.x, this.camera.position.z));
-      if (this.camera.position.y < actualTerrainY + 2.5) {
-        this.camera.position.y = actualTerrainY + 2.5;
-      }
 
       const forward = aircraft.getForward(new THREE.Vector3());
       this._desiredLook.copy(pPos).addScaledVector(forward, 42).add(new THREE.Vector3(0, 1.0, 0));
@@ -388,10 +404,35 @@ export class CameraRig {
         this.shakeTrauma = Math.max(0, this.shakeTrauma - dt * 1.9);
       }
 
+      // Final strict anti-clipping floor clamp after lerp & trauma shake
+      const actualTerrainY = Math.max(0, getTerrainHeight(this.camera.position.x, this.camera.position.z));
+      if (this.camera.position.y < actualTerrainY + 2.5) {
+        this.camera.position.y = actualTerrainY + 2.5;
+      }
+
       this.camera.lookAt(this.currentLook);
       if (!aircraft.onGround) {
         this.camera.rotateZ(this.camRollLag);
       }
+      return;
+    }
+
+    if (this.mode === 'CRASH_ORBIT') {
+      this.victoryAngle += dt * 0.55;
+      const siteGround = Math.max(0, getTerrainHeight(this.crashSite.x, this.crashSite.z));
+      this._desiredPos.set(
+        this.crashSite.x + Math.cos(this.victoryAngle) * 24,
+        Math.max(siteGround + 9, this.crashSite.y + 8),
+        this.crashSite.z + Math.sin(this.victoryAngle) * 24
+      );
+      const orbitFloor = Math.max(0, getTerrainHeight(this._desiredPos.x, this._desiredPos.z)) + 2.5;
+      if (this._desiredPos.y < orbitFloor) this._desiredPos.y = orbitFloor;
+
+      this.camera.position.lerp(this._desiredPos, Math.min(1, dt * 3.8));
+      const finalFloor = Math.max(0, getTerrainHeight(this.camera.position.x, this.camera.position.z)) + 2.5;
+      if (this.camera.position.y < finalFloor) this.camera.position.y = finalFloor;
+      this.currentLook.lerp(this.crashSite, Math.min(1, dt * 6.0));
+      this.camera.lookAt(this.currentLook);
       return;
     }
 

@@ -62,8 +62,13 @@ export class PlayerAircraft {
     this.gearPromptTimer = 0;
 
     this.gearOffset = 1.65;
+    this.bellyOffset = 0.85;
+    this.wingSpanHalf = 5.2;
+    this.noseLength = 4.2;
     this.taildraggerPitch = 0;
     this.runwayTailPitch = 0;
+    this.crashReason = null;
+    this.crashedInWater = false;
 
     this.isBoosting = false;
     this.isBraking = false;
@@ -100,12 +105,16 @@ export class PlayerAircraft {
     this.fixedGear = Boolean(model.userData.fixedGear);
     this.taildraggerPitch = model.userData.taildraggerPitch || 0;
 
-    // Measure ground wheel clearance with landing gear visible
+    // Measure exact wheel-to-ground clearance & multi-point airframe extents
     const gear = model.userData.gear;
     const prevVis = gear ? gear.visible : true;
     if (gear) gear.visible = true;
+    model.updateMatrixWorld(true);
     const box = computeLocalBounds(model);
-    this.gearOffset = Math.max(1.15, -box.min.y + 0.04);
+    this.gearOffset = Math.max(0.85, -box.min.y + 0.02);
+    this.bellyOffset = Math.max(0.7, this.gearOffset * 0.55);
+    this.wingSpanHalf = Math.max(4.5, (box.max.x - box.min.x) * 0.48);
+    this.noseLength = Math.max(3.5, Math.abs(box.min.z) * 0.92);
     if (gear) gear.visible = prevVis;
 
     applyAircraftLivery(this.activeMesh, progression.getCustomization());
@@ -115,7 +124,7 @@ export class PlayerAircraft {
   spawnOnRunway(runwayInfo, headingYaw = 0) {
     const startX = runwayInfo.x;
     const startZ = runwayInfo.thresholdSouthZ;
-    const startY = runwayInfo.y + this.gearOffset;
+    const startY = runwayInfo.y + (runwayInfo.surfaceOffset || 0.14) + this.gearOffset;
 
     this.root.position.set(startX, startY, startZ);
     this.yaw = headingYaw;
@@ -148,6 +157,8 @@ export class PlayerAircraft {
 
     this.hp = this.maxHp;
     this.alive = true;
+    this.crashReason = null;
+    this.crashedInWater = false;
     this.lowestAltitude = 9999;
     this.bounceCooldown = 0;
 
@@ -173,6 +184,8 @@ export class PlayerAircraft {
     this.gearDown = this.fixedGear;
     this.hp = this.maxHp;
     this.alive = true;
+    this.crashReason = null;
+    this.crashedInWater = false;
     this.lowestAltitude = altitude;
     this.bounceCooldown = 0;
     this._syncGearVisuals();
@@ -189,9 +202,28 @@ export class PlayerAircraft {
     this.hp = Math.max(0, this.hp - amount);
     eventBus.emit('player:damaged', { hp: this.hp, maxHp: this.maxHp, amount, reason });
     if (this.hp <= 0) {
-      this.alive = false;
-      eventBus.emit('player:destroyed', { position: this.root.position.clone() });
+      const label =
+        reason === 'FLAK' || reason === 'DEFENSIVE_FIRE' ? 'SHOT DOWN' : reason;
+      this.crash(label, false);
     }
+  }
+
+  crash(reason = 'TERRAIN IMPACT', isWater = false) {
+    if (!this.alive) return;
+    this.hp = 0;
+    this.alive = false;
+    this.crashReason = reason;
+    this.crashedInWater = isWater;
+    eventBus.emit('player:crashed', {
+      position: this.root.position.clone(),
+      reason,
+      isWater,
+    });
+    eventBus.emit('player:destroyed', {
+      position: this.root.position.clone(),
+      reason,
+      isWater,
+    });
   }
 
   emitWaterSplash(pos) {

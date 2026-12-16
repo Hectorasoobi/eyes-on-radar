@@ -949,7 +949,12 @@ body {
   left: 0;
   width: 100%;
   height: 2px;
-  background: #ff5d47;
+  background: #ffe4b5;
+}
+
+.hitmarker.is-kill::before,
+.hitmarker.is-kill::after {
+  background: #ff3b3b;
 }
 
 .hitmarker::before {
@@ -2651,6 +2656,51 @@ body {
   grid-column: 1 / -1;
   height: 36px;
   background: rgba(45, 56, 70, 0.88);
+}
+
+.hud-controls-help {
+  position: fixed;
+  bottom: 42px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(320px, calc(100vw - 24px));
+  padding: 10px 14px;
+  background: rgba(10, 14, 20, 0.86);
+  border: 1px solid rgba(255, 184, 108, 0.45);
+  z-index: 30;
+  pointer-events: none;
+}
+
+.hud-help-head {
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--wt-gold);
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  padding-bottom: 3px;
+}
+
+.hud-help-row {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  line-height: 1.55;
+  color: #cbd5e1;
+}
+
+.hud-help-row span {
+  color: #9ff0a7;
+}
+
+.wt-crash-reason {
+  margin-top: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  color: #ffb86c;
 }
 
 @media (max-width: 900px) {

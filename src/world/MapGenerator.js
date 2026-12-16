@@ -110,6 +110,7 @@ export function getTheaterRunwayInfo(theaterId = activeTheaterId) {
     x: WORLD.runwayPos.x,
     z: WORLD.runwayPos.z,
     y: spec.runwayY,
+    surfaceOffset: 0.14,
     length: WORLD.runwayLength,
     width: WORLD.runwayWidth,
     thresholdSouthZ: WORLD.runwayPos.z + WORLD.runwayLength * 0.43,
@@ -425,7 +426,7 @@ export class MapGenerator {
     // 2. Smooth 1,200m x 60m Friendly Runway Complex at (0, runwayY, 5500)
     const rw = getTheaterRunwayInfo(theaterId);
     const airfield = new THREE.Group();
-    airfield.position.set(rw.x, rw.y + 0.08, rw.z);
+    airfield.position.set(rw.x, rw.y, rw.z);
 
     const rwTex = tex.concreteApron.clone();
     rwTex.repeat.set(4, 36);
@@ -436,15 +437,24 @@ export class MapGenerator {
         map: rwTex,
         roughness: spec.runwayRoughness,
         metalness: 0.05,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -2,
       })
     );
-    const runwayStrip = new THREE.Mesh(new THREE.BoxGeometry(rw.width, 0.25, rw.length), runwayMat);
+    const runwayStrip = new THREE.Mesh(new THREE.BoxGeometry(rw.width, 0.28, rw.length), runwayMat);
     runwayStrip.receiveShadow = true;
     airfield.add(runwayStrip);
 
     // Threshold piano keys + dashed centerline (InstancedMesh = 1 draw call!)
     const markingMat = applyPsxMaterial(
-      new THREE.MeshStandardMaterial({ color: 0xe8e2d2, roughness: 0.88 })
+      new THREE.MeshStandardMaterial({
+        color: 0xe8e2d2,
+        roughness: 0.88,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -4,
+      })
     );
     const markMatrices = [];
     const dummy = new THREE.Object3D();
@@ -453,16 +463,16 @@ export class MapGenerator {
     for (const tz of [-rw.length * 0.47, rw.length * 0.47]) {
       for (let b = -3; b <= 3; b += 1) {
         if (b === 0) continue;
-        dummy.position.set(b * 6.5, 0.16, tz);
-        dummy.scale.set(2.4, 0.08, 28);
+        dummy.position.set(b * 6.5, 0.155, tz);
+        dummy.scale.set(2.4, 0.04, 28);
         dummy.updateMatrix();
         markMatrices.push(dummy.matrix.clone());
       }
     }
     // Centerline dashes
     for (let dz = -rw.length * 0.42; dz <= rw.length * 0.42; dz += 45) {
-      dummy.position.set(0, 0.16, dz);
-      dummy.scale.set(1.4, 0.08, 22);
+      dummy.position.set(0, 0.155, dz);
+      dummy.scale.set(1.4, 0.04, 22);
       dummy.updateMatrix();
       markMatrices.push(dummy.matrix.clone());
     }
@@ -642,7 +652,7 @@ export class MapGenerator {
       if (ty < 4 || ty > (theaterId === 'NORWEGIAN_FJORD' ? 320 : 220)) continue;
 
       const s = isDesert ? 2.8 + hash2(i, 3, 7) * 5.2 : 1.8 + hash2(i, 3, 7) * 1.8;
-      dummy.position.set(tx, ty - 0.2, tz);
+      dummy.position.set(tx, ty, tz);
       dummy.rotation.set(0, hash2(i, 7, 13) * Math.PI * 2, 0);
       dummy.scale.setScalar(s);
       dummy.updateMatrix();

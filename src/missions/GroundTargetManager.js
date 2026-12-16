@@ -41,7 +41,7 @@ export class GroundTargetManager {
       const mesh = tpl.clone(true);
       const x = startX + sp.ox;
       const z = roadZ + sp.oz;
-      const y = getTerrainHeight(x, z);
+      const y = Math.max(0, getTerrainHeight(x, z));
       mesh.position.set(x, y, z);
       mesh.rotation.y = -Math.PI / 2; // Facing East (+X) down highway
       this.scene.add(mesh);
@@ -111,7 +111,7 @@ export class GroundTargetManager {
 
       const x = cx + sp.ox;
       const z = cz + sp.oz;
-      const y = getTerrainHeight(x, z);
+      const y = Math.max(0, getTerrainHeight(x, z));
       mesh.position.set(x, y, z);
       mesh.rotation.y = i * 0.7;
       this.scene.add(mesh);
@@ -177,7 +177,7 @@ export class GroundTargetManager {
         const spd = hpFrac <= 0.35 ? t.moveSpeed * 0.55 : t.moveSpeed;
         t.mesh.position.x += spd * dt;
         if (t.mesh.position.x > 4600) t.mesh.position.x = -2400;
-        t.mesh.position.y = getTerrainHeight(t.mesh.position.x, t.mesh.position.z);
+        t.mesh.position.y = Math.max(0, getTerrainHeight(t.mesh.position.x, t.mesh.position.z));
         t.velocity.set(spd, 0, 0);
       } else if (t.isRadar) {
         t.mesh.rotation.y += dt * 1.1;

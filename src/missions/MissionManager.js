@@ -39,6 +39,9 @@ export class MissionManager {
     this.rtbAvailable = false;
     this.rtbMandatory = false;
     this.rtbBonusEarned = false;
+    this.crashSite = null;
+    this.crashReason = null;
+    this.crashSmokeTimer = 0;
     this.onMissionEnd = null;
   }
 
@@ -56,6 +59,9 @@ export class MissionManager {
     this.rtbAvailable = false;
     this.rtbMandatory = false;
     this.rtbBonusEarned = false;
+    this.crashSite = null;
+    this.crashReason = null;
+    this.crashSmokeTimer = 0;
     this.mapGenerator.setRtbGatesVisible(false);
 
     this.navalTargets.clear();
@@ -101,6 +107,9 @@ export class MissionManager {
     this.finishing = false;
     this.rtbAvailable = false;
     this.rtbMandatory = false;
+    this.crashSite = null;
+    this.crashReason = null;
+    this.crashSmokeTimer = 0;
     this.mapGenerator.setRtbGatesVisible(false);
     this.aircraft.hide();
     this.alliedSquadron.clear();
@@ -139,6 +148,7 @@ export class MissionManager {
         subtitle: `${target.name} · +${target.isBoss ? 50 : 35} RP`,
       });
     }
+    return killed;
   }
 
   _finishMission(victory, rtbBonus = false) {
@@ -146,15 +156,15 @@ export class MissionManager {
     this.finishing = true;
     this.finishVictory = victory;
     this.rtbBonusEarned = rtbBonus;
-    this.finishTimer = victory ? 2.1 : 1.5;
+    this.finishTimer = victory ? 2.1 : 2.2;
 
     eventBus.emit('hud:banner', {
-      title: victory ? 'MISSION ACCOMPLISHED' : 'AIRCRAFT LOST',
+      title: victory ? 'MISSION ACCOMPLISHED' : 'AIRCRAFT DESTROYED',
       subtitle: rtbBonus
         ? 'SAFE LANDING BONUS AWARDED'
         : victory
           ? 'OBJECTIVE CLEARED'
-          : 'SORTIE TERMINATED',
+          : this.crashReason || 'SORTIE TERMINATED',
     });
   }
 
@@ -191,6 +201,7 @@ export class MissionManager {
       accuracy,
       lowestAlt,
       rtbBonusEarned: this.rtbBonusEarned,
+      crashReason: this.crashReason,
       rpResult,
     };
   }
@@ -255,14 +266,27 @@ export class MissionManager {
           this._finishMission(true, false);
         }
       } else if (!this.aircraft.alive) {
-        this.explosions.spawnExplosion(this.aircraft.root.position.clone(), {
-          scale: 1.8,
-          isWater: false,
+        this.crashSite = this.aircraft.root.position.clone();
+        this.crashReason = this.aircraft.crashReason || 'AIRCRAFT DESTROYED';
+        this.explosions.spawnExplosion(this.crashSite, {
+          scale: this.aircraft.crashedInWater ? 2.4 : 2.3,
+          isWater: Boolean(this.aircraft.crashedInWater),
         });
         this.aircraft.hide();
         this._finishMission(false, false);
       }
     } else {
+      if (!this.finishVictory && this.crashSite && !this.aircraft.crashedInWater) {
+        this.crashSmokeTimer -= dt;
+        if (this.crashSmokeTimer <= 0) {
+          this.crashSmokeTimer = 0.12;
+          this.explosions.spawnSmokePuff(this.crashSite.clone(), {
+            onFire: Math.random() < 0.45,
+            color: 0x242830,
+            scale: 1.5,
+          });
+        }
+      }
       this.finishTimer -= dt;
       if (this.finishTimer <= 0) {
         this.active = false;

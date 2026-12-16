@@ -24,11 +24,16 @@ export const REALISTIC_PHYSICS_CONFIG = {
   baseThrustAccel: 7.4, // m/s^2 at 100% spooled thrust (clean ~6s takeoff roll + spool)
   inducedTurnDragFactor: 1.38,
   groundRollFriction: 0.032,
-  wheelBrakeDecel: 7.2,
+  idleAutoBrakeDecel: 3.2,
+  wheelBrakeDecel: 8.5,
   autoGearRetractAgl: 26,
 };
 
 const CFG = REALISTIC_PHYSICS_CONFIG;
+const _qBank = new THREE.Quaternion();
+const _qFull = new THREE.Quaternion();
+const _ptWorld = new THREE.Vector3();
+const _fwdAxis = new THREE.Vector3(0, 0, 1);
 
 export function stepRealisticFlight(state, dt, elapsed, input, { getTerrainHeight, runwayInfo }) {
   const real = state.realistic;
@@ -118,12 +123,13 @@ export function stepRealisticFlight(state, dt, elapsed, input, { getTerrainHeigh
   const gravAccel = state.onGround ? 0 : CFG.gravity * Math.sin(state.pitch);
   let netAccel = thrustAccel - aeroDragAccel - inducedDragAccel - gravAccel;
 
-  // Ground rolling friction & wheel brakes (Ctrl or B)
+  // Ground rolling friction, idle auto-braking & [B]/[Ctrl] wheel brakes
   if (state.onGround) {
     const rolling = state.speed > 0.2 ? CFG.groundRollFriction * CFG.gravity : 0;
-    const braking =
-      input.wheelBrake || (state.targetThrottle <= 0.04 && state.speed < 8)
-        ? CFG.wheelBrakeDecel
+    const braking = input.wheelBrake
+      ? CFG.wheelBrakeDecel
+      : state.targetThrottle <= 0.03
+        ? CFG.idleAutoBrakeDecel
         : 0;
     netAccel -= rolling + braking;
   }
@@ -276,16 +282,21 @@ export function stepRealisticFlight(state, dt, elapsed, input, { getTerrainHeigh
     if (state.pitch > 0) state.pitch *= 0.65;
   }
 
-  // 6. Runway Ground Lock, Auto-Gear Retract, Landing Touchdown & Terrain Safety
-  const groundY = Math.max(0, getTerrainHeight(state.root.position.x, state.root.position.z));
-  const gearY = state.gearOffset || 1.6;
+  // 6. Runway Ground Lock, Auto-Gear Retract, Multi-Point Impact & Non-Bouncy Touchdown
+  const rawCenterH = getTerrainHeight(state.root.position.x, state.root.position.z);
+  const groundY = Math.max(0, rawCenterH);
+  const runwaySurfaceY = runwayInfo
+    ? runwayInfo.y + (runwayInfo.surfaceOffset || 0.14)
+    : groundY;
+  const gearY = state.gearOffset || 1.4;
   const onRunwayPad =
     runwayInfo &&
     Math.abs(state.root.position.x - runwayInfo.x) <= runwayInfo.width * 0.72 &&
     Math.abs(state.root.position.z - runwayInfo.z) <= runwayInfo.length * 0.54;
 
   if (state.onGround) {
-    state.root.position.y = groundY + gearY;
+    const padFloorY = onRunwayPad ? runwaySurfaceY : groundY;
+    state.root.position.y = padFloorY + gearY;
     state.agl = 0;
     state.pullUpWarning = false;
     state.stallWarning = false;
@@ -303,13 +314,14 @@ export function stepRealisticFlight(state, dt, elapsed, input, { getTerrainHeigh
   } else {
     state.runwayTailPitch = 0;
     state.isStoppedOnRunway = false;
-    state.agl = Math.max(0, state.root.position.y - groundY);
+    const refSurfaceY = onRunwayPad ? runwaySurfaceY : groundY;
+    state.agl = Math.max(0, state.root.position.y - refSurfaceY);
 
     if (state.agl > 0 && state.agl < state.lowestAltitude) {
       state.lowestAltitude = state.agl;
     }
 
-    // Auto-retract landing gear above 22m AGL (unless fixed-gear or manual toggle)
+    // Auto-retract landing gear above 26m AGL (unless fixed-gear or manual toggle)
     if (!state.fixedGear && !state.manualGearOverride && state.gearDown && state.agl > CFG.autoGearRetractAgl) {
       state.gearDown = false;
     }
@@ -320,61 +332,78 @@ export function stepRealisticFlight(state, dt, elapsed, input, { getTerrainHeigh
 
     state.pullUpWarning = state.agl < FLIGHT.seaSkimWarnAltitude && !onRunwayPad;
 
-    // Check smooth landing touchdown on the 1,200m runway (only when descending onto runway)
-    const descendingToRunway = state.pitch <= 0.04 && state.pitchVel <= 0.06;
-    if (
-      onRunwayPad &&
-      descendingToRunway &&
-      state.root.position.y <= groundY + gearY + 0.65
-    ) {
+    // Multi-Point Impact Detection (belly/wheels, nose, left & right wingtips)
+    const verticalSpeed = Math.sin(state.pitch) * state.speed;
+    const climbingOffRunway =
+      onRunwayPad && state.pitch >= 0.03 && verticalSpeed > 0.2 && Math.abs(state.bank) < 0.28;
+
+    const activeBelly = state.gearDown || state.fixedGear ? gearY : state.bellyOffset || 0.8;
+    const wingHalf = state.wingSpanHalf || 5.2;
+    const noseLen = state.noseLength || 4.2;
+
+    _qBank.setFromAxisAngle(_fwdAxis, state.bank);
+    _qFull.copy(state.root.quaternion).multiply(_qBank);
+
+    const contacts = [
+      { name: 'belly', lx: 0, ly: -activeBelly, lz: 0 },
+      { name: 'nose', lx: 0, ly: -0.25, lz: -noseLen },
+      { name: 'wingL', lx: -wingHalf, ly: 0, lz: 0 },
+      { name: 'wingR', lx: wingHalf, ly: 0, lz: 0 },
+    ];
+
+    let struck = null;
+    for (const c of contacts) {
+      if (c.name === 'belly' && climbingOffRunway) continue;
+      _ptWorld.set(c.lx, c.ly, c.lz).applyQuaternion(_qFull).add(state.root.position);
+      const ptOnPad =
+        runwayInfo &&
+        Math.abs(_ptWorld.x - runwayInfo.x) <= runwayInfo.width * 0.72 &&
+        Math.abs(_ptWorld.z - runwayInfo.z) <= runwayInfo.length * 0.54;
+      const rawH = getTerrainHeight(_ptWorld.x, _ptWorld.z);
+      const surfY = ptOnPad ? runwaySurfaceY : Math.max(0, rawH);
+
+      if (_ptWorld.y <= surfY + 0.18) {
+        struck = { name: c.name, rawH, surfY, ptOnPad };
+        if (c.name !== 'belly') break; // wingtip/nose strike takes precedence
+      }
+    }
+
+    if (struck) {
       const safeGear = state.gearDown || state.fixedGear;
-      const sinkRate = Math.max(0, -Math.sin(state.pitch) * state.speed);
-      if (safeGear && sinkRate <= 11.5 && Math.abs(state.bank) < 0.45 && state.iasKmh < 245) {
+      const safeTouchdown =
+        struck.name === 'belly' &&
+        onRunwayPad &&
+        safeGear &&
+        verticalSpeed > -8.0 &&
+        verticalSpeed <= 1.2 &&
+        Math.abs(state.bank) <= 0.314 &&
+        state.pitch >= -0.087 &&
+        state.pitch <= 0.35 &&
+        state.iasKmh < 240;
+
+      if (safeTouchdown) {
+        // Non-bouncy damped wheel touchdown
         state.onGround = true;
         state.gearDown = true;
         state.manualGearOverride = false;
-        state.root.position.y = groundY + gearY;
+        state.root.position.y = runwaySurfaceY + gearY;
         state.pitch = 0;
         state.pitchVel = 0;
         state.bank = 0;
+        state.rollVel = 0;
         state.agl = 0;
         if (state.emitTouchdown) state.emitTouchdown(state.root.position.clone());
       } else {
-        // Hard belly / overspeed runway impact
-        state.root.position.y = groundY + gearY + 1.5;
-        state.pitch = Math.max(state.pitch, 0.22);
-        if (state.bounceCooldown <= 0) {
-          state.bounceCooldown = 1.1;
-          state.takeDamage(safeGear ? 35 : 55, 'HARD_LANDING');
-        }
-      }
-    } else if (!onRunwayPad && state.root.position.y <= groundY + 1.25) {
-      // Strict terrain/water collision check — never clip under map mesh
-      const steepOrFast =
-        state.speed > 56 || state.pitch < -0.18 || Math.abs(state.bank) > 0.55;
-      state.root.position.y = groundY + 1.6;
-      if (steepOrFast) {
-        if (groundY <= 0.4) state.emitWaterSplash(state.root.position.clone());
-        state.takeDamage(999, groundY > 0.5 ? 'TERRAIN_CRASH' : 'WATER_CRASH');
-      } else {
-        state.pitch = Math.max(state.pitch, 0.34);
-        if (state.bounceCooldown <= 0) {
-          state.bounceCooldown = 1.25;
-          state.takeDamage(18, groundY > 0.5 ? 'TERRAIN' : 'SEA_SKIM');
-          if (groundY <= 0.5) {
-            state.emitWaterSplash(state.root.position.clone());
-          }
-        }
-      }
-    } else if (!onRunwayPad && state.agl <= FLIGHT.seaSkimBounceAltitude) {
-      state.root.position.y = groundY + FLIGHT.seaSkimBounceAltitude + 2.2;
-      state.pitch = Math.max(state.pitch, 0.3);
-      if (state.bounceCooldown <= 0) {
-        state.bounceCooldown = 1.25;
-        state.takeDamage(14, groundY > 0.5 ? 'TERRAIN' : 'SEA_SKIM');
-        if (groundY <= 0.5) {
-          state.emitWaterSplash(state.root.position.clone());
-        }
+        const isWater = !struck.ptOnPad && struck.rawH <= 0.15;
+        const reason = struck.ptOnPad
+          ? !safeGear
+            ? 'GEAR-UP IMPACT'
+            : 'HARD LANDING'
+          : isWater
+            ? 'WATER IMPACT'
+            : 'TERRAIN IMPACT';
+        state.root.position.y = Math.max(struck.surfY + 0.5, 0.5);
+        state.crash(reason, isWater);
       }
     }
   }

@@ -147,9 +147,9 @@ eventBus.on('weapon:bombDropped', () => {
 eventBus.on('weapon:gunFired', () => {
   sound.playGunShot(progression.getSelectedAircraft().id);
 });
-eventBus.on('weapon:hit', ({ isBomb, target }) => {
+eventBus.on('weapon:hit', ({ isBomb, target, killed }) => {
   sound.playHitMarker();
-  hud.triggerHitmarker();
+  hud.triggerHitmarker(Boolean(killed));
   if (target) {
     hud.showHitCam({ target, isBomb });
   }
@@ -168,6 +168,7 @@ eventBus.on('target:destroyed', ({ target } = {}) => {
       ? playerAircraft.root.position.distanceTo(target.position)
       : 150;
   sound.playExplosion(dist, true);
+  hud.triggerHitmarker(true);
   cameraRig.addShake(0.65);
   progression.recordTargetDestroyed();
 });
@@ -177,6 +178,12 @@ eventBus.on('hud:banner', (payload) => {
 eventBus.on('player:damaged', () => {
   sound.playExplosion(0, false);
   cameraRig.addShake(0.55);
+});
+eventBus.on('player:crashed', ({ position }) => {
+  sound.stopAllLoops();
+  sound.playExplosion(0, true);
+  cameraRig.addShake(0.85);
+  cameraRig.startCrashOrbit(position);
 });
 eventBus.on('vfx:waterSplash', ({ position }) => {
   explosions.spawnWaterSplash(position);
@@ -193,6 +200,9 @@ eventBus.on('vfx:flakBurst', ({ position }) => {
   if (gameState !== GAME_STATES.PLAYING || !playerAircraft.root.visible) return;
   const dist = playerAircraft.root.position.distanceTo(position);
   sound.playFlak(dist);
+  if (dist < 180) {
+    cameraRig.addShake(Math.max(0.06, (1 - dist / 180) * 0.24));
+  }
 });
 
 // --- Raycaster & Orbit/Map Interaction ---
@@ -607,6 +617,12 @@ function enterPause() {
           input.setEnabled(true);
           sound.setFlightMode(progression.getSelectedAircraft().id);
         },
+        onRestartMission: () => {
+          uiRoot.querySelector('#pause-modal')?.remove();
+          const c = missionManager.contact;
+          if (c) startGtaMissionLaunch(c);
+          else enterHangar();
+        },
         onToggleInvertY: () => {
           input.invertY = !input.invertY;
           showPause();
@@ -638,9 +654,14 @@ function enterDebrief(summary) {
   gameState = GAME_STATES.DEBRIEF;
   input.setEnabled(false);
   sound.stopAllLoops();
-  cameraRig.setMode('VICTORY_ORBIT');
+  cameraRig.setMode(summary.victory ? 'VICTORY_ORBIT' : 'CRASH_ORBIT');
 
   renderDebriefScreen(uiRoot, summary, {
+    onRetryMission: () => {
+      const c = missionManager.contact;
+      if (c) startGtaMissionLaunch(c);
+      else enterHangar();
+    },
     onGoRadar: () => {
       missionManager.abort();
       enterRadarRoom();
@@ -710,10 +731,20 @@ function animate() {
     playerAircraft.update(dt * 0.25, elapsed, {});
     alliedSquadron.update(dt * 0.25, elapsed, missionManager.getActiveTargets());
     cameraRig.update(dt, elapsed, { aircraft: playerAircraft, isDraggingHangar: false });
+  } else if (gameState === GAME_STATES.PAUSED) {
+    if (input.consumePause()) {
+      uiRoot.querySelector('#pause-modal')?.remove();
+      gameState = GAME_STATES.PLAYING;
+      input.setEnabled(true);
+      sound.setFlightMode(progression.getSelectedAircraft().id);
+    }
   } else if (gameState === GAME_STATES.PLAYING) {
     if (input.consumePause()) {
       enterPause();
     } else {
+      if (input.consumeHelpToggle()) {
+        hud.toggleControlsHelp();
+      }
       const frameInput = input.getState(missionManager.missionType);
       missionManager.update(dt, elapsed, frameInput);
       explosions.update(dt);

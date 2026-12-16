@@ -9,6 +9,21 @@ import { getPsxTextures } from '../vfx/psxTextures.js';
 import { applyPsxMaterial } from '../vfx/psxPipeline.js';
 
 const BULLET_SPEED = 680;
+const _prevPos = new THREE.Vector3();
+const _segAB = new THREE.Vector3();
+const _closestPt = new THREE.Vector3();
+
+function closestPointOnSegment(a, b, p, out) {
+  _segAB.subVectors(b, a);
+  const lenSq = _segAB.lengthSq();
+  if (lenSq < 1e-6) return out.copy(a);
+  const t = THREE.MathUtils.clamp(
+    ((p.x - a.x) * _segAB.x + (p.y - a.y) * _segAB.y + (p.z - a.z) * _segAB.z) / lenSq,
+    0,
+    1
+  );
+  return out.copy(a).addScaledVector(_segAB, t);
+}
 
 export class WeaponsSystem {
   constructor(scene, explosionManager) {
@@ -313,14 +328,17 @@ export class WeaponsSystem {
             hitAny = true;
             if (!primaryHitTarget) primaryHitTarget = t;
             this.shotsHit += 1;
-            damageCallback(t, 115);
+            const killed = Boolean(damageCallback(t, 115));
+            if (killed) primaryHitTarget._lastKilled = true;
           }
         }
 
         if (!hitAny) {
           this.explosions.spawnExplosion(impactPos, { scale: 0.95, isWater });
         } else {
-          eventBus.emit('weapon:hit', { isBomb: true, target: primaryHitTarget });
+          const killed = Boolean(primaryHitTarget?._lastKilled);
+          if (primaryHitTarget) delete primaryHitTarget._lastKilled;
+          eventBus.emit('weapon:hit', { isBomb: true, target: primaryHitTarget, killed });
         }
 
         this.scene.remove(b.mesh);
@@ -328,20 +346,38 @@ export class WeaponsSystem {
       }
     }
 
-    // 5. Advance Machine Gun Tracers & Resolve Hits (Vector3.distanceTo)
+    // 5. Advance Machine Gun Tracers with Swept Anti-Tunneling Hitboxes + Ground/Water Impacts
     for (let i = this.bullets.length - 1; i >= 0; i -= 1) {
       const tr = this.bullets[i];
       tr.life -= dt;
+      _prevPos.copy(tr.mesh.position);
       tr.mesh.position.addScaledVector(tr.vel, dt);
+      const currPos = tr.mesh.position;
 
       let removed = false;
       for (const t of targets) {
         if (!t.alive) continue;
-        const hitRadius = t.radius * (t.isAir ? 1.25 * reticleAssistMult : 1.0);
-        if (tr.mesh.position.distanceTo(t.position) <= hitRadius) {
+        let isHit = false;
+        if (t.isAir) {
+          closestPointOnSegment(_prevPos, currPos, t.position, _closestPt);
+          const hitRadius = t.radius * 1.18 * reticleAssistMult;
+          isHit = _closestPt.distanceTo(t.position) <= hitRadius;
+        } else {
+          // Ground/Naval swept bounding volume check (elevated center for hull/superstructure)
+          _closestPt.set(t.position.x, t.position.y + (t.isWater ? 7 : 4), t.position.z);
+          const q = closestPointOnSegment(_prevPos, currPos, _closestPt, new THREE.Vector3());
+          const flatDist = Math.hypot(q.x - t.position.x, q.z - t.position.z);
+          const maxH = t.isWater ? 22 : 14;
+          isHit =
+            flatDist <= t.radius * 1.05 &&
+            q.y >= t.position.y - 2.0 &&
+            q.y <= t.position.y + maxH;
+        }
+
+        if (isHit) {
           this.shotsHit += 1;
-          damageCallback(t, tr.damage);
-          eventBus.emit('weapon:hit', { isBomb: false, target: t });
+          const killed = Boolean(damageCallback(t, tr.damage));
+          eventBus.emit('weapon:hit', { isBomb: false, target: t, killed });
           tr.mesh.children[0]?.material?.dispose();
           this.scene.remove(tr.mesh);
           this.bullets.splice(i, 1);
@@ -350,10 +386,22 @@ export class WeaponsSystem {
         }
       }
 
-      if (!removed && (tr.life <= 0 || tr.mesh.position.y <= 0)) {
-        tr.mesh.children[0]?.material?.dispose();
-        this.scene.remove(tr.mesh);
-        this.bullets.splice(i, 1);
+      if (!removed) {
+        const groundY = Math.max(0, getTerrainHeight(currPos.x, currPos.z));
+        if (currPos.y <= groundY + 0.3 || tr.life <= 0) {
+          if (currPos.y <= groundY + 0.3) {
+            const impactPos = new THREE.Vector3(currPos.x, groundY + 0.35, currPos.z);
+            const isWater = groundY <= 0.25;
+            this.explosions.spawnSmokePuff(impactPos, {
+              onFire: false,
+              color: isWater ? 0xe6f4ff : 0x9c876c,
+              scale: isWater ? 0.55 : 0.42,
+            });
+          }
+          tr.mesh.children[0]?.material?.dispose();
+          this.scene.remove(tr.mesh);
+          this.bullets.splice(i, 1);
+        }
       }
     }
   }

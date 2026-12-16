@@ -11,6 +11,7 @@ export class InputManager {
 
     this.toggleGearQueued = false;
     this.toggleFlapsQueued = false;
+    this.helpToggleQueued = false;
     this.rtbConfirmQueued = false;
     this.wheelThrottleDelta = 0;
 
@@ -32,6 +33,7 @@ export class InputManager {
     this.joystickOrigin = { x: 0, y: 0 };
 
     this.pausePressed = false;
+    this.helpToggleQueued = false;
     this.enabled = false;
 
     this._bindKeyboard();
@@ -65,6 +67,7 @@ export class InputManager {
         if ((e.code === 'KeyF' || e.code === 'KeyJ') && this.enabled) this.secondaryTapQueued = true;
         if (e.code === 'KeyG' && this.enabled) this.toggleGearQueued = true;
         if (e.code === 'KeyV' && this.enabled) this.toggleFlapsQueued = true;
+        if (e.code === 'KeyH' && this.enabled) this.helpToggleQueued = true;
         if (e.code === 'Enter' && this.enabled) this.rtbConfirmQueued = true;
       }
       this.keys.add(e.code);
@@ -87,6 +90,7 @@ export class InputManager {
     this.secondaryTapQueued = false;
     this.toggleGearQueued = false;
     this.toggleFlapsQueued = false;
+    this.helpToggleQueued = false;
     this.rtbConfirmQueued = false;
     this.wheelThrottleDelta = 0;
     this.touchBomb = false;
@@ -236,6 +240,12 @@ export class InputManager {
     return was;
   }
 
+  consumeHelpToggle() {
+    const was = this.helpToggleQueued;
+    this.helpToggleQueued = false;
+    return was;
+  }
+
   setEnabled(enabled) {
     this.enabled = enabled;
     if (enabled && document.activeElement instanceof HTMLElement) {
@@ -317,6 +327,7 @@ export class InputManager {
     const confirmRtb = this.rtbConfirmQueued;
     this.toggleGearQueued = false;
     this.toggleFlapsQueued = false;
+    this.helpToggleQueued = false;
     this.rtbConfirmQueued = false;
 
     const primaryTap = this.primaryTapQueued;

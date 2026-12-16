@@ -471,18 +471,21 @@ export function renderPauseOverlay(uiRoot, state, handlers) {
         <h2 class="wt-window-title">Sortie Paused</h2>
       </div>
       <div class="wt-window-body pause-actions">
-        <button class="wt-battle-btn wt-battle-btn--full" id="p-resume" type="button">Resume Flight</button>
+        <button class="wt-battle-btn wt-battle-btn--full" id="p-resume" type="button">Resume</button>
+        <button class="wt-btn" id="p-restart" type="button">Restart Mission</button>
+        <button class="wt-btn" id="p-hangar" type="button">Return to Hangar</button>
+        <hr style="border:none;border-top:1px solid rgba(255,255,255,0.1);margin:4px 0" />
         <button class="wt-btn" id="p-invert" type="button">Invert Pitch (Sim Y): ${state.invertY ? 'ON' : 'OFF'}</button>
         <button class="wt-btn" id="p-lowgfx" type="button">Visual Mode: ${state.graphicsLabel || 'PS1 300p'}</button>
         <button class="wt-btn" id="p-jitter" type="button">PS1 Vertex Jitter: ${state.jitterEnabled ? 'ON' : 'OFF'}</button>
         <button class="wt-btn" id="p-touch" type="button">Touch Controls: ${state.forceTouch ? 'ON' : 'AUTO'}</button>
-        <button class="wt-btn" id="p-hangar" type="button">Return to Hangar</button>
       </div>
     </div>
   `;
   uiRoot.appendChild(wrapper);
 
   wrapper.querySelector('#p-resume')?.addEventListener('click', () => handlers.onResume());
+  wrapper.querySelector('#p-restart')?.addEventListener('click', () => handlers.onRestartMission?.());
   wrapper.querySelector('#p-invert')?.addEventListener('click', () => handlers.onToggleInvertY());
   wrapper.querySelector('#p-lowgfx')?.addEventListener('click', () => handlers.onCycleGraphics());
   wrapper.querySelector('#p-jitter')?.addEventListener('click', () => handlers.onToggleJitter());
@@ -503,8 +506,13 @@ export function renderDebriefScreen(uiRoot, summary, handlers) {
           <div>
             <div class="wt-brand-sub">${summary.codename}</div>
             <h2 class="wt-window-title ${summary.victory ? 'is-win' : 'is-loss'}">
-              ${summary.victory ? 'MISSION ACCOMPLISHED' : 'AIRCRAFT LOST'}
+              ${summary.victory ? 'MISSION ACCOMPLISHED' : 'AIRCRAFT DESTROYED'}
             </h2>
+            ${
+              !summary.victory && summary.crashReason
+                ? `<div class="wt-crash-reason">${summary.crashReason}</div>`
+                : ''
+            }
           </div>
           <div class="wt-pill">Rank: <strong>${summary.rank}</strong></div>
         </div>
@@ -545,8 +553,12 @@ export function renderDebriefScreen(uiRoot, summary, handlers) {
           </div>
 
           <div class="btn-row debrief-actions">
-            <button class="wt-btn" id="btn-debrief-radar" type="button">Radar Command Tent</button>
-            <button class="wt-battle-btn" id="btn-debrief-hangar" type="button">Return to Hangar</button>
+            ${
+              summary.victory
+                ? '<button class="wt-btn" id="btn-debrief-radar" type="button">Radar Command Tent</button>'
+                : '<button class="wt-battle-btn" id="btn-debrief-retry" type="button">Retry Mission</button>'
+            }
+            <button class="${summary.victory ? 'wt-battle-btn' : 'wt-btn'}" id="btn-debrief-hangar" type="button">Return to Hangar</button>
           </div>
         </div>
       </div>
@@ -560,6 +572,7 @@ export function renderDebriefScreen(uiRoot, summary, handlers) {
     }, 180);
   });
 
+  uiRoot.querySelector('#btn-debrief-retry')?.addEventListener('click', () => handlers.onRetryMission?.());
   uiRoot.querySelector('#btn-debrief-radar')?.addEventListener('click', () => handlers.onGoRadar());
   uiRoot.querySelector('#btn-debrief-hangar')?.addEventListener('click', () => handlers.onGoHangar());
 }

@@ -130,8 +130,8 @@ export class CombatHud {
       missionType === MISSION_TYPES.DEPOT_RAID;
 
     const controlHint = isStrike
-      ? 'SHIFT/CTRL: Throttle · B: Brakes · MOUSE: Aim · WASD: Pitch/Roll · G: Gear · V: Flaps · SPACE/RMB: Bomb · LMB: Guns'
-      : 'SHIFT/CTRL: Throttle · B: Brakes · MOUSE: Aim · WASD: Pitch/Roll · G: Gear · V: Flaps · LMB/SPACE: Guns';
+      ? 'SHIFT/CTRL: Throttle · B: Brakes · WASD: Pitch/Roll · SPACE/RMB: Bomb · LMB: Guns · [H] Controls · [ESC] Pause'
+      : 'SHIFT/CTRL: Throttle · B: Brakes · WASD: Pitch/Roll · LMB/SPACE: Guns · [H] Controls · [ESC] Pause';
 
     this.root.innerHTML = `
       <div class="combat-hud">
@@ -229,6 +229,18 @@ export class CombatHud {
 
         <div class="hud-bottom-hint">${controlHint}</div>
 
+        <!-- Compact Controls Quick Reference ([H] Toggle) -->
+        <div class="hud-controls-help" id="hud-controls-help" style="display:none">
+          <div class="hud-help-head">FLIGHT &amp; COMBAT CONTROLS</div>
+          <div class="hud-help-row"><span>SHIFT / CTRL</span><strong>Throttle / WEP</strong></div>
+          <div class="hud-help-row"><span>W / S / A / D</span><strong>Pitch &amp; Roll</strong></div>
+          <div class="hud-help-row"><span>MOUSE</span><strong>Instructor Aim</strong></div>
+          <div class="hud-help-row"><span>Q / E</span><strong>Rudder / Steer</strong></div>
+          <div class="hud-help-row"><span>G / V / B</span><strong>Gear / Flaps / Brakes</strong></div>
+          <div class="hud-help-row"><span>SPACE / LMB / RMB</span><strong>Fire / Bomb</strong></div>
+          <div class="hud-help-row"><span>ESC / H</span><strong>Pause / Hide Help</strong></div>
+        </div>
+
         <!-- Mobile Multi-Touch Flight + Throttle Controls -->
         <div class="mobile-controls ${isTouch ? 'is-visible' : ''}" id="mobile-controls">
           <div class="touch-joystick" id="touch-joystick">
@@ -265,9 +277,18 @@ export class CombatHud {
     return this.root.querySelector('#mobile-controls');
   }
 
-  triggerHitmarker() {
-    this.hitmarkerTimer = 0.22;
-    this.root.querySelector('#hud-hitmarker')?.classList.add('is-active');
+  toggleControlsHelp() {
+    const el = this.root.querySelector('#hud-controls-help');
+    if (!el) return;
+    el.style.display = el.style.display === 'none' ? 'block' : 'none';
+  }
+
+  triggerHitmarker(isKill = false) {
+    this.hitmarkerTimer = isKill ? 0.34 : 0.2;
+    const hm = this.root.querySelector('#hud-hitmarker');
+    if (!hm) return;
+    hm.classList.add('is-active');
+    hm.classList.toggle('is-kill', Boolean(isKill));
   }
 
   showHitCam({ target, isBomb = false } = {}) {
@@ -665,7 +686,10 @@ export class CombatHud {
     if (this.hitmarkerTimer > 0) {
       this.hitmarkerTimer -= dt;
       if (this.hitmarkerTimer <= 0) {
-        this.root.querySelector('#hud-hitmarker')?.classList.remove('is-active');
+        const hm = this.root.querySelector('#hud-hitmarker');
+        if (hm) {
+          hm.classList.remove('is-active', 'is-kill');
+        }
       }
     }
     if (this.hitCamTimer > 0) {
