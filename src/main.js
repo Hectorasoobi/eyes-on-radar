@@ -9,7 +9,7 @@ import { progression } from './core/progression.js';
 import { preloadAllModels } from './core/assets.js';
 import { InputManager } from './core/input.js';
 import { createSkyAndOcean } from './world/skyAndOcean.js';
-import { MapGenerator, THEATERS } from './world/MapGenerator.js';
+import { MapGenerator, preloadAllTheaterHeightmaps, THEATERS } from './world/MapGenerator.js';
 import { createLobbyScene } from './lobby/LobbyScene.js';
 import { renderLobbyScreen } from './lobby/LobbyUI.js';
 import { createTentMapScene } from './tent/tentMapScene.js';
@@ -49,7 +49,7 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setPixelRatio(1);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
+renderer.toneMappingExposure = 1.06;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.BasicShadowMap;
 
@@ -69,7 +69,7 @@ const camera = new THREE.PerspectiveCamera(
 
 // --- Core Subsystems ---
 const skyAndOcean = createSkyAndOcean(scene, renderer);
-const mapGenerator = new MapGenerator(scene);
+const mapGenerator = new MapGenerator(scene, renderer);
 const radarSystem = new RadarSystem();
 const lobby = createLobbyScene(scene, {
   skyAndOcean,
@@ -578,6 +578,7 @@ async function startGtaMissionLaunch(contact) {
   renderGtaTransitionOverlay(uiRoot, contact);
   trails.clear();
   await missionManager.prepareMission(contact, (summary) => enterDebrief(summary));
+  hud.setTheater(theaterId, true);
 
   if (contact.sirenOnStart) {
     sound.playAirRaidSiren();
@@ -729,6 +730,10 @@ window.addEventListener('resize', () => {
 
 // --- Preload CC0 Models & Enter War Thunder Alpine Lobby Hangar ---
 preloadAllModels();
+preloadAllTheaterHeightmaps((tid) => {
+  radarSystem.invalidateTheaterCache(tid);
+  hud.invalidateTheaterCache(tid);
+});
 enterHangar();
 
 // --- Main Loop ---

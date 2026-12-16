@@ -217,7 +217,13 @@ export class MissionManager {
     const bonuses = progression.getRadarBonuses();
     const activeTargets = this.getActiveTargets();
 
-    this.mapGenerator.update(elapsed, envState.windState || null);
+    this.mapGenerator.update(
+      simDt,
+      elapsed,
+      envState.windState || null,
+      this.aircraft.root.position,
+      this.explosions
+    );
     this.aircraft.update(simDt, elapsed, this.finishing ? {} : input, envState);
     this.alliedSquadron.update(simDt, elapsed, activeTargets);
 

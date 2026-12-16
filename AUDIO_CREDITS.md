@@ -66,6 +66,25 @@ Verified designations & engine metadata referenced from:
 | Output File (`public/textures/`) | Size | Source & License | Used By |
 |---|---:|---|---|
 | `waternormals.jpg` | 243.0 KB | Three.js `examples/textures/waternormals.jpg` (**MIT**) | Reflective animated ocean (`Water.js`) |
-| `terrain_normal.jpg` | 205.7 KB | Poly Haven `rock_ground` (`nor_gl_1k`, resized 512×512) (**CC0**) | 16 km theater terrain micro-relief normal map |
+| `terrain_normal.jpg` | 205.7 KB | Poly Haven `rock_ground` (`nor_gl_1k`, resized 512×512) (**CC0**) | Legacy/shared rock micro-relief normal map |
 | `runway_asphalt.jpg` | 67.8 KB | Poly Haven `asphalt_02` (`diff_1k`, resized 512×512) (**CC0**) | Weathered 1,200 m airfield runway surface |
 | `runway_normal.jpg` | 81.7 KB | Poly Haven `asphalt_02` (`nor_gl_1k`, resized 512×512) (**CC0**) | 1,200 m runway tarmac surface normal detail |
+| `terrain/cliff_diff.jpg`, `cliff_nor.jpg` | 39.5 KB / 69.7 KB | Poly Haven `cliff_side` (1k resized 512×512) (**CC0**) | Triplanar geological cliff & ridge rock shader |
+| `terrain/grass_diff.jpg`, `grass_nor.jpg` | 62.8 KB / 91.6 KB | Poly Haven `aerial_grass_rock` (1k resized 512×512) (**CC0**) | Pacific jungle, Nordic tundra & Bosphorus hills |
+| `terrain/sand_diff.jpg`, `sand_nor.jpg` | 53.5 KB / 97.3 KB | Poly Haven `aerial_sand` (1k resized 512×512) (**CC0**) | El Alamein dunes & Pacific coral beaches |
+| `terrain/snow_diff.jpg`, `snow_nor.jpg` | 14.5 KB / 96.0 KB | Poly Haven `snow_02` (1k resized 512×512) (**CC0**) | Norwegian Fjord wind-swept upper peaks |
+| `terrain/brick_diff.jpg` | 31.2 KB | Poly Haven `red_brick` (1k resized 512×512) (**CC0**) | 1940s Bosphorus masonry building facades |
+| `terrain/concrete_diff.jpg` | 74.2 KB | Poly Haven `concrete_floor_02` (1k resized 512×512) (**CC0**) | 1940s Bosphorus urban stone paving |
+
+---
+
+## Real-World Elevation DEM Heightmaps (`public/maps/`)
+
+All 4 elevation heightmaps are stitched `512×512` RGB Terrarium PNGs fetched via `scripts/fetch-maps.mjs` from **AWS Open Data / Mapzen Elevation Tiles** (`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png`):
+
+| Output File (`public/maps/`) | Size | Grid (`z/x/y`) | Real-World Region & Theater |
+|---|---:|---|---|
+| `city_bosphorus.png` | 400.9 KB | `12 / (2377..2378, 1534..1535)` | Istanbul Bosphorus Strait & Golden Horn (`BOSPHORUS_CITY`) |
+| `fjord_narvik.png` | 283.3 KB | `11 / (1122..1123, 482..483)` | Norwegian Ofotfjord / Narvik Peaks (`NORWEGIAN_FJORD`) |
+| `pacific_island.png` | 416.8 KB | `12 / (321..322, 2237..2238)` | Bora Bora Volcanic Pacific Atoll (`PACIFIC_ATOLL`) |
+| `desert_canyon.png` | 247.4 KB | `11 / (1215..1216, 854..855)` | Sinai Rocky Desert Canyons (`EL_ALAMEIN`) |

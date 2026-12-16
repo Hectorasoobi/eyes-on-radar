@@ -1,23 +1,37 @@
-// 16km x 16km Multi-Theater Procedural World & Runway Generator
-// Supports PACIFIC_ATOLL, NORWEGIAN_FJORD, and EL_ALAMEIN with:
-// - Seeded multi-octave FBM heightfield terrain + slope & elevation multi-biome shading + PBR normal detail
-// - Optional grayscale heightmap .png drop-in override from ./maps/<theater>.png
-// - Smoothstep-flattened 1,200m x 60m friendly airfield runway at (0, runwayY, 5500)
-// - Weathered tarmac, painted 09/27 markings, rubber skid marks, threshold/edge lights, animated windsock & theater props.
+// 16km x 16km Multi-Theater Real-World Terrarium DEM & Procedural World Generator
+// Supports 4 selectable theaters:
+// - PACIFIC_ATOLL (Bora Bora Terrarium DEM)
+// - NORWEGIAN_FJORD (Narvik Ofotfjord Terrarium DEM)
+// - EL_ALAMEIN (Sinai Rocky Desert Canyons Terrarium DEM)
+// - BOSPHORUS_CITY (Istanbul Bosphorus Strait Terrarium DEM + 1940s Coastal Metropolis)
 
 import * as THREE from 'three';
 import { WORLD } from '../config.js';
 import { applyPsxMaterial } from '../vfx/psxPipeline.js';
 import { getPsxTextures } from '../vfx/psxTextures.js';
+import { THEATER_ATMOS } from './skyAndOcean.js';
+import {
+  createTerrainMaterial,
+  loadTerrainShaderTextures,
+  refreshTerrainMaterialTextures,
+} from './TerrainShader.js';
+import { CityBuilder } from './CityBuilder.js';
 
 export const THEATERS = {
   PACIFIC_ATOLL: {
     id: 'PACIFIC_ATOLL',
     shortName: 'PACIFIC',
     name: 'Pacific Atoll',
-    subtitle: 'Coral Airfield Island & Open Shipping Lanes',
+    subtitle: 'Volcanic Pacific Island, Reef Lagoon & Shipping Lanes',
+    heightmapFile: 'maps/pacific_island.png',
     runwayY: 16.0,
     hasOcean: true,
+    useAirfieldIsland: true,
+    elevScale: 0.88,
+    elevMax: 640,
+    seaThreshold: 1.0,
+    snowLine: 9999,
+    biomeMode: 0,
     fogColor: 0xb69c8c,
     fogDensity: 0.00011,
     runwayColor: 0x5c6269,
@@ -27,30 +41,65 @@ export const THEATERS = {
     id: 'NORWEGIAN_FJORD',
     shortName: 'FJORD',
     name: 'Norwegian Fjord',
-    subtitle: 'Snow-Capped Peaks, Misty Waterway & Valley Radar Complex',
-    runwayY: 22.0,
+    subtitle: 'Narvik Snow-Capped Peaks, Deep Fjord & Valley Radar Complex',
+    heightmapFile: 'maps/fjord_narvik.png',
+    runwayY: 20.0,
     hasOcean: true,
+    useAirfieldIsland: true,
+    elevScale: 0.78,
+    elevMax: 960,
+    seaThreshold: 1.2,
+    snowLine: 300,
+    biomeMode: 1,
     fogColor: 0x7f93a8,
     fogDensity: 0.000145,
     runwayColor: 0x555c65,
     runwayRoughness: 0.84,
+    depotPad: { x: -4500, z: -2200, y: 155, rInner: 240, rOuter: 560 },
   },
   EL_ALAMEIN: {
     id: 'EL_ALAMEIN',
     shortName: 'DESERT',
     name: 'El Alamein',
-    subtitle: 'Golden-Hour Desert Dunes & Armored Supply Highway',
-    runwayY: 26.0,
+    subtitle: 'Sinai Desert Canyons, Rocky Ridges & Armored Supply Highway',
+    heightmapFile: 'maps/desert_canyon.png',
+    runwayY: 24.0,
     hasOcean: false,
+    useAirfieldIsland: false,
+    normalizeRange: [14, 680],
+    snowLine: 9999,
+    biomeMode: 2,
     fogColor: 0xd8ae7e,
     fogDensity: 0.00013,
     runwayColor: 0xa48c6a,
     runwayRoughness: 0.95,
   },
+  BOSPHORUS_CITY: {
+    id: 'BOSPHORUS_CITY',
+    shortName: 'CITY',
+    name: 'Bosphorus Metropolis',
+    subtitle: '1940s Coastal Strait, Harbor Docks & AA Searchlights',
+    heightmapFile: 'maps/city_bosphorus.png',
+    runwayY: 14.0,
+    hasOcean: true,
+    useAirfieldIsland: true,
+    elevScale: 1.55,
+    elevMax: 410,
+    seaThreshold: 1.0,
+    snowLine: 9999,
+    biomeMode: 3,
+    fogColor: 0x9b7e76,
+    fogDensity: 0.000125,
+    runwayColor: 0x51575f,
+    runwayRoughness: 0.85,
+    dockyardPad: { x: -1150, z: 1050, y: 10.0, rInner: 210, rOuter: 420 },
+  },
 };
 
-const pngHeightCache = new Map();
+const demHeightCache = new Map();
+const demLoadPromises = new Map();
 let activeTheaterId = 'PACIFIC_ATOLL';
+let activeCityBuilder = null;
 const texLoader = new THREE.TextureLoader();
 
 let sharedEnvTextures = null;
@@ -80,19 +129,17 @@ function makeFallbackNormalMap() {
   return t;
 }
 
-function getSharedEnvTextures(onUpgrade) {
+function getSharedRunwayTextures(maxAnisotropy, onUpgrade) {
+  const aniso = Math.max(1, Math.min(16, maxAnisotropy || 4));
   if (!sharedEnvTextures) {
-    const fallbackTerrainN = makeFallbackNormalMap();
     const fallbackRunwayN = makeFallbackNormalMap();
     const psx = getPsxTextures();
     const fallbackRunwayD = psx.concreteApron.clone();
     fallbackRunwayD.needsUpdate = true;
 
     sharedEnvTextures = {
-      terrainNormal: fallbackTerrainN,
       runwayDiffuse: fallbackRunwayD,
       runwayNormal: fallbackRunwayN,
-      loaded: false,
     };
 
     const loadTiled = (relPath, isSrgb, onReady) => {
@@ -101,6 +148,10 @@ function getSharedEnvTextures(onUpgrade) {
         (t) => {
           t.wrapS = THREE.RepeatWrapping;
           t.wrapT = THREE.RepeatWrapping;
+          t.generateMipmaps = true;
+          t.minFilter = THREE.LinearMipmapLinearFilter;
+          t.magFilter = THREE.LinearFilter;
+          t.anisotropy = aniso;
           if (isSrgb) t.colorSpace = THREE.SRGBColorSpace;
           t.needsUpdate = true;
           onReady(t);
@@ -110,10 +161,6 @@ function getSharedEnvTextures(onUpgrade) {
       );
     };
 
-    loadTiled('textures/terrain_normal.jpg', false, (t) => {
-      sharedEnvTextures.terrainNormal = t;
-      onUpgrade?.();
-    });
     loadTiled('textures/runway_asphalt.jpg', true, (t) => {
       sharedEnvTextures.runwayDiffuse = t;
       onUpgrade?.();
@@ -126,7 +173,7 @@ function getSharedEnvTextures(onUpgrade) {
   return sharedEnvTextures;
 }
 
-function buildRunwayMarkingsTexture() {
+function buildRunwayMarkingsTexture(maxAnisotropy = 4) {
   const w = 512;
   const h = 2048;
   const c = document.createElement('canvas');
@@ -135,17 +182,14 @@ function buildRunwayMarkingsTexture() {
   const ctx = c.getContext('2d');
   ctx.clearRect(0, 0, w, h);
 
-  // Side edge stripes
   ctx.fillStyle = 'rgba(232, 226, 210, 0.78)';
   ctx.fillRect(18, 22, 10, h - 44);
   ctx.fillRect(w - 28, 22, 10, h - 44);
 
-  // Dashed centerline
   for (let y = 260; y < h - 260; y += 92) {
     ctx.fillRect(w / 2 - 5, y, 10, 48);
   }
 
-  // Dark weathered rubber touchdown skid marks (both ends)
   for (const ty of [340, h - 480]) {
     for (let s = 0; s < 26; s += 1) {
       const sx = w / 2 + ((s % 7) - 3) * 14 + (s % 2 === 0 ? -4 : 4);
@@ -156,7 +200,6 @@ function buildRunwayMarkingsTexture() {
     }
   }
 
-  // Threshold piano bars (North y=36, South y=h-126)
   ctx.fillStyle = 'rgba(236, 230, 214, 0.88)';
   for (const ty of [36, h - 126]) {
     for (let b = -3; b <= 3; b += 1) {
@@ -165,13 +208,11 @@ function buildRunwayMarkingsTexture() {
     }
   }
 
-  // Aiming point blocks
   ctx.fillRect(w / 2 - 88, 250, 28, 72);
   ctx.fillRect(w / 2 + 60, 250, 28, 72);
   ctx.fillRect(w / 2 - 88, h - 322, 28, 72);
   ctx.fillRect(w / 2 + 60, h - 322, 28, 72);
 
-  // Runway Numbers: South "09" (player takeoff), North "27" (RTB landing approach)
   ctx.fillStyle = 'rgba(236, 230, 214, 0.9)';
   ctx.font = 'bold 88px monospace';
   ctx.textAlign = 'center';
@@ -185,13 +226,16 @@ function buildRunwayMarkingsTexture() {
   ctx.restore();
 
   const tex = new THREE.CanvasTexture(c);
-  tex.anisotropy = 4;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = Math.max(1, Math.min(16, maxAnisotropy || 4));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
 
-// Fast deterministic 2D seeded noise
+// Fast deterministic 2D seeded noise (procedural fallback & airfield prop scatter)
 function hash2(ix, iz, seed) {
   const n = Math.sin(ix * 127.1 + iz * 311.7 + seed * 74.7) * 43758.5453123;
   return n - Math.floor(n);
@@ -257,7 +301,6 @@ export function getTheaterRunwayInfo(theaterId = activeTheaterId) {
   };
 }
 
-// Smoothstep 1,200m x 60m Friendly Runway Zone Mask around (0, 5500)
 function applyRunwayFlattenMask(rawHeight, x, z, runwayY) {
   const dx = Math.abs(x - WORLD.runwayPos.x);
   const dz = Math.abs(z - WORLD.runwayPos.z);
@@ -271,121 +314,114 @@ function applyRunwayFlattenMask(rawHeight, x, z, runwayY) {
   return THREE.MathUtils.lerp(runwayY, rawHeight, blend);
 }
 
-export function fjordCenterX(z) {
-  return Math.sin(z * 0.00042 + 0.4) * 1450 + Math.cos(z * 0.00085) * 380;
+function applyPadFlatten(rawHeight, x, z, pad) {
+  if (!pad) return rawHeight;
+  const d = Math.hypot(x - pad.x, z - pad.z);
+  if (d <= pad.rInner) return pad.y;
+  if (d >= pad.rOuter) return rawHeight;
+  const t = smoothstep(pad.rInner, pad.rOuter, d);
+  return THREE.MathUtils.lerp(pad.y, rawHeight, t);
 }
 
-function computePacificHeight(x, z) {
-  let h = -22;
+function applyTheaterEngineeringMasks(rawHeight, spec, x, z) {
+  let h = rawHeight;
 
-  const dMain = Math.hypot((x - 0) * 0.85, (z - 5500) * 0.68);
-  if (dMain < 1450) {
-    const islandMask = 1 - smoothstep(620, 1450, dMain);
-    const n = fbm2(x * 0.0011, z * 0.0011, 11, 3) * 28;
-    const hillX = Math.hypot(x + 420, z - 5600);
-    const hill = Math.max(0, 1 - hillX / 480) * 58;
-    h = THREE.MathUtils.lerp(-22, 14 + n + hill, islandMask);
-  }
-
-  const volcanicIslands = [
-    { x: -3700, z: -2200, r: 1280, peak: 340, seed: 2 },
-    { x: 4200, z: -2600, r: 1380, peak: 390, seed: 3 },
-    { x: -4600, z: 2400, r: 1120, peak: 260, seed: 4 },
-    { x: 3500, z: 1800, r: 1050, peak: 220, seed: 5 },
-    { x: 900, z: -4900, r: 1450, peak: 420, seed: 6 },
-    { x: -1900, z: -5100, r: 1200, peak: 310, seed: 7 },
-  ];
-  for (const isl of volcanicIslands) {
-    const d = Math.hypot(x - isl.x, z - isl.z);
-    if (d < isl.r) {
-      const m = 1 - smoothstep(isl.r * 0.18, isl.r, d);
-      const cone = Math.pow(m, 1.35) * isl.peak;
-      const crater = d < isl.r * 0.16 ? (1 - d / (isl.r * 0.16)) * 55 : 0;
-      const detail = fbm2(x * 0.0016, z * 0.0016, isl.seed, 3) * 45 * m;
-      h = Math.max(h, -18 + m * 22 + cone + detail - crater);
+  // 1. Friendly coastal airfield peninsula/atoll base around (0, 5500) on ocean theaters
+  if (spec.useAirfieldIsland) {
+    const dIsland = Math.hypot((x - WORLD.runwayPos.x) * 1.1, (z - WORLD.runwayPos.z) * 0.72);
+    if (dIsland < 1180) {
+      const m = 1 - smoothstep(420, 1180, dIsland);
+      const apronBase = Math.max(h, spec.runwayY - 2.0);
+      h = THREE.MathUtils.lerp(h, apronBase, m);
     }
   }
 
-  return h;
+  // 2. El Alamein Supply Highway Corridor (z = -600, x in [-6200..6200])
+  if (spec.id === 'EL_ALAMEIN') {
+    const dzRoad = Math.abs(z + 600);
+    if (dzRoad < 230 && Math.abs(x) < 6200) {
+      const roadKeep = 1 - smoothstep(65, 230, dzRoad);
+      const baseRoad = Math.min(h, 46);
+      h = THREE.MathUtils.lerp(h, Math.max(20, baseRoad), roadKeep);
+    }
+  }
+
+  // 3. Fortified mission pads (Narvik NW Depot & Bosphorus Industrial Dockyard)
+  if (spec.depotPad) {
+    h = applyPadFlatten(h, x, z, spec.depotPad);
+  }
+  if (spec.dockyardPad) {
+    h = applyPadFlatten(h, x, z, spec.dockyardPad);
+  }
+
+  // 4. Flat 1,200m x 60m Friendly Runway Zone
+  return applyRunwayFlattenMask(h, x, z, spec.runwayY);
 }
 
-function computeFjordHeight(x, z) {
-  const cx = fjordCenterX(z);
-  const halfWidth = 820 + Math.sin(z * 0.0009) * 180;
-  const distFromChannel = Math.abs(x - cx);
-
-  const branchDist = Math.abs(z + 1800 - (x + 2100) * 0.28);
-  const inBranch =
-    x < cx && x > -2550 && Math.abs(z + 1800) < 1200 ? 1 - smoothstep(260, 620, branchDist) : 0;
-
-  let h = -22;
-  if (distFromChannel > halfWidth * 0.72) {
-    const shoreMask = smoothstep(halfWidth * 0.72, halfWidth + 680, distFromChannel);
-    const alpine =
-      ridgeFbm(x * 0.00045, z * 0.00045, 17, 4) * 1180 +
-      fbm2(x * 0.0012, z * 0.0012, 23, 3) * 140;
-    h = THREE.MathUtils.lerp(-18, 22 + Math.max(0, alpine), shoreMask);
+// Fallback procedural heights (used only before Terrarium PNG decode finishes)
+function computeProceduralFallback(theaterId, x, z) {
+  if (theaterId === 'EL_ALAMEIN') {
+    const dunes = fbm2(x * 0.00055, z * 0.00055, 31, 4) * 58;
+    const mesa = smoothstep(0.45, 0.78, ridgeFbm(x * 0.00038, z * 0.00038, 53, 3)) * 245;
+    return Math.max(12, 28 + dunes + mesa);
   }
-
-  if (inBranch > 0.01) {
-    h = THREE.MathUtils.lerp(h, -14, inBranch * 0.75);
+  if (theaterId === 'NORWEGIAN_FJORD') {
+    const cx = Math.sin(z * 0.00042 + 0.4) * 1450;
+    const d = Math.abs(x - cx);
+    if (d < 620) return -18;
+    const m = smoothstep(620, 1300, d);
+    return THREE.MathUtils.lerp(-18, 25 + ridgeFbm(x * 0.00045, z * 0.00045, 17, 4) * 760, m);
   }
-
-  const dAf = Math.hypot((x - 0) * 0.9, (z - 5500) * 0.65);
-  if (dAf < 1350) {
-    const afMask = 1 - smoothstep(620, 1350, dAf);
-    h = THREE.MathUtils.lerp(h, THEATERS.NORWEGIAN_FJORD.runwayY, afMask);
+  const d = Math.hypot(x, z);
+  if (d < 2200) {
+    const m = 1 - smoothstep(450, 2200, d);
+    return -18 + m * 280;
   }
-
-  const dDepot = Math.hypot(x + 2100, z + 1800);
-  if (dDepot < 680) {
-    const depotMask = 1 - smoothstep(320, 680, dDepot);
-    h = THREE.MathUtils.lerp(h, 185, depotMask);
-  }
-
-  return h;
+  return -18;
 }
 
-function computeDesertHeight(x, z) {
-  const dunes =
-    fbm2(x * 0.00055, z * 0.00055, 31, 4) * 58 +
-    Math.sin(x * 0.0018 + z * 0.0011) * 14 +
-    fbm2(x * 0.0022, z * 0.0022, 41, 2) * 12;
-
-  const mesaRaw = ridgeFbm(x * 0.00038, z * 0.00038, 53, 3);
-  const mesaMask = smoothstep(0.45, 0.78, mesaRaw);
-  const mesa = mesaMask * 245;
-
-  let h = 28 + dunes + mesa;
-
-  const dzRoad = Math.abs(z + 600);
-  if (dzRoad < 240 && Math.abs(x) < 6200) {
-    const roadKeep = 1 - smoothstep(55, 240, dzRoad);
-    h = THREE.MathUtils.lerp(h, 32, roadKeep);
-  }
-
-  return Math.max(8, h);
-}
-
-function sampleProceduralHeight(theaterId, x, z) {
-  if (theaterId === 'NORWEGIAN_FJORD') return computeFjordHeight(x, z);
-  if (theaterId === 'EL_ALAMEIN') return computeDesertHeight(x, z);
-  return computePacificHeight(x, z);
-}
-
-function samplePngOverride(override, x, z) {
+// Bilinearly interpolated height sampling from decoded Terrarium float array
+function sampleDemBilinear(entry, x, z) {
   const u = THREE.MathUtils.clamp((x + WORLD.halfTheater) / WORLD.theaterSize, 0, 1);
   const v = THREE.MathUtils.clamp((z + WORLD.halfTheater) / WORLD.theaterSize, 0, 1);
-  const px = Math.min(override.w - 1, Math.floor(u * (override.w - 1)));
-  const pz = Math.min(override.h - 1, Math.floor(v * (override.h - 1)));
-  return override.heights[pz * override.w + px];
+
+  const fx = u * (entry.w - 1);
+  const fz = v * (entry.h - 1);
+  const x0 = Math.floor(fx);
+  const z0 = Math.floor(fz);
+  const x1 = Math.min(entry.w - 1, x0 + 1);
+  const z1 = Math.min(entry.h - 1, z0 + 1);
+  const tx = fx - x0;
+  const tz = fz - z0;
+
+  const w = entry.w;
+  const h00 = entry.heights[z0 * w + x0];
+  const h10 = entry.heights[z0 * w + x1];
+  const h01 = entry.heights[z1 * w + x0];
+  const h11 = entry.heights[z1 * w + x1];
+
+  const a = h00 + (h10 - h00) * tx;
+  const b = h01 + (h11 - h01) * tx;
+  return a + (b - a) * tz;
 }
 
 export function sampleTheaterHeight(theaterId, x, z) {
   const spec = THEATERS[theaterId] || THEATERS.PACIFIC_ATOLL;
-  const override = pngHeightCache.get(theaterId);
-  const raw = override ? samplePngOverride(override, x, z) : sampleProceduralHeight(theaterId, x, z);
-  return applyRunwayFlattenMask(raw, x, z, spec.runwayY);
+  const dem = demHeightCache.get(spec.id);
+  const raw = dem ? sampleDemBilinear(dem, x, z) : computeProceduralFallback(spec.id, x, z);
+  return applyTheaterEngineeringMasks(raw, spec, x, z);
+}
+
+export function sampleTheaterSlopeNormalY(theaterId, x, z) {
+  const eps = 22;
+  const hL = sampleTheaterHeight(theaterId, x - eps, z);
+  const hR = sampleTheaterHeight(theaterId, x + eps, z);
+  const hD = sampleTheaterHeight(theaterId, x, z - eps);
+  const hU = sampleTheaterHeight(theaterId, x, z + eps);
+  const nx = hL - hR;
+  const ny = 2 * eps;
+  const nz = hD - hU;
+  return ny / Math.hypot(nx, ny, nz);
 }
 
 export function getActiveTerrainHeight(x, z) {
@@ -396,159 +432,178 @@ export function getActiveRunwayInfo() {
   return getTheaterRunwayInfo(activeTheaterId);
 }
 
-async function tryLoadPngHeightmap(theaterId) {
-  if (pngHeightCache.has(theaterId)) return pngHeightCache.get(theaterId);
-  const url = `./maps/${theaterId.toLowerCase()}.png`;
-  try {
-    const res = await fetch(url);
-    const ctype = res.headers.get('content-type') || '';
-    if (!res.ok || !ctype.startsWith('image/')) {
-      pngHeightCache.set(theaterId, null);
-      return null;
-    }
-    const blob = await res.blob();
-    const bmp = await createImageBitmap(blob);
-    const c = document.createElement('canvas');
-    c.width = bmp.width;
-    c.height = bmp.height;
-    const ctx = c.getContext('2d');
-    ctx.drawImage(bmp, 0, 0);
-    const data = ctx.getImageData(0, 0, bmp.width, bmp.height).data;
-    const heights = new Float32Array(bmp.width * bmp.height);
-    const spec = THEATERS[theaterId] || THEATERS.PACIFIC_ATOLL;
-    const maxScale = theaterId === 'NORWEGIAN_FJORD' ? 1100 : theaterId === 'EL_ALAMEIN' ? 320 : 380;
-    for (let i = 0; i < heights.length; i += 1) {
-      heights[i] = (data[i * 4] / 255) * maxScale + (spec.hasOcean ? -20 : 12);
-    }
-    const entry = { w: bmp.width, h: bmp.height, heights };
-    pngHeightCache.set(theaterId, entry);
-    return entry;
-  } catch {
-    pngHeightCache.set(theaterId, null);
-    return null;
-  }
+export function checkActiveObstacleCollision(x, y, z) {
+  if (activeTheaterId !== 'BOSPHORUS_CITY' || !activeCityBuilder) return null;
+  return activeCityBuilder.checkObstacleCollision(x, y, z);
 }
 
-const _cA = new THREE.Color();
-const _cB = new THREE.Color();
+export async function tryLoadTerrariumHeightmap(theaterId) {
+  const spec = THEATERS[theaterId];
+  if (!spec) return null;
+  if (demHeightCache.has(theaterId)) return demHeightCache.get(theaterId);
+  if (demLoadPromises.has(theaterId)) return demLoadPromises.get(theaterId);
 
-// Elevation + Slope + Organic FBM Multi-Biome Vertex Color Blender
-function getBiomeVertexColor(theaterId, h, slope, x, z, out) {
-  const n = fbm2(x * 0.0024, z * 0.0024, 77, 2) * 0.5 + 0.5;
+  const p = (async () => {
+    const url = `${import.meta.env.BASE_URL}${spec.heightmapFile}`;
+    try {
+      const res = await fetch(url);
+      const ctype = res.headers.get('content-type') || '';
+      if (!res.ok || !ctype.startsWith('image/')) {
+        demHeightCache.set(theaterId, null);
+        return null;
+      }
 
-  if (theaterId === 'NORWEGIAN_FJORD') {
-    if (h < 1.2) {
-      out.setHex(0x3a4854);
-    } else if (h < 5.5) {
-      _cA.setHex(0x525c64);
-      _cB.setHex(0x7c8790);
-      out.copy(_cA).lerp(_cB, smoothstep(1.2, 5.5, h));
-    } else if (h < 95) {
-      _cA.setHex(0x3a523e);
-      _cB.setHex(0x4e664b);
-      out.copy(_cA).lerp(_cB, n);
-    } else if (h < 250) {
-      _cA.setHex(0x4d5d4e);
-      _cB.setHex(0x636b73);
-      out.copy(_cA).lerp(_cB, smoothstep(95, 230, h));
-    } else {
-      _cA.setHex(0x747c85);
-      _cB.setHex(0xeaf1f7);
-      out.copy(_cA).lerp(_cB, smoothstep(230, 390, h));
+      const blob = await res.blob();
+      const bmp = await createImageBitmap(blob);
+      const c = document.createElement('canvas');
+      c.width = bmp.width;
+      c.height = bmp.height;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(bmp, 0, 0);
+      const data = ctx.getImageData(0, 0, bmp.width, bmp.height).data;
+      const w = bmp.width;
+      const h = bmp.height;
+      const rawHeights = new Float32Array(w * h);
+
+      let minRaw = 1e9;
+      let maxRaw = -1e9;
+      for (let i = 0; i < w * h; i += 1) {
+        const idx = i * 4;
+        // Exact AWS Open Data Terrarium formula
+        const elevMeters = data[idx] * 256 + data[idx + 1] + data[idx + 2] / 256 - 32768;
+        rawHeights[i] = elevMeters;
+        if (elevMeters < minRaw) minRaw = elevMeters;
+        if (elevMeters > maxRaw) maxRaw = elevMeters;
+      }
+
+      const scaled = new Float32Array(w * h);
+      if (spec.normalizeRange) {
+        const [outMin, outMax] = spec.normalizeRange;
+        const span = Math.max(1, maxRaw - minRaw);
+        for (let i = 0; i < scaled.length; i += 1) {
+          const norm = (rawHeights[i] - minRaw) / span;
+          scaled[i] = outMin + Math.pow(norm, 1.15) * (outMax - outMin);
+        }
+      } else {
+        const seaTh = spec.seaThreshold ?? 1.0;
+        const elevScale = spec.elevScale ?? 1.0;
+        const elevMax = spec.elevMax ?? 850;
+        for (let i = 0; i < scaled.length; i += 1) {
+          const e = rawHeights[i];
+          if (e <= seaTh) {
+            scaled[i] = -18.0;
+          } else {
+            const compressed = e > 700 ? 700 + (e - 700) * 0.45 : e;
+            scaled[i] = Math.min(elevMax, Math.max(1.8, compressed * elevScale));
+          }
+        }
+      }
+
+      // Light 3x3 Gaussian smoothing pass ONLY on elevated land pixels to eliminate 1px DEM stair-steps
+      const smoothed = new Float32Array(w * h);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const idx = y * w + x;
+          const center = scaled[idx];
+          if (spec.hasOcean && center <= 0) {
+            smoothed[idx] = center;
+            continue;
+          }
+          let sum = 0;
+          let weightSum = 0;
+          for (let oy = -1; oy <= 1; oy += 1) {
+            const sy = Math.min(h - 1, Math.max(0, y + oy));
+            for (let ox = -1; ox <= 1; ox += 1) {
+              const sx = Math.min(w - 1, Math.max(0, x + ox));
+              const wt = (ox === 0 ? 2 : 1) * (oy === 0 ? 2 : 1);
+              const val = scaled[sy * w + sx];
+              if (spec.hasOcean && val <= 0) continue;
+              sum += val * wt;
+              weightSum += wt;
+            }
+          }
+          smoothed[idx] = weightSum > 0 ? sum / weightSum : center;
+        }
+      }
+
+      // Deterministic micro-crag ridge detail on elevated mountain slopes (keeps sea & low plains untouched)
+      for (let y = 0; y < h; y += 1) {
+        const wz = (y / (h - 1)) * WORLD.theaterSize - WORLD.halfTheater;
+        for (let x = 0; x < w; x += 1) {
+          const idx = y * w + x;
+          const elev = smoothed[idx];
+          if (elev <= 45) continue;
+          const wx = (x / (w - 1)) * WORLD.theaterSize - WORLD.halfTheater;
+          const ridgeMask = Math.min(1, (elev - 45) / 260);
+          const ridge = (ridgeFbm(wx * 0.00145, wz * 0.00145, 43, 3) - 0.38) * 38;
+          smoothed[idx] = Math.max(25, elev + ridge * ridgeMask);
+        }
+      }
+
+      const entry = { w, h, heights: smoothed };
+      demHeightCache.set(theaterId, entry);
+      return entry;
+    } catch {
+      demHeightCache.set(theaterId, null);
+      return null;
     }
+  })();
 
-    // Exposed steep dark granite cliffs override grass/snow on steep slopes
-    const cliffBlend = smoothstep(0.08, 0.24, slope);
-    if (cliffBlend > 0.01) {
-      _cA.setHex(h > 270 ? 0x5c636c : 0x454c54);
-      out.lerp(_cA, cliffBlend * 0.92);
-    }
-    return out;
-  }
+  demLoadPromises.set(theaterId, p);
+  return p;
+}
 
-  if (theaterId === 'EL_ALAMEIN') {
-    _cA.setHex(0xc8a26a);
-    _cB.setHex(0xdcb880);
-    out.copy(_cA).lerp(_cB, n * 0.8 + smoothstep(24, 65, h) * 0.2);
-
-    if (h > 75) {
-      _cA.setHex(0xa87d52);
-      out.lerp(_cA, smoothstep(75, 165, h) * 0.85);
-    }
-    const canyonCliff = smoothstep(0.06, 0.2, slope);
-    if (canyonCliff > 0.01 || h > 140) {
-      _cA.setHex(0x74553c);
-      out.lerp(_cA, Math.max(canyonCliff * 0.88, smoothstep(140, 240, h) * 0.65));
-    }
-    return out;
-  }
-
-  // PACIFIC_ATOLL
-  if (h < -1.5) {
-    out.setHex(0x2a6c74);
-  } else if (h < 2.2) {
-    _cA.setHex(0xc9d2c4);
-    _cB.setHex(0xdfd0a6);
-    out.copy(_cA).lerp(_cB, smoothstep(-1.5, 2.2, h));
-  } else if (h < 7.5) {
-    _cA.setHex(0xdac698);
-    _cB.setHex(0x4b773c);
-    out.copy(_cA).lerp(_cB, smoothstep(2.2, 7.5, h));
-  } else if (h < 185) {
-    _cA.setHex(0x3a6433);
-    _cB.setHex(0x4f7d3f);
-    out.copy(_cA).lerp(_cB, n);
-  } else {
-    _cA.setHex(0x4f6845);
-    _cB.setHex(0x5b5d62);
-    out.copy(_cA).lerp(_cB, smoothstep(185, 310, h));
-  }
-
-  const volcanicCliff = smoothstep(0.11, 0.28, slope);
-  if (volcanicCliff > 0.01 && h > 5) {
-    _cA.setHex(0x4a4d54);
-    out.lerp(_cA, volcanicCliff * 0.9);
-  }
-  return out;
+export async function preloadAllTheaterHeightmaps(onLoaded) {
+  const ids = Object.keys(THEATERS);
+  await Promise.all(
+    ids.map(async (id) => {
+      const entry = await tryLoadTerrariumHeightmap(id);
+      if (entry && onLoaded) onLoaded(id);
+    })
+  );
 }
 
 export class MapGenerator {
-  constructor(scene) {
+  constructor(scene, renderer = null) {
     this.scene = scene;
+    this.renderer = renderer;
+    this.maxAnisotropy = renderer ? renderer.capabilities.getMaxAnisotropy() : 4;
+
     this.root = new THREE.Group();
     this.root.visible = false;
     scene.add(this.root);
 
     this.currentTheaterId = null;
     this.theaterGroup = null;
+    this.cityBuilder = null;
     this.windsockGroup = null;
     this.windsockSegments = [];
     this.beaconMesh = null;
     this.terrainMat = null;
     this.runwayMat = null;
-    this.markingsTex = buildRunwayMarkingsTexture();
+    this.markingsTex = buildRunwayMarkingsTexture(this.maxAnisotropy);
 
-    this.envTextures = getSharedEnvTextures(() => this._refreshLoadedMaterials());
+    this.runwayTextures = getSharedRunwayTextures(this.maxAnisotropy, () =>
+      this._refreshRunwayMaterials()
+    );
+    this.terrainTextures = loadTerrainShaderTextures(this.maxAnisotropy, () =>
+      refreshTerrainMaterialTextures(this.terrainMat, this.terrainTextures)
+    );
   }
 
-  _refreshLoadedMaterials() {
-    if (this.terrainMat && this.envTextures.terrainNormal) {
-      const tNorm = this.envTextures.terrainNormal.clone();
-      tNorm.repeat.set(140, 140);
-      tNorm.needsUpdate = true;
-      this.terrainMat.normalMap = tNorm;
-      this.terrainMat.needsUpdate = true;
-    }
+  _refreshRunwayMaterials() {
     if (this.runwayMat) {
-      if (this.envTextures.runwayDiffuse) {
-        const rd = this.envTextures.runwayDiffuse.clone();
+      if (this.runwayTextures.runwayDiffuse) {
+        const rd = this.runwayTextures.runwayDiffuse.clone();
         rd.repeat.set(3, 40);
+        rd.anisotropy = Math.min(16, this.maxAnisotropy);
         rd.needsUpdate = true;
         this.runwayMat.map = rd;
       }
-      if (this.envTextures.runwayNormal) {
-        const rn = this.envTextures.runwayNormal.clone();
+      if (this.runwayTextures.runwayNormal) {
+        const rn = this.runwayTextures.runwayNormal.clone();
         rn.repeat.set(3, 40);
+        rn.anisotropy = Math.min(16, this.maxAnisotropy);
         rn.needsUpdate = true;
         this.runwayMat.normalMap = rn;
       }
@@ -563,9 +618,10 @@ export class MapGenerator {
   async loadTheater(theaterId) {
     const id = THEATERS[theaterId] ? theaterId : 'PACIFIC_ATOLL';
     activeTheaterId = id;
-    await tryLoadPngHeightmap(id);
+    await tryLoadTerrariumHeightmap(id);
 
     if (this.currentTheaterId === id && this.theaterGroup) {
+      activeCityBuilder = id === 'BOSPHORUS_CITY' ? this.cityBuilder : null;
       this.root.visible = true;
       return this.getRunwayInfo();
     }
@@ -582,6 +638,8 @@ export class MapGenerator {
     }
 
     this.currentTheaterId = id;
+    this.cityBuilder = null;
+    activeCityBuilder = null;
     this.windsockGroup = null;
     this.windsockSegments = [];
     this.beaconMesh = null;
@@ -599,55 +657,50 @@ export class MapGenerator {
 
   _buildTheaterGeometry(theaterId) {
     const spec = THEATERS[theaterId];
+    const atmos = THEATER_ATMOS[theaterId] || THEATER_ATMOS.PACIFIC_ATOLL;
+    const phi = THREE.MathUtils.degToRad(90 - atmos.elevation);
+    const theta = THREE.MathUtils.degToRad(atmos.azimuth);
+    const sunDir = new THREE.Vector3().setFromSphericalCoords(1, phi, theta).normalize();
+
     const grp = new THREE.Group();
     const tex = getPsxTextures();
 
-    // 1. Massive 16,000m x 16,000m Seeded FBM Terrain Heightfield (192x192 segments = smooth 60 FPS)
-    const terrainGeo = new THREE.PlaneGeometry(WORLD.theaterSize, WORLD.theaterSize, 192, 192);
+    // 1. 16,000m x 16,000m Terrarium Heightfield Mesh (256x256 segs) + Analytical Normals
+    const segs = 256;
+    const terrainGeo = new THREE.PlaneGeometry(WORLD.theaterSize, WORLD.theaterSize, segs, segs);
     terrainGeo.rotateX(-Math.PI / 2);
 
     const pos = terrainGeo.attributes.position;
+    const norm = terrainGeo.attributes.normal;
+    const step = WORLD.theaterSize / segs;
+
     for (let i = 0; i < pos.count; i += 1) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
       const y = sampleTheaterHeight(theaterId, x, z);
       pos.setY(i, y);
+
+      const hL = sampleTheaterHeight(theaterId, x - step, z);
+      const hR = sampleTheaterHeight(theaterId, x + step, z);
+      const hD = sampleTheaterHeight(theaterId, x, z - step);
+      const hU = sampleTheaterHeight(theaterId, x, z + step);
+      const nx = hL - hR;
+      const ny = 2 * step;
+      const nz = hD - hU;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      norm.setXYZ(i, nx / len, ny / len, nz / len);
     }
-    terrainGeo.computeVertexNormals();
+    pos.needsUpdate = true;
+    norm.needsUpdate = true;
 
-    const norm = terrainGeo.attributes.normal;
-    const colors = new Float32Array(pos.count * 3);
-    const tmpCol = new THREE.Color();
-    for (let i = 0; i < pos.count; i += 1) {
-      const x = pos.getX(i);
-      const y = pos.getY(i);
-      const z = pos.getZ(i);
-      const slope = 1 - THREE.MathUtils.clamp(norm.getY(i), 0, 1);
-      getBiomeVertexColor(theaterId, y, slope, x, z, tmpCol);
-      colors[i * 3] = tmpCol.r;
-      colors[i * 3 + 1] = tmpCol.g;
-      colors[i * 3 + 2] = tmpCol.b;
-    }
-    terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-
-    const terrainTex = tex.terrainDetail.clone();
-    terrainTex.repeat.set(128, 128);
-    terrainTex.needsUpdate = true;
-
-    const terrainNormTex = this.envTextures.terrainNormal.clone();
-    terrainNormTex.repeat.set(140, 140);
-    terrainNormTex.needsUpdate = true;
-
-    this.terrainMat = applyPsxMaterial(
-      new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        map: terrainTex,
-        normalMap: terrainNormTex,
-        normalScale: new THREE.Vector2(0.8, 0.8),
-        roughness: 0.92,
-        metalness: 0.03,
-      })
-    );
+    this.terrainMat = createTerrainMaterial({
+      theaterId,
+      textures: this.terrainTextures,
+      sunDir,
+      hazeColor: spec.fogColor,
+      hazeDensity: spec.fogDensity,
+      snowLine: spec.snowLine,
+    });
     const terrainMesh = new THREE.Mesh(terrainGeo, this.terrainMat);
     terrainMesh.receiveShadow = true;
     grp.add(terrainMesh);
@@ -668,11 +721,13 @@ export class MapGenerator {
     const airfield = new THREE.Group();
     airfield.position.set(rw.x, rw.y, rw.z);
 
-    const rwDiff = this.envTextures.runwayDiffuse.clone();
+    const rwDiff = this.runwayTextures.runwayDiffuse.clone();
     rwDiff.repeat.set(3, 40);
+    rwDiff.anisotropy = Math.min(16, this.maxAnisotropy);
     rwDiff.needsUpdate = true;
-    const rwNorm = this.envTextures.runwayNormal.clone();
+    const rwNorm = this.runwayTextures.runwayNormal.clone();
     rwNorm.repeat.set(3, 40);
+    rwNorm.anisotropy = Math.min(16, this.maxAnisotropy);
     rwNorm.needsUpdate = true;
 
     this.runwayMat = applyPsxMaterial(
@@ -680,7 +735,7 @@ export class MapGenerator {
         color: spec.runwayColor,
         map: rwDiff,
         normalMap: rwNorm,
-        normalScale: new THREE.Vector2(0.65, 0.65),
+        normalScale: new THREE.Vector2(0.55, 0.55),
         roughness: spec.runwayRoughness,
         metalness: 0.06,
         polygonOffset: true,
@@ -695,7 +750,6 @@ export class MapGenerator {
     runwayStrip.receiveShadow = true;
     airfield.add(runwayStrip);
 
-    // Crisp painted 09 / 27 numbers, threshold bars, centerline & rubber skid marks
     const markGeo = new THREE.PlaneGeometry(rw.width * 0.96, rw.length * 0.98);
     markGeo.rotateX(-Math.PI / 2);
     const markMat = new THREE.MeshBasicMaterial({
@@ -710,7 +764,6 @@ export class MapGenerator {
     markingsOverlay.position.y = 0.155;
     airfield.add(markingsOverlay);
 
-    // Runway Edge Lights (HDR glowing amber along edges + green threshold bulbs)
     const dummy = new THREE.Object3D();
     const lightMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(1.0, 0.78, 0.35).multiplyScalar(2.2),
@@ -758,7 +811,6 @@ export class MapGenerator {
     threshInst.instanceMatrix.needsUpdate = true;
     airfield.add(threshInst);
 
-    // Airfield Hangars & Control Tower beside Runway Apron
     const hangarMat = applyPsxMaterial(
       new THREE.MeshStandardMaterial({
         color: 0x56606a,
@@ -796,7 +848,7 @@ export class MapGenerator {
     this.beaconMesh.position.set(-52, 23.0, 495);
     airfield.add(this.beaconMesh);
 
-    // Animated Windsock beside South Takeoff Threshold (points downwind dynamically)
+    // Animated Windsock beside South Takeoff Threshold
     const sockGroup = new THREE.Group();
     sockGroup.position.set(42, 0, 455);
     const pole = new THREE.Mesh(
@@ -864,12 +916,27 @@ export class MapGenerator {
       const roadMat = applyPsxMaterial(
         new THREE.MeshStandardMaterial({ color: 0x7c684d, map: rwDiff, roughness: 0.95 })
       );
-      const road = new THREE.Mesh(new THREE.BoxGeometry(11600, 0.2, 34), roadMat);
-      road.position.set(0, 32.15, -600);
+      const roadY = sampleTheaterHeight('EL_ALAMEIN', -450, -600);
+      const road = new THREE.Mesh(new THREE.BoxGeometry(11600, 0.25, 34), roadMat);
+      road.position.set(0, roadY + 0.16, -600);
       grp.add(road);
     }
 
-    // 4. Theater-Specific Instanced Props / Palms / Pines / Rocks
+    // 4. Bosphorus Metropolis 1940s Coastal Cityscape
+    if (theaterId === 'BOSPHORUS_CITY') {
+      this.cityBuilder = new CityBuilder({
+        rw,
+        sampleHeight: (x, z) => sampleTheaterHeight('BOSPHORUS_CITY', x, z),
+        sampleSlopeNormalY: (x, z) => sampleTheaterSlopeNormalY('BOSPHORUS_CITY', x, z),
+        dockyardPad: spec.dockyardPad,
+        terrainTextures: this.terrainTextures,
+        maxAnisotropy: this.maxAnisotropy,
+      });
+      activeCityBuilder = this.cityBuilder;
+      grp.add(this.cityBuilder.group);
+    }
+
+    // 5. Theater-Specific Instanced Props / Palms / Pines / Rocks
     this._populateTheaterProps(grp, theaterId, rw);
 
     return grp;
@@ -879,6 +946,7 @@ export class MapGenerator {
     const tex = getPsxTextures();
     const isDesert = theaterId === 'EL_ALAMEIN';
     const isPacific = theaterId === 'PACIFIC_ATOLL';
+    const isCity = theaterId === 'BOSPHORUS_CITY';
     const dummy = new THREE.Object3D();
 
     const pineTransforms = [];
@@ -895,22 +963,31 @@ export class MapGenerator {
       ? [new THREE.Color(0x9a7852), new THREE.Color(0x7c5f41), new THREE.Color(0xb38f62)]
       : [new THREE.Color(0x52575e), new THREE.Color(0x646b74), new THREE.Color(0x43484e)];
 
-    for (let i = 0; i < 2400 && pineTransforms.length + palmTransforms.length + rockTransforms.length < 760; i += 1) {
+    for (
+      let i = 0;
+      i < 2600 && pineTransforms.length + palmTransforms.length + rockTransforms.length < 780;
+      i += 1
+    ) {
       const rx = hash2(i * 1.13, 4.7, 91);
       const rz = hash2(i * 2.31, 9.1, 37);
-      // Bias ~28% around friendly airfield island so airfield edges feel richly dressed
-      const nearAirfield = i % 4 === 0;
+      const nearAirfield = !isCity && i % 4 === 0;
       const tx = nearAirfield ? (rx * 2 - 1) * 950 : (rx * 2 - 1) * 7200;
       const tz = nearAirfield ? 5500 + (rz * 2 - 1) * 1100 : (rz * 2 - 1) * 7200;
 
-      if (Math.abs(tx - rw.x) < 150 && Math.abs(tz - rw.z) < 860) continue;
-      if (isDesert && Math.abs(tz + 600) < 90) continue;
+      if (Math.abs(tx - rw.x) < 160 && Math.abs(tz - rw.z) < 880) continue;
+      if (isDesert && Math.abs(tz + 600) < 95) continue;
 
       const ty = sampleTheaterHeight(theaterId, tx, tz);
-      if (ty < 2.2 || ty > (theaterId === 'NORWEGIAN_FJORD' ? 320 : 220)) continue;
+      if (ty < 2.4 || ty > (theaterId === 'NORWEGIAN_FJORD' ? 285 : 250)) continue;
+
+      const ny = sampleTheaterSlopeNormalY(theaterId, tx, tz);
+      if (ny < 0.72) continue;
+
+      // In BOSPHORUS_CITY, keep trees/rocks out of dense urban neighborhoods (<125m gentle slope)
+      if (isCity && ty < 122 && ny > 0.92) continue;
 
       const rotY = hash2(i, 7, 13) * Math.PI * 2;
-      const isRock = isDesert || i % 6 === 0 || ty < 5.5;
+      const isRock = isDesert || i % 6 === 0 || ty < 5.5 || ny < 0.84;
 
       if (isRock) {
         const s = isDesert ? 2.6 + hash2(i, 3, 7) * 5.0 : 1.5 + hash2(i, 3, 7) * 3.0;
@@ -920,7 +997,7 @@ export class MapGenerator {
         dummy.updateMatrix();
         rockTransforms.push(dummy.matrix.clone());
         rockColors.push(rockPalette[i % rockPalette.length]);
-      } else if (isPacific && ty < 42) {
+      } else if (isPacific && ty < 48) {
         const s = 1.6 + hash2(i, 5, 11) * 1.3;
         dummy.position.set(tx, ty, tz);
         dummy.rotation.set(0, rotY, (hash2(i, 4, 8) - 0.5) * 0.14);
@@ -1012,7 +1089,7 @@ export class MapGenerator {
     }
   }
 
-  update(elapsed, windState = null) {
+  update(dt, elapsed, windState = null, playerPos = null, explosions = null) {
     if (!this.root.visible) return;
     if (this.beaconMesh) {
       this.beaconMesh.visible = (elapsed % 1.4) / 1.4 < 0.35;
@@ -1030,8 +1107,10 @@ export class MapGenerator {
     for (let i = 0; i < this.windsockSegments.length; i += 1) {
       this.windsockSegments[i].rotation.z =
         -0.06 + Math.sin(elapsed * (2.8 + flutterAmp * 0.9) - i * 0.85) * 0.08 * flutterAmp;
-      this.windsockSegments[i].rotation.y =
-        Math.cos(elapsed * 2.2 - i * 0.7) * 0.1 * flutterAmp;
+      this.windsockSegments[i].rotation.y = Math.cos(elapsed * 2.2 - i * 0.7) * 0.1 * flutterAmp;
+    }
+    if (this.cityBuilder && this.currentTheaterId === 'BOSPHORUS_CITY') {
+      this.cityBuilder.update(dt, elapsed, windState, playerPos, explosions);
     }
   }
 }

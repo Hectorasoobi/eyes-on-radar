@@ -41,7 +41,7 @@ export function stepRealisticFlight(
   dt,
   elapsed,
   input,
-  { getTerrainHeight, runwayInfo, cloudDensity = 0, windState = null }
+  { getTerrainHeight, checkObstacleCollision = null, runwayInfo, cloudDensity = 0, windState = null }
 ) {
   const real = state.realistic;
   state.cloudDensity = cloudDensity;
@@ -410,47 +410,57 @@ export function stepRealisticFlight(
       const surfY = ptOnPad ? runwaySurfaceY : Math.max(0, rawH);
 
       if (_ptWorld.y <= surfY + 0.18) {
-        struck = { name: c.name, rawH, surfY, ptOnPad };
+        struck = { name: c.name, rawH, surfY, ptOnPad, obsReason: null };
         if (c.name !== 'belly') break; // wingtip/nose strike takes precedence
+      } else if (checkObstacleCollision) {
+        const obs = checkObstacleCollision(_ptWorld.x, _ptWorld.y, _ptWorld.z);
+        if (obs?.hit) {
+          struck = { name: c.name, rawH, surfY: obs.topY, ptOnPad: false, obsReason: obs.reason };
+          break;
+        }
       }
     }
 
     if (struck) {
-      const safeGear = state.gearDown || state.fixedGear;
-      const safeTouchdown =
-        struck.name === 'belly' &&
-        onRunwayPad &&
-        safeGear &&
-        verticalSpeed > -8.0 &&
-        verticalSpeed <= 1.2 &&
-        Math.abs(state.bank) <= 0.314 &&
-        state.pitch >= -0.087 &&
-        state.pitch <= 0.35 &&
-        state.iasKmh < 240;
-
-      if (safeTouchdown) {
-        // Non-bouncy damped wheel touchdown
-        state.onGround = true;
-        state.gearDown = true;
-        state.manualGearOverride = false;
-        state.root.position.y = runwaySurfaceY + gearY;
-        state.pitch = 0;
-        state.pitchVel = 0;
-        state.bank = 0;
-        state.rollVel = 0;
-        state.agl = 0;
-        if (state.emitTouchdown) state.emitTouchdown(state.root.position.clone());
+      if (struck.obsReason) {
+        state.crash(struck.obsReason, false);
       } else {
-        const isWater = !struck.ptOnPad && struck.rawH <= 0.15;
-        const reason = struck.ptOnPad
-          ? !safeGear
-            ? 'GEAR-UP IMPACT'
-            : 'HARD LANDING'
-          : isWater
-            ? 'WATER IMPACT'
-            : 'TERRAIN IMPACT';
-        state.root.position.y = Math.max(struck.surfY + 0.5, 0.5);
-        state.crash(reason, isWater);
+        const safeGear = state.gearDown || state.fixedGear;
+        const safeTouchdown =
+          struck.name === 'belly' &&
+          onRunwayPad &&
+          safeGear &&
+          verticalSpeed > -8.0 &&
+          verticalSpeed <= 1.2 &&
+          Math.abs(state.bank) <= 0.314 &&
+          state.pitch >= -0.087 &&
+          state.pitch <= 0.35 &&
+          state.iasKmh < 240;
+
+        if (safeTouchdown) {
+          // Non-bouncy damped wheel touchdown
+          state.onGround = true;
+          state.gearDown = true;
+          state.manualGearOverride = false;
+          state.root.position.y = runwaySurfaceY + gearY;
+          state.pitch = 0;
+          state.pitchVel = 0;
+          state.bank = 0;
+          state.rollVel = 0;
+          state.agl = 0;
+          if (state.emitTouchdown) state.emitTouchdown(state.root.position.clone());
+        } else {
+          const isWater = !struck.ptOnPad && struck.rawH <= 0.15;
+          const reason = struck.ptOnPad
+            ? !safeGear
+              ? 'GEAR-UP IMPACT'
+              : 'HARD LANDING'
+            : isWater
+              ? 'WATER IMPACT'
+              : 'TERRAIN IMPACT';
+          state.root.position.y = Math.max(struck.surfY + 0.5, 0.5);
+          state.crash(reason, isWater);
+        }
       }
     }
   }

@@ -156,6 +156,8 @@ export class FlightTrailsManager {
       this.propWashColor = 0xd8b47c;
     } else if (theaterId === 'NORWEGIAN_FJORD') {
       this.propWashColor = 0xd6e4f0;
+    } else if (theaterId === 'BOSPHORUS_CITY') {
+      this.propWashColor = 0xbab2a6;
     } else {
       this.propWashColor = 0xc8c0b0;
     }
@@ -208,11 +210,10 @@ export class FlightTrailsManager {
       const ias = aircraft.iasKmh || 0;
       const absG = Math.abs(aircraft.loadG || 1);
 
-      // 1. Wingtip Condensation Ribbons (strong during high-G turns & high-speed dives)
-      const gFactor = THREE.MathUtils.clamp((absG - 2.2) / 2.6, 0, 1);
-      const spdFactor = THREE.MathUtils.clamp((ias - 400) / 160, 0, 1);
-      const wepFactor = aircraft.isBoosting ? 0.8 : 0;
-      const ribbonIntensity = Math.max(gFactor, spdFactor * 0.78, wepFactor);
+      // 1. Wingtip Condensation Ribbons (strictly during high-G turns & extreme dive speeds — never straight level flight!)
+      const gFactor = THREE.MathUtils.clamp((absG - 2.1) / 2.2, 0, 1);
+      const spdFactor = THREE.MathUtils.clamp((ias - 475) / 140, 0, 1);
+      const ribbonIntensity = Math.max(gFactor, spdFactor * 0.65);
 
       if (!aircraft.onGround && ias > 180 && ribbonIntensity > 0.06) {
         this._wingL.set(-wingSpan, 0.05, 0.9).applyQuaternion(this._qCombined).add(aircraft.root.position);
@@ -242,8 +243,8 @@ export class FlightTrailsManager {
           this.rightRibbon.points[0].copy(this._wingR);
         }
 
-        const op = 0.08 + ribbonIntensity * 0.44;
-        const width = 0.14 + ribbonIntensity * 0.22;
+        const op = 0.05 + ribbonIntensity * 0.28;
+        const width = 0.08 + ribbonIntensity * 0.14;
         this.leftRibbon.mat.opacity = op;
         this.rightRibbon.mat.opacity = op;
         this._updateRibbonGeometry(this.leftRibbon, this._up, width);
@@ -349,7 +350,7 @@ export class FlightTrailsManager {
           );
         }
         attr.needsUpdate = true;
-        this.wisps.mat.opacity = 0.08 + wispIntensity * 0.26;
+        this.wisps.mat.opacity = 0.05 + wispIntensity * 0.14;
         this.wisps.lines.visible = true;
       } else {
         this.wisps.lines.visible = false;

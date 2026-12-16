@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { COLORS, MISSION_TYPES } from '../config.js';
 import { createHistoricalModel } from '../core/assets.js';
+import { getTerrainHeight } from '../world/terrain.js';
 import { getPsxTextures } from '../vfx/psxTextures.js';
 
 export class AlliedSquadronManager {
@@ -85,7 +86,8 @@ export class AlliedSquadronManager {
       a.angle += a.angularSpeed * dt;
       const nx = a.cx + Math.cos(a.angle) * a.rx;
       const nz = a.cz + Math.sin(a.angle) * a.rz;
-      const ny = a.baseAlt + Math.sin(elapsed * 0.8 + i * 1.9) * 9.0;
+      const terrainFloor = Math.max(0, getTerrainHeight(nx, nz)) + 130;
+      const ny = Math.max(terrainFloor, a.baseAlt + Math.sin(elapsed * 0.8 + i * 1.9) * 9.0);
 
       a.mesh.position.set(nx, ny, nz);
       if (dt > 0.0001) {

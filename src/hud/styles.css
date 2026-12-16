@@ -2351,6 +2351,9 @@ body {
   flex-direction: column;
   gap: 5px;
   margin-bottom: 8px;
+  max-height: 196px;
+  overflow-y: auto;
+  padding-right: 3px;
 }
 
 .lobby-brief-box {

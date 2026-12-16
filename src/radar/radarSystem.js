@@ -70,6 +70,21 @@ function buildStaticTheaterMap(theaterId) {
           g = 222;
           b = 232;
         }
+      } else if (theaterId === 'BOSPHORUS_CITY') {
+        if (h < 4) {
+          r = 166;
+          g = 152;
+          b = 128;
+        } else if (h < 125) {
+          const block = (Math.floor(px / 8) + Math.floor(py / 8)) % 2 === 0;
+          r = block ? 148 : 134;
+          g = block ? 128 : 116;
+          b = block ? 108 : 98;
+        } else {
+          r = 76;
+          g = 104;
+          b = 64;
+        }
       } else if (h < 5) {
         r = 186;
         g = 170;
@@ -169,6 +184,12 @@ export class RadarSystem {
     this.canvas.height = CHART_H;
     this.ctx = this.canvas.getContext('2d');
 
+    this.renderChart();
+  }
+
+  invalidateTheaterCache(theaterId) {
+    if (theaterId) bakedTheaterCache.delete(theaterId);
+    else bakedTheaterCache.clear();
     this.renderChart();
   }
 

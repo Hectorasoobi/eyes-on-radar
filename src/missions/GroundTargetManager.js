@@ -72,8 +72,9 @@ export class GroundTargetManager {
   async spawnDepotComplex(mission) {
     this.clear();
 
-    const cx = mission?.targetPos?.x ?? -2100;
-    const cz = mission?.targetPos?.z ?? -1800;
+    const isDockyard = mission?.layout === 'dockyard';
+    const cx = mission?.targetPos?.x ?? -4500;
+    const cz = mission?.targetPos?.z ?? -2200;
     const [radarTpl, drumTpl, tentTpl, flakTpl] = await Promise.all([
       loadLobbyAsset('radar_dish', { targetHeight: 16 }),
       loadLobbyAsset('fuel_drum', { targetHeight: 9.5 }),
@@ -81,15 +82,25 @@ export class GroundTargetManager {
       loadLobbyAsset('flak88', { targetHeight: 10 }),
     ]);
 
-    const complexSpecs = [
-      { kind: 'radar', name: 'Valley Radar Alpha', ox: -85, oz: -55, hp: 145, isBoss: true },
-      { kind: 'radar', name: 'Valley Radar Bravo', ox: 100, oz: 50, hp: 145, isBoss: true },
-      { kind: 'fuel', name: 'Fuel Depot North', ox: 0, oz: -105, hp: 110, isBoss: false },
-      { kind: 'fuel', name: 'Fuel Depot Center', ox: 42, oz: 18, hp: 110, isBoss: false },
-      { kind: 'fuel', name: 'Fuel Depot South', ox: -68, oz: 82, hp: 110, isBoss: false },
-      { kind: 'flak', name: 'Flak 88 Battery #1', ox: -155, oz: 32, hp: 95, isBoss: false },
-      { kind: 'flak', name: 'Flak 88 Battery #2', ox: 155, oz: -65, hp: 95, isBoss: false },
-    ];
+    const complexSpecs = isDockyard
+      ? [
+          { kind: 'radar', name: 'Dockyard Depot Alpha', ox: -85, oz: -55, hp: 145, isBoss: true },
+          { kind: 'radar', name: 'Dockyard Depot Bravo', ox: 100, oz: 50, hp: 145, isBoss: true },
+          { kind: 'fuel', name: 'Harbor Fuel Silo #1', ox: 0, oz: -105, hp: 110, isBoss: false },
+          { kind: 'fuel', name: 'Harbor Fuel Silo #2', ox: 42, oz: 18, hp: 110, isBoss: false },
+          { kind: 'fuel', name: 'Harbor Fuel Silo #3', ox: -68, oz: 82, hp: 110, isBoss: false },
+          { kind: 'flak', name: 'Harbor Flak 88 #1', ox: -155, oz: 32, hp: 95, isBoss: false },
+          { kind: 'flak', name: 'Harbor Flak 88 #2', ox: 155, oz: -65, hp: 95, isBoss: false },
+        ]
+      : [
+          { kind: 'radar', name: 'Valley Radar Alpha', ox: -85, oz: -55, hp: 145, isBoss: true },
+          { kind: 'radar', name: 'Valley Radar Bravo', ox: 100, oz: 50, hp: 145, isBoss: true },
+          { kind: 'fuel', name: 'Fuel Depot North', ox: 0, oz: -105, hp: 110, isBoss: false },
+          { kind: 'fuel', name: 'Fuel Depot Center', ox: 42, oz: 18, hp: 110, isBoss: false },
+          { kind: 'fuel', name: 'Fuel Depot South', ox: -68, oz: 82, hp: 110, isBoss: false },
+          { kind: 'flak', name: 'Flak 88 Battery #1', ox: -155, oz: 32, hp: 95, isBoss: false },
+          { kind: 'flak', name: 'Flak 88 Battery #2', ox: 155, oz: -65, hp: 95, isBoss: false },
+        ];
 
     for (let i = 0; i < complexSpecs.length; i += 1) {
       const sp = complexSpecs[i];

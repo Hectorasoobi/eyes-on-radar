@@ -8,7 +8,7 @@ import { createHistoricalModel } from '../core/assets.js';
 import { progression } from '../core/progression.js';
 import { eventBus } from '../core/eventBus.js';
 import { applyAircraftLivery, computeLocalBounds } from '../lobby/LobbyAssets.js';
-import { getRunwayBounds, getTerrainHeight } from '../world/terrain.js';
+import { checkObstacleCollision, getRunwayBounds, getTerrainHeight } from '../world/terrain.js';
 import { stepRealisticFlight } from './RealisticFlightPhysics.js';
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
@@ -347,6 +347,7 @@ export class PlayerAircraft {
 
     stepRealisticFlight(this, dt, elapsed, input, {
       getTerrainHeight,
+      checkObstacleCollision,
       runwayInfo: getRunwayBounds(),
       cloudDensity: envState.cloudDensity || 0,
       windState: envState.windState || null,

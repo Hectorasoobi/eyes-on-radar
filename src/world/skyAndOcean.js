@@ -130,7 +130,7 @@ function makeFallbackWaterNormals() {
   return tex;
 }
 
-const THEATER_ATMOS = {
+export const THEATER_ATMOS = {
   PACIFIC_ATOLL: {
     elevation: 9.5,
     azimuth: -136,
@@ -193,6 +193,27 @@ const THEATER_ATMOS = {
     fogColor: 0xd8ae7e,
     fogDensity: 0.00013,
     windBase: { x: 11.0, z: -4.2, strength: 1.15 },
+  },
+  BOSPHORUS_CITY: {
+    elevation: 6.5,
+    azimuth: -118,
+    turbidity: 10.5,
+    rayleigh: 2.8,
+    mieCoefficient: 0.0068,
+    mieDirectionalG: 0.85,
+    sunColor: 0xffb470,
+    sunIntensity: 2.45,
+    hemiSky: 0x7c9ec2,
+    hemiGround: 0x2a2832,
+    hemiIntensity: 1.45,
+    hasWater: true,
+    waterColor: 0x0a2940,
+    waterSunColor: 0xffb874,
+    distortionScale: 3.1,
+    waterSize: 0.78,
+    fogColor: 0x9b7e76,
+    fogDensity: 0.000125,
+    windBase: { x: 8.5, z: 3.8, strength: 0.95 },
   },
 };
 

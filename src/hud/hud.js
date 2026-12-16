@@ -43,6 +43,20 @@ function bakeMinimapBase(theaterId = 'PACIFIC_ATOLL') {
         img.data[idx] = h > 90 ? 132 : 178;
         img.data[idx + 1] = h > 90 ? 102 : 142;
         img.data[idx + 2] = h > 90 ? 68 : 92;
+      } else if (theaterId === 'BOSPHORUS_CITY') {
+        if (h < 4) {
+          img.data[idx] = 160;
+          img.data[idx + 1] = 146;
+          img.data[idx + 2] = 122;
+        } else if (h < 125) {
+          img.data[idx] = 146;
+          img.data[idx + 1] = 126;
+          img.data[idx + 2] = 106;
+        } else {
+          img.data[idx] = 74;
+          img.data[idx + 1] = 100;
+          img.data[idx + 2] = 62;
+        }
       } else if (h > 220) {
         img.data[idx] = 175;
         img.data[idx + 1] = 186;
@@ -117,10 +131,16 @@ export class CombatHud {
     this._boreWorld = new THREE.Vector3();
   }
 
-  setTheater(theaterId) {
-    if (this.theaterId === theaterId && this.minimapBase) return;
+  setTheater(theaterId, forceRebake = false) {
+    if (!forceRebake && this.theaterId === theaterId && this.minimapBase) return;
     this.theaterId = theaterId || 'PACIFIC_ATOLL';
     this.minimapBase = bakeMinimapBase(this.theaterId);
+  }
+
+  invalidateTheaterCache(theaterId) {
+    if (!theaterId || theaterId === this.theaterId) {
+      this.minimapBase = bakeMinimapBase(this.theaterId);
+    }
   }
 
   mount(missionType, isMuted) {

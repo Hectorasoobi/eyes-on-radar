@@ -131,6 +131,12 @@ const THEATER_CLOUD_PRESETS = {
     opacity: 0.58,
     densityScale: 0.72,
   },
+  BOSPHORUS_CITY: {
+    sunlit: 0xffc796,
+    shadow: 0x4b556e,
+    opacity: 0.74,
+    densityScale: 0.92,
+  },
 };
 
 export class CloudDeck {

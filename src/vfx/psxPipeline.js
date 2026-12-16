@@ -58,7 +58,10 @@ export function applyPsxMaterial(materialOrArray, { snap = true } = {}) {
     if (!snap) continue;
 
     const prevOnBeforeCompile = mat.onBeforeCompile;
-    mat.customProgramCacheKey = () => 'psx_snap_v1';
+    const prevCacheKey =
+      typeof mat.customProgramCacheKey === 'function' ? mat.customProgramCacheKey.bind(mat) : null;
+    mat.customProgramCacheKey = () =>
+      prevCacheKey ? `${prevCacheKey()}_psx_snap_v1` : 'psx_snap_v1';
     mat.onBeforeCompile = (shader, renderer) => {
       if (typeof prevOnBeforeCompile === 'function') {
         prevOnBeforeCompile.call(mat, shader, renderer);
@@ -177,6 +180,11 @@ const POST_FRAGMENT_SHADER = /* glsl */ `
     #include <colorspace_fragment>
 
     vec3 col = gl_FragColor.rgb;
+    // Subtle 1940s Kodachrome filmic balance before dithering
+    vec3 graded = mix(col, smoothstep(vec3(0.0), vec3(1.0), col), 0.12);
+    graded *= vec3(1.022, 1.004, 0.968);
+    col = clamp(graded, 0.0, 1.0);
+
     if (uApplyPsx > 0.5) {
       vec2 px = floor(vUv * uLowRes);
       float bayer = bayer4x4(px);
