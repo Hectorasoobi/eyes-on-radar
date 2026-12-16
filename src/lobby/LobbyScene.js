@@ -31,8 +31,54 @@ function psxMat(color, map = null, opts = {}) {
     emissive: opts.emissive ?? 0x000000,
     emissiveIntensity: opts.emissiveIntensity ?? 0,
     side: opts.side ?? THREE.FrontSide,
+    transparent: opts.transparent ?? false,
+    opacity: opts.opacity ?? 1,
+    polygonOffset: opts.polygonOffset ?? false,
+    polygonOffsetFactor: opts.polygonOffsetFactor ?? 0,
+    polygonOffsetUnits: opts.polygonOffsetUnits ?? 0,
   });
   return applyPsxMaterial(mat, { snap: opts.snap !== false });
+}
+
+function makeOilStainTexture() {
+  const size = 64;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+  g.addColorStop(0, 'rgba(10, 11, 13, 0.72)');
+  g.addColorStop(0.55, 'rgba(16, 17, 19, 0.42)');
+  g.addColorStop(1, 'rgba(16, 17, 19, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+const APRON_TOP_Y = 0.26;
+const STEEL_PAD_TOP_Y = 0.28;
+
+function groundAircraftToSurface(aircraftMesh, surfaceTopY) {
+  if (!aircraftMesh) return;
+  aircraftMesh.position.y = 0;
+  aircraftMesh.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  const tmpBox = new THREE.Box3();
+  aircraftMesh.traverse((obj) => {
+    if (!obj.isMesh || !obj.visible || !obj.geometry) return;
+    if (obj.parent?.name === '_lobbyMarkings') return;
+    if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+    tmpBox.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
+    box.union(tmpBox);
+  });
+  if (!box.isEmpty() && Number.isFinite(box.min.y)) {
+    aircraftMesh.position.y += surfaceTopY - box.min.y;
+    aircraftMesh.updateMatrixWorld(true);
+  }
 }
 
 function makeScaledTex(baseTex, rx, ry) {
@@ -180,9 +226,12 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas 
   // --- 1. Coastal Airfield Plateau, Water Bay & Horizon Ridges ---
   const valleyGeo = new THREE.CircleGeometry(195, 48);
   valleyGeo.rotateX(-Math.PI / 2);
-  const valleyMat = psxMat(0x526741, makeScaledTex(tex.terrainDetail, 18, 18), { roughness: 0.95 });
+  const valleyMat = psxMat(0x526741, makeScaledTex(tex.terrainDetail, 18, 18), {
+    roughness: 0.95,
+    snap: false,
+  });
   const valleyFloor = new THREE.Mesh(valleyGeo, valleyMat);
-  valleyFloor.position.set(0, -0.06, 20);
+  valleyFloor.position.set(0, -0.1, 20);
   valleyFloor.receiveShadow = true;
   root.add(valleyFloor);
 
@@ -190,6 +239,7 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas 
   const seaMat = psxMat(0x1b4566, makeScaledTex(tex.terrainDetail, 24, 24), {
     roughness: 0.28,
     metalness: 0.22,
+    snap: false,
   });
   const coastalBay = new THREE.Mesh(new THREE.PlaneGeometry(920, 420), seaMat);
   coastalBay.rotation.x = -Math.PI / 2;
@@ -217,9 +267,13 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas 
   const apronMat = psxMat(0x7d8287, makeScaledTex(tex.concreteApron, 10, 10), {
     roughness: 0.92,
     metalness: 0.04,
+    snap: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -2,
   });
-  const apron = new THREE.Mesh(new THREE.BoxGeometry(74, 0.22, 62), apronMat);
-  apron.position.set(0, 0.08, -2);
+  const apron = new THREE.Mesh(new THREE.BoxGeometry(74, 0.36, 62), apronMat);
+  apron.position.set(0, 0.08, -2); // top strictly at APRON_TOP_Y = 0.26
   apron.receiveShadow = true;
   root.add(apron);
 
@@ -227,19 +281,44 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas 
   const steelPadMat = psxMat(0x4c545c, makeScaledTex(tex.aircraftMetal, 6, 5), {
     roughness: 0.78,
     metalness: 0.22,
+    snap: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -4,
   });
-  const steelPad = new THREE.Mesh(new THREE.BoxGeometry(15, 0.24, 13), steelPadMat);
-  steelPad.position.set(0, 0.085, 0);
+  const steelPad = new THREE.Mesh(new THREE.BoxGeometry(15, 0.38, 13), steelPadMat);
+  steelPad.position.set(0, 0.09, 0); // top strictly at STEEL_PAD_TOP_Y = 0.28
   steelPad.receiveShadow = true;
   root.add(steelPad);
 
-  const jointMat = psxMat(0x4b5057, null, { roughness: 0.95 });
+  // Engine oil-stain decal under hero plane
+  const oilMat = psxMat(0xffffff, makeOilStainTexture(), {
+    roughness: 0.18,
+    metalness: 0.15,
+    snap: false,
+    transparent: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -6,
+  });
+  const oilStain = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 5.2), oilMat);
+  oilStain.rotation.x = -Math.PI / 2;
+  oilStain.rotation.z = 0.56;
+  oilStain.position.set(-0.6, STEEL_PAD_TOP_Y + 0.008, -0.9);
+  root.add(oilStain);
+
+  const jointMat = psxMat(0x4b5057, null, {
+    roughness: 0.95,
+    snap: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+  });
   for (let i = -30; i <= 30; i += 10) {
-    const jx = new THREE.Mesh(new THREE.BoxGeometry(72, 0.24, 0.14), jointMat);
-    jx.position.set(0, 0.08, i - 2);
+    const jx = new THREE.Mesh(new THREE.BoxGeometry(72, 0.02, 0.14), jointMat);
+    jx.position.set(0, APRON_TOP_Y + 0.004, i - 2);
     root.add(jx);
-    const jz = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 60), jointMat);
-    jz.position.set(i, 0.08, -2);
+    const jz = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, 60), jointMat);
+    jz.position.set(i, APRON_TOP_Y + 0.004, -2);
     root.add(jz);
   }
 
@@ -247,23 +326,33 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas 
   const runwayMat = psxMat(0x4c5157, makeScaledTex(tex.concreteApron, 20, 3), {
     roughness: 0.92,
     metalness: 0.05,
+    snap: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -2,
   });
-  const mainRunway = new THREE.Mesh(new THREE.BoxGeometry(290, 0.16, 18), runwayMat);
-  mainRunway.position.set(0, 0.04, -36);
+  const mainRunway = new THREE.Mesh(new THREE.BoxGeometry(290, 0.28, 18), runwayMat);
+  mainRunway.position.set(0, 0.12, -36);
   mainRunway.receiveShadow = true;
   root.add(mainRunway);
 
-  const yellowLineMat = psxMat(0xd4a94c, null, { roughness: 0.9 });
-  const centerLine = new THREE.Mesh(new THREE.BoxGeometry(270, 0.18, 0.26), yellowLineMat);
-  centerLine.position.set(0, 0.05, -36);
+  const yellowLineMat = psxMat(0xd4a94c, null, {
+    roughness: 0.9,
+    snap: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  });
+  const centerLine = new THREE.Mesh(new THREE.BoxGeometry(270, 0.03, 0.26), yellowLineMat);
+  centerLine.position.set(0, 0.275, -36);
   root.add(centerLine);
 
   // Rear perimeter dirt road for Tank & Jeep traffic (z = -50)
   const perimeterRoadMat = psxMat(0x635947, makeScaledTex(tex.terrainDetail, 18, 2), {
     roughness: 0.95,
+    snap: false,
   });
-  const perimeterRoad = new THREE.Mesh(new THREE.BoxGeometry(240, 0.1, 10.5), perimeterRoadMat);
-  perimeterRoad.position.set(0, 0.02, -50);
+  const perimeterRoad = new THREE.Mesh(new THREE.BoxGeometry(240, 0.18, 10.5), perimeterRoadMat);
+  perimeterRoad.position.set(0, 0.06, -50);
   perimeterRoad.receiveShadow = true;
   root.add(perimeterRoad);
 
@@ -295,7 +384,7 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas 
 
   // --- 3. Hero Aircraft Anchor, Wingtip Nav Lights, Wheel Chocks & Idle Heat Haze ---
   const aircraftAnchor = new THREE.Group();
-  aircraftAnchor.position.set(0, 0.2, 0);
+  aircraftAnchor.position.set(0, 0, 0);
   aircraftAnchor.rotation.y = 0.56;
   root.add(aircraftAnchor);
 
@@ -305,14 +394,20 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas 
   aircraftAnchor.add(chocksGroup);
 
   const secondaryAnchor = new THREE.Group();
-  secondaryAnchor.position.set(8.5, 0.14, -33.5);
+  secondaryAnchor.position.set(22.0, 0, -21.0);
   secondaryAnchor.rotation.y = -0.82;
   root.add(secondaryAnchor);
+
+  const parkedStukaAnchor = new THREE.Group();
+  parkedStukaAnchor.position.set(-24.0, 0, -20.5);
+  parkedStukaAnchor.rotation.y = 0.65;
+  root.add(parkedStukaAnchor);
 
   let activeAircraftId = null;
   let activeMesh = null;
   let secondaryMesh = null;
   let secondaryKey = null;
+  let parkedStukaMesh = null;
   let loadSeq = 0;
 
   // Engine exhaust heat/smoke haze pool at hero aircraft nose
@@ -388,13 +483,30 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas 
       navGlowGroup.add(halo);
     }
 
-    // Place wheel chocks beneath main gear track
+    // Place wheel chocks flush on STEEL_PAD_TOP_Y snugged against main gear track
     if (wheelChockTemplate) {
-      const trackX = Math.max(0.85, size.x * 0.12);
-      const gearZ = center.z - size.z * 0.14;
+      let trackX = Math.max(1.05, size.x * 0.13);
+      let gearZ = center.z - size.z * 0.14;
+      const gNode = mesh.userData?.gear;
+      if (gNode && gNode.visible) {
+        mesh.updateMatrixWorld(true);
+        const inv = new THREE.Matrix4().copy(aircraftAnchor.matrixWorld).invert();
+        const gb = new THREE.Box3();
+        const tb = new THREE.Box3();
+        gNode.traverse((c) => {
+          if (!c.isMesh || !c.geometry) return;
+          if (!c.geometry.boundingBox) c.geometry.computeBoundingBox();
+          tb.copy(c.geometry.boundingBox).applyMatrix4(c.matrixWorld).applyMatrix4(inv);
+          gb.union(tb);
+        });
+        if (!gb.isEmpty()) {
+          trackX = Math.max(0.95, (gb.max.x - gb.min.x) * 0.44);
+          gearZ = gb.min.z + (gb.max.z - gb.min.z) * 0.18;
+        }
+      }
       for (const side of [-1, 1]) {
         const ch = wheelChockTemplate.clone(true);
-        ch.position.set(side * trackX, 0, gearZ - 0.36);
+        ch.position.set(side * trackX, STEEL_PAD_TOP_Y, gearZ - 0.34);
         ch.rotation.y = Math.PI / 2;
         chocksGroup.add(ch);
       }
@@ -406,6 +518,7 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas 
     if (!spec) return;
     if (activeAircraftId === aircraftId && activeMesh) {
       applyAircraftLivery(activeMesh, progression.getCustomization());
+      groundAircraftToSurface(activeMesh, STEEL_PAD_TOP_Y);
       return;
     }
 
@@ -418,6 +531,7 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas 
     activeMesh = mesh;
     applyAircraftLivery(activeMesh, progression.getCustomization());
     aircraftAnchor.add(activeMesh);
+    groundAircraftToSurface(activeMesh, STEEL_PAD_TOP_Y);
     attachNavLightsAndChocks(activeMesh);
 
     const wingmanKey = spec.modelKey === 'bf109_g14' ? 'fw190_a8' : 'bf109_g14';
@@ -428,12 +542,23 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas 
       if (secondaryMesh) secondaryAnchor.remove(secondaryMesh);
       secondaryMesh = sec;
       secondaryAnchor.add(secondaryMesh);
+      groundAircraftToSurface(secondaryMesh, APRON_TOP_Y);
+    }
+
+    if (!parkedStukaMesh) {
+      const staticKey = spec.modelKey === 'ju87_stuka' ? 'fw190_a8' : 'ju87_stuka';
+      const st = await createHistoricalModel(staticKey, { inFlight: false });
+      if (seq !== loadSeq) return;
+      parkedStukaMesh = st;
+      parkedStukaAnchor.add(parkedStukaMesh);
+      groundAircraftToSurface(parkedStukaMesh, APRON_TOP_Y);
     }
   }
 
   function applyCustomization(cust) {
     if (activeMesh) {
       applyAircraftLivery(activeMesh, cust);
+      groundAircraftToSurface(activeMesh, STEEL_PAD_TOP_Y);
     }
   }
 
@@ -948,9 +1073,190 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas 
       root.add(fl);
     }
 
-    cargoTruck.position.set(-18.5, 0.18, -26.5);
+    cargoTruck.position.set(-18.5, APRON_TOP_Y, -25.5);
     cargoTruck.rotation.y = 0.72;
     root.add(cargoTruck);
+
+    // --- Rich 1940s Forward Luftwaffe Workshop, Camo Awning, AA Nest & Work-Lamps ---
+    const woodMat = psxMat(0x6b4e34, tex.woodPlanks, { roughness: 0.9 });
+    const camoMat = psxMat(0x4c583c, tex.tentCanvas, { roughness: 0.94, side: THREE.DoubleSide });
+    const redToolMat = psxMat(0x88352e, tex.militaryProp, { roughness: 0.72, metalness: 0.25 });
+    const ironMat = psxMat(0x343a40, tex.militaryProp, { roughness: 0.6, metalness: 0.48 });
+
+    // 1. Camouflage Maintenance Awning flanking left-rear apron
+    const awning = new THREE.Group();
+    awning.position.set(-17.5, APRON_TOP_Y, -10.5);
+    awning.rotation.y = 0.36;
+    for (const [px, pz, h] of [
+      [-4.2, -2.8, 4.4],
+      [4.2, -2.8, 4.4],
+      [-4.2, 2.8, 3.6],
+      [4.2, 2.8, 3.6],
+    ]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, h, 0.24), woodMat);
+      post.position.set(px, h * 0.5, pz);
+      post.castShadow = true;
+      awning.add(post);
+    }
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.14, 6.6), steelMat);
+    roof.position.set(0, 4.05, 0);
+    roof.rotation.x = 0.14;
+    roof.castShadow = true;
+    awning.add(roof);
+    const tarp = new THREE.Mesh(new THREE.BoxGeometry(9.8, 0.75, 0.08), camoMat);
+    tarp.position.set(0, 3.3, 3.22);
+    awning.add(tarp);
+    const awningLamp = new THREE.PointLight(0xffb45c, 12, 18, 1.5);
+    awningLamp.position.set(0, 3.6, 0);
+    awning.add(awningLamp);
+    root.add(awning);
+
+    // 2. Wooden Mechanic Step-Ladder beside hero cockpit
+    const ladder = new THREE.Group();
+    ladder.position.set(-5.4, STEEL_PAD_TOP_Y, 2.6);
+    ladder.rotation.y = 0.85;
+    for (const lx of [-0.32, 0.32]) {
+      const railFront = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.9, 0.07), woodMat);
+      railFront.position.set(lx, 0.92, 0.26);
+      railFront.rotation.x = -0.22;
+      ladder.add(railFront);
+      const railBack = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.9, 0.06), woodMat);
+      railBack.position.set(lx, 0.92, -0.26);
+      railBack.rotation.x = 0.22;
+      ladder.add(railBack);
+    }
+    for (let r = 0; r < 4; r += 1) {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.05, 0.18), woodMat);
+      step.position.set(0, 0.38 + r * 0.42, 0.22 - r * 0.05);
+      ladder.add(step);
+    }
+    root.add(ladder);
+
+    // 3. Rolling Mechanic Tool Cart + Steel Toolbox
+    const cart = new THREE.Group();
+    cart.position.set(-6.8, STEEL_PAD_TOP_Y, -1.2);
+    cart.rotation.y = 0.35;
+    const cartBody = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.72, 0.65), redToolMat);
+    cartBody.position.y = 0.5;
+    cartBody.castShadow = true;
+    cart.add(cartBody);
+    const toolbox = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.26, 0.34), ironMat);
+    toolbox.position.set(0.1, 0.98, 0);
+    cart.add(toolbox);
+    for (const wx of [-0.46, 0.46]) {
+      for (const wz of [-0.24, 0.24]) {
+        const caster = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 8), tireMat);
+        caster.rotation.z = Math.PI / 2;
+        caster.position.set(wx, 0.11, wz);
+        cart.add(caster);
+      }
+    }
+    root.add(cart);
+
+    // 4. Spare 3-Blade Propeller leaning on Supply Crate
+    const spareCrate = supplyCrate.clone(true);
+    spareCrate.position.set(9.8, APRON_TOP_Y, -2.5);
+    spareCrate.rotation.y = -0.35;
+    root.add(spareCrate);
+    const spareProp = new THREE.Group();
+    spareProp.position.set(9.15, APRON_TOP_Y + 0.95, -2.2);
+    spareProp.rotation.set(-0.26, -0.4, 0.15);
+    const spHub = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.26, 8), ironMat);
+    spHub.rotation.x = Math.PI / 2;
+    spareProp.add(spHub);
+    for (let b = 0; b < 3; b += 1) {
+      const ang = (b * Math.PI * 2) / 3;
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.05, 0.04), ironMat);
+      blade.position.set(Math.sin(ang) * 0.56, Math.cos(ang) * 0.56, 0);
+      blade.rotation.z = -ang;
+      spareProp.add(blade);
+    }
+    root.add(spareProp);
+
+    // 5. Extra Horizontal Fuel Drums + Ammo Stack Clusters
+    for (const [hx, hz, hr] of [
+      [-12.2, 4.4, 0.4],
+      [-13.1, 4.9, 0.4],
+      [12.4, 3.2, -0.6],
+    ]) {
+      const hd = fuelDrum.clone(true);
+      hd.rotation.z = Math.PI / 2;
+      hd.rotation.y = hr;
+      hd.position.set(hx, APRON_TOP_Y + 0.36, hz);
+      root.add(hd);
+    }
+    const frontAmmo = ammoCrate.clone(true);
+    frontAmmo.position.set(11.6, APRON_TOP_Y, 2.2);
+    frontAmmo.rotation.y = -0.5;
+    root.add(frontAmmo);
+
+    // 6. Sandbagged Anti-Aircraft Emplacement (x=26, z=-24)
+    const aaNest = new THREE.Group();
+    aaNest.position.set(26, APRON_TOP_Y, -24);
+    for (let a = 0; a < 6; a += 1) {
+      const ang = (a / 6) * Math.PI * 2;
+      const sbRing = sandbag.clone(true);
+      sbRing.position.set(Math.cos(ang) * 3.1, 0, Math.sin(ang) * 3.1);
+      sbRing.rotation.y = -ang + Math.PI / 2;
+      aaNest.add(sbRing);
+    }
+    const nestGun = flakModel.clone(true);
+    nestGun.scale.setScalar(0.85);
+    aaNest.add(nestGun);
+    root.add(aaNest);
+
+    // 7. Field Radio Antenna Mast beside Command Tent
+    const mast = new THREE.Group();
+    mast.position.set(15.2, APRON_TOP_Y, -15.5);
+    const mastPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.22, 11.5, 6), ironMat);
+    mastPole.position.y = 5.75;
+    mast.add(mastPole);
+    const mastTip = new THREE.Mesh(
+      new THREE.SphereGeometry(0.14, 6, 6),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.35, 0.1).multiplyScalar(2.4), toneMapped: false })
+    );
+    mastTip.position.y = 11.6;
+    mast.add(mastTip);
+    root.add(mast);
+
+    // 8. Parked 1940s Staff Car on apron periphery
+    const parkedCar = jeep.clone(true);
+    parkedCar.position.set(14.8, APRON_TOP_Y, 7.2);
+    parkedCar.rotation.y = -2.25;
+    root.add(parkedCar);
+
+    // 9. Warm Tungsten Gooseneck Work-Lamp Poles lighting the apron
+    const lampBulbMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(1.0, 0.82, 0.48).multiplyScalar(2.6),
+      toneMapped: false,
+    });
+    for (const [wx, wz, rotY, addPool] of [
+      [-9.6, -8.8, 0.65, true],
+      [9.8, -8.8, -0.65, true],
+      [-13.6, 5.6, 1.9, false],
+    ]) {
+      const pole = new THREE.Group();
+      pole.position.set(wx, APRON_TOP_Y, wz);
+      pole.rotation.y = rotY;
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 4.8, 6), ironMat);
+      shaft.position.y = 2.4;
+      pole.add(shaft);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 1.1), ironMat);
+      arm.position.set(0, 4.8, 0.48);
+      pole.add(arm);
+      const hood = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.28, 8, 1, true), ironMat);
+      hood.position.set(0, 4.68, 0.96);
+      pole.add(hood);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 6), lampBulbMat);
+      bulb.position.set(0, 4.56, 0.96);
+      pole.add(bulb);
+      if (addPool) {
+        const poolLight = new THREE.PointLight(0xffb85c, 16, 22, 1.5);
+        poolLight.position.set(0, 4.2, 1.1);
+        pole.add(poolLight);
+      }
+      root.add(pole);
+    }
 
     //Perimeter Trees (cleanly framing left, right, and rear hills — never blocking hero view)
     const treePlacements = [

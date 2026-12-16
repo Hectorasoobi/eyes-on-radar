@@ -1,6 +1,10 @@
-// 3D Interior of the 1940s Airfield Command Tent located at TENT_ORIGIN (0, -140, 0).
-// Renders a weathered dark-oak wooden map table with nearest-neighbor canvas textures
-// and the live sweeping tactical radar chart laid flat across the tabletop.
+// 3D Interior Command Bunker / Tent Tactical Console at TENT_ORIGIN (0, -140, 0).
+// Blends our live sweeping parchment tactical chart with the gritty 1940s
+// "Strike from the Skies" riveted olive-drab steel console aesthetic:
+// - Left/Main Recessed Map Bay with bolted frame & corner clamps
+// - Right-Side Industrial Control Panel: interactive 3-prong mechanical knife-switch,
+//   caged pilot lamps, and 3 recessed vintage analog dial/meter gauges with live quivering needles
+// - Moody warm overhead bunker spotlight + dark shadowed room periphery.
 
 import * as THREE from 'three';
 import { COLORS } from '../config.js';
@@ -13,13 +17,96 @@ function psxMat(color, map = null, opts = {}) {
     new THREE.MeshStandardMaterial({
       color,
       map,
-      roughness: opts.roughness ?? 0.88,
-      metalness: opts.metalness ?? 0.08,
+      roughness: opts.roughness ?? 0.78,
+      metalness: opts.metalness ?? 0.25,
       flatShading: false,
+      emissive: opts.emissive ?? 0x000000,
+      emissiveIntensity: opts.emissiveIntensity ?? 0,
+      transparent: opts.transparent ?? false,
+      opacity: opts.opacity ?? 1,
       side: opts.side ?? THREE.FrontSide,
     }),
     { snap: opts.snap !== false }
   );
+}
+
+function makeAnalogDialTexture(title, unit, isRect = false) {
+  const w = isRect ? 256 : 160;
+  const h = isRect ? 128 : 160;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+
+  // Weathered sepia-cream vintage dial face
+  ctx.fillStyle = '#ddd0b2';
+  ctx.fillRect(0, 0, w, h);
+
+  const grad = ctx.createRadialGradient(w * 0.5, isRect ? h * 0.85 : h * 0.5, 10, w * 0.5, h * 0.5, w * 0.65);
+  grad.addColorStop(0, 'rgba(255, 248, 226, 0.25)');
+  grad.addColorStop(1, 'rgba(58, 42, 26, 0.42)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.strokeStyle = '#241c14';
+  ctx.fillStyle = '#241c14';
+  if (isRect) {
+    const cx = w * 0.5;
+    const cy = h * 0.98;
+    const rad = h * 0.74;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, Math.PI * 1.18, Math.PI * 1.82);
+    ctx.stroke();
+
+    for (let i = 0; i <= 12; i += 1) {
+      const a = Math.PI * 1.18 + (i / 12) * Math.PI * 0.64;
+      const inner = i % 3 === 0 ? rad - 13 : rad - 8;
+      ctx.lineWidth = i % 3 === 0 ? 2.5 : 1.3;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+      ctx.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
+      ctx.stroke();
+    }
+    ctx.font = '700 16px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(title, cx, h * 0.56);
+    ctx.font = '700 12px "JetBrains Mono", monospace';
+    ctx.fillStyle = '#7c2b1e';
+    ctx.fillText(unit, cx, h * 0.74);
+  } else {
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const rad = w * 0.41;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.stroke();
+
+    for (let i = 0; i <= 16; i += 1) {
+      const a = Math.PI * 0.75 + (i / 16) * Math.PI * 1.5;
+      const inner = i % 4 === 0 ? rad - 12 : rad - 7;
+      ctx.lineWidth = i % 4 === 0 ? 2.4 : 1.2;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+      ctx.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
+      ctx.stroke();
+    }
+    ctx.font = '700 14px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(title, cx, cy - 12);
+    ctx.font = '700 12px "JetBrains Mono", monospace';
+    ctx.fillStyle = '#6c2a1e';
+    ctx.fillText(unit, cx, cy + 28);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 export function createTentMapScene(scene, radarCanvas) {
@@ -32,65 +119,120 @@ export function createTentMapScene(scene, radarCanvas) {
   canvasTex.repeat.set(6, 4);
   canvasTex.needsUpdate = true;
 
-  const oakTex = tex.woodPlanks.clone();
-  oakTex.repeat.set(4, 3);
-  oakTex.needsUpdate = true;
+  const floorTex = tex.woodPlanks.clone();
+  floorTex.repeat.set(7, 6);
+  floorTex.needsUpdate = true;
 
-  // --- Enclosed 1940s Canvas Tent Walls ---
-  const tentCanvasMat = psxMat(0x4a5040, canvasTex, {
+  const metalTex = tex.aircraftMetal.clone();
+  metalTex.repeat.set(4, 3);
+  metalTex.needsUpdate = true;
+
+  let powerIsOn = true;
+
+  // --- 1. Dark Gritty Bunker / Command Tent Shell & Planked Concrete Floor ---
+  const bunkerWallMat = psxMat(0x232824, canvasTex, {
     roughness: 0.96,
+    metalness: 0.04,
     side: THREE.BackSide,
   });
-  const tentShell = new THREE.Mesh(new THREE.BoxGeometry(30, 16, 26), tentCanvasMat);
-  tentShell.position.set(0, 6.0, 0);
+  const tentShell = new THREE.Mesh(new THREE.BoxGeometry(32, 16, 28), bunkerWallMat);
+  tentShell.position.set(0, 4.6, 0);
   root.add(tentShell);
 
-  const beamMat = psxMat(0x443223, tex.woodPlanks, { roughness: 0.92 });
-  const ridgeBeam = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 25), beamMat);
-  ridgeBeam.position.set(0, 11.2, 0);
+  const floorMat = psxMat(0x252824, floorTex, { roughness: 0.94, metalness: 0.06, snap: false });
+  const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(32, 28), floorMat);
+  floorMesh.rotation.x = -Math.PI / 2;
+  floorMesh.position.y = -3.4;
+  root.add(floorMesh);
+
+  const rafterMat = psxMat(0x2b241d, tex.woodPlanks, { roughness: 0.92, metalness: 0.05 });
+  const ridgeBeam = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.5, 26), rafterMat);
+  ridgeBeam.position.set(0, 10.2, 0);
   root.add(ridgeBeam);
 
-  // --- Weathered Dark-Oak Command Map Table ---
-  const oakMat = psxMat(0x694930, oakTex, { roughness: 0.86, metalness: 0.05 });
-  const darkOakMat = psxMat(0x452e1d, tex.woodPlanks, { roughness: 0.9 });
-  const brassMat = psxMat(COLORS.hex.brass, tex.militaryProp, { roughness: 0.5, metalness: 0.55 });
-  const steelMat = psxMat(0x313c46, tex.militaryProp, { roughness: 0.65, metalness: 0.4 });
+  // --- 2. Heavy Riveted Olive-Drab Steel Tactical Console (snap: false for sharp 450p industrial lines) ---
+  const oliveSteelMat = psxMat(0x414a39, metalTex, {
+    roughness: 0.68,
+    metalness: 0.44,
+    snap: false,
+  });
+  const darkIronMat = psxMat(0x23282a, tex.militaryProp, {
+    roughness: 0.56,
+    metalness: 0.58,
+    snap: false,
+  });
+  const rivetMat = psxMat(0x181c1d, null, { roughness: 0.45, metalness: 0.72, snap: false });
+  const brassMat = psxMat(COLORS.hex.brass, tex.militaryProp, {
+    roughness: 0.38,
+    metalness: 0.78,
+    snap: false,
+  });
+  const steelBladeMat = psxMat(0xbcc6cc, null, {
+    roughness: 0.28,
+    metalness: 0.88,
+    snap: false,
+  });
+  const bakeliteMat = psxMat(0x281814, null, { roughness: 0.48, metalness: 0.12, snap: false });
 
-  const tableTop = new THREE.Mesh(new THREE.BoxGeometry(18.0, 0.55, 12.0), oakMat);
-  tableTop.position.set(0, 0, 0);
-  root.add(tableTop);
+  // Main unified console chassis (X: -9.1 .. +9.2, Z: -5.2 .. +5.2)
+  const consoleChassis = new THREE.Mesh(new THREE.BoxGeometry(18.6, 0.85, 10.6), oliveSteelMat);
+  consoleChassis.position.set(0.1, -0.25, 0);
+  root.add(consoleChassis);
 
-  const rimFront = new THREE.Mesh(new THREE.BoxGeometry(18.4, 0.68, 0.35), darkOakMat);
-  rimFront.position.set(0, -0.04, 6.05);
-  root.add(rimFront);
-  const rimBack = rimFront.clone();
-  rimBack.position.z = -6.05;
-  root.add(rimBack);
-  const rimLeft = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.68, 12.4), darkOakMat);
-  rimLeft.position.set(-9.05, -0.04, 0);
-  root.add(rimLeft);
-  const rimRight = rimLeft.clone();
-  rimRight.position.x = 9.05;
-  root.add(rimRight);
+  const lowerApron = new THREE.Mesh(new THREE.BoxGeometry(17.8, 0.65, 9.8), darkIronMat);
+  lowerApron.position.set(0.1, -0.95, 0);
+  root.add(lowerApron);
 
-  for (let i = -2; i <= 2; i += 1) {
-    const seam = new THREE.Mesh(new THREE.BoxGeometry(17.8, 0.57, 0.04), darkOakMat);
-    seam.position.set(0, 0, i * 2.1);
-    root.add(seam);
+  // Heavy steel console legs grounded to bunker floor (y = -3.4)
+  for (const [lx, lz] of [
+    [-8.2, -4.3],
+    [8.4, -4.3],
+    [-8.2, 4.3],
+    [8.4, 4.3],
+  ]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.85, 3.0, 0.85), darkIronMat);
+    leg.position.set(lx, -1.9, lz);
+    root.add(leg);
   }
 
-  [
-    [-8.0, -3.2, -5.0],
-    [8.0, -3.2, -5.0],
-    [-8.0, -3.2, 5.0],
-    [8.0, -3.2, 5.0],
-  ].forEach(([lx, ly, lz]) => {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.75, 6.0, 0.75), darkOakMat);
-    leg.position.set(lx, ly, lz);
-    root.add(leg);
-  });
+  // --- 3. Left/Main Recessed Map Bay (X: -8.6 .. +4.4) ---
+  // Raised olive-steel perimeter bezels forming recessed frame around parchment map
+  const mapBed = new THREE.Mesh(new THREE.BoxGeometry(12.8, 0.16, 9.4), darkIronMat);
+  mapBed.position.set(-2.1, 0.2, 0);
+  root.add(mapBed);
 
-  // --- Laid-Flat Tactical Map Sheet (NearestFilter crisp bitmap; snap disabled for accurate UV hitTest) ---
+  const bezelTop = new THREE.Mesh(new THREE.BoxGeometry(13.2, 0.44, 0.56), oliveSteelMat);
+  bezelTop.position.set(-2.1, 0.36, -4.82);
+  root.add(bezelTop);
+  const bezelBot = bezelTop.clone();
+  bezelBot.position.z = 4.82;
+  root.add(bezelBot);
+
+  const bezelLeft = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.44, 10.2), oliveSteelMat);
+  bezelLeft.position.set(-8.62, 0.36, 0);
+  root.add(bezelLeft);
+  const spineDivider = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.54, 10.2), darkIronMat);
+  spineDivider.position.set(4.35, 0.41, 0);
+  root.add(spineDivider);
+
+  // Tactile steel rivets along the frame
+  const rivetGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.06, 6);
+  for (let rx = -8.2; rx <= 8.6; rx += 1.4) {
+    for (const rz of [-4.82, 4.82]) {
+      const rv = new THREE.Mesh(rivetGeo, rivetMat);
+      rv.position.set(rx, 0.6, rz);
+      root.add(rv);
+    }
+  }
+  for (let rz = -3.8; rz <= 3.8; rz += 1.52) {
+    for (const rx of [-8.62, 4.35, 8.95]) {
+      const rv = new THREE.Mesh(rivetGeo, rivetMat);
+      rv.position.set(rx, 0.66, rz);
+      root.add(rv);
+    }
+  }
+
+  // Laid-Flat Tactical Parchment Map Sheet (snap: false for pixel-accurate UV raycast)
   const mapTexture = new THREE.CanvasTexture(radarCanvas);
   mapTexture.colorSpace = THREE.SRGBColorSpace;
   mapTexture.minFilter = THREE.NearestFilter;
@@ -101,91 +243,255 @@ export function createTentMapScene(scene, radarCanvas) {
   const mapMat = applyPsxMaterial(
     new THREE.MeshStandardMaterial({
       map: mapTexture,
-      roughness: 0.82,
+      roughness: 0.86,
       metalness: 0.04,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
     }),
     { snap: false }
   );
 
-  const mapPlane = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 9.5), mapMat);
+  const mapPlane = new THREE.Mesh(new THREE.PlaneGeometry(12.2, 8.75), mapMat);
   mapPlane.rotation.x = -Math.PI / 2;
-  mapPlane.position.set(0.4, 0.3, 0);
+  mapPlane.position.set(-2.1, 0.295, 0);
   root.add(mapPlane);
 
-  [
-    [-5.9, 0.38, -4.4],
-    [6.7, 0.38, -4.4],
-    [-5.9, 0.38, 4.4],
-    [6.7, 0.38, 4.4],
-  ].forEach(([wx, wy, wz]) => {
-    const weight = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.18, 8), brassMat);
-    weight.position.set(wx, wy, wz);
-    root.add(weight);
-  });
+  // Bolted gunmetal corner clamps holding the parchment chart flat
+  for (const [cx, cz] of [
+    [-7.95, -4.15],
+    [3.75, -4.15],
+    [-7.95, 4.15],
+    [3.75, 4.15],
+  ]) {
+    const clamp = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.07, 0.44), darkIronMat);
+    clamp.position.set(cx, 0.33, cz);
+    root.add(clamp);
+  }
 
-  const radioBox = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.35, 3.4), steelMat);
-  radioBox.position.set(-7.3, 0.92, -1.4);
-  radioBox.rotation.y = 0.16;
-  root.add(radioBox);
+  // --- 4. Right-Side Industrial Control Panel (X: +4.65 .. +8.95) ---
+  const panelDeck = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.36, 9.8), oliveSteelMat);
+  panelDeck.position.set(6.85, 0.34, 0);
+  root.add(panelDeck);
 
-  const dial1 = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.12, 10), brassMat);
-  dial1.rotation.z = Math.PI / 2;
-  dial1.position.set(-6.22, 0.95, -0.8);
-  root.add(dial1);
+  // Right outer bezel
+  const bezelRight = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.54, 10.2), oliveSteelMat);
+  bezelRight.position.set(8.95, 0.41, 0);
+  root.add(bezelRight);
 
-  const dial2 = dial1.clone();
-  dial2.position.z = -1.7;
-  root.add(dial2);
+  // 4A. Top Bank (z = -2.2): Chunky 3-Prong Mechanical Knife-Switch + Indicator Lamps
+  const switchBase = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.22, 2.85), bakeliteMat);
+  switchBase.position.set(6.75, 0.62, -2.2);
+  root.add(switchBase);
 
-  const powerLedMat = new THREE.MeshBasicMaterial({ color: COLORS.hex.phosphorGreen });
-  const powerLed = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), powerLedMat);
-  powerLed.position.set(-6.22, 1.32, -2.2);
-  root.add(powerLed);
+  // 3 parallel brass contact jaw clips & hinge posts
+  for (const sx of [-0.75, 0, 0.75]) {
+    const hingePost = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.32, 0.22), brassMat);
+    hingePost.position.set(6.75 + sx, 0.84, -1.25);
+    root.add(hingePost);
 
-  const ruler = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 4.2), brassMat);
-  ruler.position.set(7.6, 0.32, 1.4);
-  ruler.rotation.y = -0.22;
-  root.add(ruler);
+    const jawClip = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.42, 0.26), brassMat);
+    jawClip.position.set(6.75 + sx, 0.88, -2.95);
+    root.add(jawClip);
+  }
 
-  const folder = new THREE.Mesh(
-    new THREE.BoxGeometry(1.7, 0.12, 2.3),
-    psxMat(0x9b8466, tex.militaryProp)
+  // Articulated 3-prong blade lever pivoting smoothly ON (-0.58) <-> OFF (+0.58)
+  const knifeSwitchPivot = new THREE.Group();
+  knifeSwitchPivot.position.set(6.75, 0.88, -1.25);
+  knifeSwitchPivot.rotation.x = -0.58; // Starts ON, closed into jaws
+  root.add(knifeSwitchPivot);
+
+  for (const sx of [-0.75, 0, 0.75]) {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.82, 0.18), steelBladeMat);
+    blade.position.set(sx, 0.91, 0);
+    knifeSwitchPivot.add(blade);
+  }
+  const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 2.25, 10), bakeliteMat);
+  crossbar.rotation.z = Math.PI / 2;
+  crossbar.position.set(0, 1.82, 0);
+  knifeSwitchPivot.add(crossbar);
+
+  const gripCap = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.8, 10), bakeliteMat);
+  gripCap.rotation.x = Math.PI / 2;
+  gripCap.position.set(0, 2.05, 0.35);
+  knifeSwitchPivot.add(gripCap);
+
+  // Raycast hitbox around the 3-prong knife switch so clicking toggles Radar Power directly
+  const switchHitbox = new THREE.Mesh(
+    new THREE.BoxGeometry(3.1, 2.6, 3.2),
+    new THREE.MeshBasicMaterial({ visible: false })
   );
-  folder.position.set(-7.3, 0.34, 2.9);
-  folder.rotation.y = -0.14;
-  root.add(folder);
+  switchHitbox.position.set(6.75, 1.4, -2.1);
+  root.add(switchHitbox);
 
-  // --- Overhead Warm Brass Lamp illuminating the Wooden Map Table ---
-  const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 5.5, 6), steelMat);
-  cord.position.set(0, 9.6, 0);
+  // Vintage Caged Pilot Lamps flanking the Knife Switch
+  const greenLampMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0.24, 1.0, 0.48).multiplyScalar(2.4),
+    toneMapped: false,
+  });
+  const redLampMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0.35, 0.12, 0.1),
+    toneMapped: false,
+  });
+  const greenHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.2, 10), darkIronMat);
+  greenHousing.position.set(5.45, 0.6, -4.05);
+  root.add(greenHousing);
+  const greenLens = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), greenLampMat);
+  greenLens.position.set(5.45, 0.72, -4.05);
+  root.add(greenLens);
+
+  const redHousing = greenHousing.clone();
+  redHousing.position.set(8.05, 0.6, -4.05);
+  root.add(redHousing);
+  const redLens = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), redLampMat);
+  redLens.position.set(8.05, 0.72, -4.05);
+  root.add(redLens);
+
+  const statusLampLight = new THREE.PointLight(0x45e68b, 5.5, 8);
+  statusLampLight.position.set(6.75, 1.4, -3.6);
+  root.add(statusLampLight);
+
+  // 4B. Bottom Bank (z = +1.0..+4.0): 3 Recessed Vintage Analog Gauges (2 Circular + 1 Rectangular)
+  const dialSignalTex = makeAnalogDialTexture('SIG dB', 'ECHO', false);
+  const dialFreqTex = makeAnalogDialTexture('FREQ', 'MHz', false);
+  const meterGainTex = makeAnalogDialTexture('RECEIVER GAIN', 'V.U.', true);
+
+  const glassCapMat = new THREE.MeshStandardMaterial({
+    color: 0xdbe8ef,
+    roughness: 0.12,
+    metalness: 0.1,
+    transparent: true,
+    opacity: 0.18,
+    depthWrite: false,
+  });
+  const needleMat = psxMat(0x181412, null, { roughness: 0.5, metalness: 0.3, snap: false });
+
+  function buildCircularGauge(x, z, faceTex) {
+    const g = new THREE.Group();
+    g.position.set(x, 0.52, z);
+
+    const bezel = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.84, 0.22, 16), darkIronMat);
+    bezel.position.y = 0.04;
+    g.add(bezel);
+
+    const face = new THREE.Mesh(
+      new THREE.CircleGeometry(0.68, 16),
+      psxMat(0xffffff, faceTex, { roughness: 0.82, metalness: 0.04, snap: false })
+    );
+    face.rotation.x = -Math.PI / 2;
+    face.position.y = 0.155;
+    g.add(face);
+
+    const needlePivot = new THREE.Group();
+    needlePivot.position.set(0, 0.175, 0);
+    const needleBar = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.02, 0.52), needleMat);
+    needleBar.position.set(0, 0, -0.2);
+    needlePivot.add(needleBar);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.03, 8), brassMat);
+    needlePivot.add(cap);
+    g.add(needlePivot);
+
+    const glass = new THREE.Mesh(new THREE.CircleGeometry(0.68, 16), glassCapMat);
+    glass.rotation.x = -Math.PI / 2;
+    glass.position.y = 0.195;
+    g.add(glass);
+
+    root.add(g);
+    return needlePivot;
+  }
+
+  const needle1 = buildCircularGauge(5.75, 1.1, dialSignalTex);
+  const needle2 = buildCircularGauge(7.75, 1.1, dialFreqTex);
+
+  // Rectangular VU / Gain Meter at (6.75, 3.15)
+  const rectMeterGroup = new THREE.Group();
+  rectMeterGroup.position.set(6.75, 0.52, 3.15);
+  const rectBezel = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.22, 1.56), darkIronMat);
+  rectBezel.position.y = 0.04;
+  rectMeterGroup.add(rectBezel);
+
+  const rectFace = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.7, 1.32),
+    psxMat(0xffffff, meterGainTex, { roughness: 0.82, metalness: 0.04, snap: false })
+  );
+  rectFace.rotation.x = -Math.PI / 2;
+  rectFace.position.y = 0.155;
+  rectMeterGroup.add(rectFace);
+
+  const needle3 = new THREE.Group();
+  needle3.position.set(0, 0.175, 0.56);
+  const n3Bar = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.02, 0.92), needleMat);
+  n3Bar.position.set(0, 0, -0.44);
+  needle3.add(n3Bar);
+  rectMeterGroup.add(needle3);
+
+  const rectGlass = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 1.32), glassCapMat);
+  rectGlass.rotation.x = -Math.PI / 2;
+  rectGlass.position.y = 0.195;
+  rectMeterGroup.add(rectGlass);
+  root.add(rectMeterGroup);
+
+  // --- 5. Shadowed Background Bunker Crates / Radio Equipment ---
+  for (const [bx, by, bz, bw, bh, bd] of [
+    [-11.8, -1.9, -6.5, 3.2, 3.0, 2.2],
+    [11.5, -2.0, -7.2, 2.8, 2.8, 2.5],
+    [-11.2, -2.3, 6.2, 2.4, 2.2, 2.8],
+  ]) {
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), rafterMat);
+    crate.position.set(bx, by, bz);
+    root.add(crate);
+  }
+
+  // --- 6. Moody Overhead Bunker Spotlight Illuminating the Console ---
+  const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 4.6, 6), darkIronMat);
+  cord.position.set(-0.6, 8.8, 0);
   root.add(cord);
 
   const shade = new THREE.Mesh(
-    new THREE.ConeGeometry(1.6, 1.1, 12, 1, true),
-    psxMat(0x2d3c33, tex.militaryProp)
+    new THREE.ConeGeometry(1.5, 1.05, 12, 1, true),
+    psxMat(0x28352e, tex.militaryProp, { side: THREE.DoubleSide })
   );
-  shade.position.set(0, 6.7, 0);
+  shade.position.set(-0.6, 6.4, 0);
   root.add(shade);
 
   const bulb = new THREE.Mesh(
-    new THREE.SphereGeometry(0.32, 8, 8),
-    new THREE.MeshBasicMaterial({ color: 0xffe4a8 })
+    new THREE.SphereGeometry(0.28, 8, 8),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.86, 0.58).multiplyScalar(2.4), toneMapped: false })
   );
-  bulb.position.set(0, 6.3, 0);
+  bulb.position.set(-0.6, 6.05, 0);
   root.add(bulb);
 
-  const tableLamp = new THREE.PointLight(0xffd28e, 46, 32, 1.4);
-  tableLamp.position.set(0, 6.0, 0.5);
-  root.add(tableLamp);
+  const spotTarget = new THREE.Object3D();
+  spotTarget.position.set(-0.5, 0.2, 0);
+  root.add(spotTarget);
 
-  const tentFill = new THREE.PointLight(0x8aa8c8, 13, 28, 1.5);
-  tentFill.position.set(-4, 7.5, 6);
-  root.add(tentFill);
+  const spotLight = new THREE.SpotLight(0xffcf88, 105, 36, 0.72, 0.62, 1.3);
+  spotLight.position.set(-0.6, 5.9, 0.4);
+  spotLight.target = spotTarget;
+  root.add(spotLight);
+
+  const consoleWarmFill = new THREE.PointLight(0xffc878, 18, 22, 1.4);
+  consoleWarmFill.position.set(1.5, 4.8, 1.2);
+  root.add(consoleWarmFill);
+
+  const bunkerCoolAmbient = new THREE.PointLight(0x5c7288, 6, 30, 1.5);
+  bunkerCoolAmbient.position.set(-7, 6.5, 7);
+  root.add(bunkerCoolAmbient);
 
   scene.add(root);
 
   function setPowerLed(isOn) {
-    powerLedMat.color.setHex(isOn ? COLORS.hex.phosphorGreen : COLORS.hex.dangerRed);
+    powerIsOn = Boolean(isOn);
+    if (powerIsOn) {
+      greenLampMat.color.setRGB(0.55, 2.4, 1.15);
+      redLampMat.color.setRGB(0.32, 0.1, 0.08);
+      statusLampLight.color.setHex(COLORS.hex.phosphorGreen);
+      statusLampLight.intensity = 5.5;
+    } else {
+      greenLampMat.color.setRGB(0.1, 0.35, 0.16);
+      redLampMat.color.setRGB(2.4, 0.55, 0.38);
+      statusLampLight.color.setHex(COLORS.hex.dangerRed);
+      statusLampLight.intensity = 4.5;
+    }
   }
 
   function setVisible(visible) {
@@ -195,12 +501,29 @@ export function createTentMapScene(scene, radarCanvas) {
   function update(elapsed) {
     if (!root.visible) return;
     mapTexture.needsUpdate = true;
-    tableLamp.intensity = 45 + Math.sin(elapsed * 7.3) * 1.2;
+
+    // Smoothly pivot the 3-prong knife switch between ON (-0.58) and OFF (+0.58)
+    const targetSwitchAngle = powerIsOn ? -0.58 : 0.58;
+    knifeSwitchPivot.rotation.x += (targetSwitchAngle - knifeSwitchPivot.rotation.x) * 0.22;
+
+    // Animate vintage analog gauge needles (active subtle electrical quiver vs zero drop)
+    const n1Target = powerIsOn ? -0.35 + Math.sin(elapsed * 6.5) * 0.12 + Math.sin(elapsed * 19) * 0.04 : 1.15;
+    const n2Target = powerIsOn ? 0.18 + Math.cos(elapsed * 4.2) * 0.09 + Math.sin(elapsed * 15) * 0.03 : 1.15;
+    const n3Target = powerIsOn ? -0.22 + Math.sin(elapsed * 8.1) * 0.08 : 0.52;
+
+    needle1.rotation.y += (n1Target - needle1.rotation.y) * 0.18;
+    needle2.rotation.y += (n2Target - needle2.rotation.y) * 0.18;
+    needle3.rotation.y += (n3Target - needle3.rotation.y) * 0.18;
+
+    spotLight.intensity = 102 + Math.sin(elapsed * 6.8) * 2.5;
   }
+
+  setPowerLed(true);
 
   return {
     root,
     mapPlane,
+    switchHitbox,
     setPowerLed,
     setVisible,
     update,

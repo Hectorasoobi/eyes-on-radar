@@ -298,7 +298,7 @@ export function getTheaterRunwayInfo(theaterId = activeTheaterId) {
     x: WORLD.runwayPos.x,
     z: WORLD.runwayPos.z,
     y: spec.runwayY,
-    surfaceOffset: 0.14,
+    surfaceOffset: 0.42,
     length: WORLD.runwayLength,
     width: WORLD.runwayWidth,
     thresholdSouthZ: WORLD.runwayPos.z + WORLD.runwayLength * 0.43,
@@ -749,12 +749,14 @@ export class MapGenerator {
         polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -2,
-      })
+      }),
+      { snap: false }
     );
     const runwayStrip = new THREE.Mesh(
-      new THREE.BoxGeometry(rw.width, 0.28, rw.length),
+      new THREE.BoxGeometry(rw.width, 0.42, rw.length),
       this.runwayMat
     );
+    runwayStrip.position.y = 0.21;
     runwayStrip.receiveShadow = true;
     airfield.add(runwayStrip);
 
@@ -766,29 +768,33 @@ export class MapGenerator {
         polygonOffset: true,
         polygonOffsetFactor: -0.5,
         polygonOffsetUnits: -1,
-      })
+      }),
+      { snap: false }
     );
     this.shoulderMat = shoulderMat;
     const shoulder = new THREE.Mesh(
-      new THREE.BoxGeometry(rw.width + 12, 0.2, rw.length + 20),
+      new THREE.BoxGeometry(rw.width + 16, 0.34, rw.length + 28),
       shoulderMat
     );
-    shoulder.position.y = -0.06;
+    shoulder.position.y = 0.14;
     shoulder.receiveShadow = true;
     airfield.add(shoulder);
 
     const markGeo = new THREE.PlaneGeometry(rw.width * 0.96, rw.length * 0.98);
     markGeo.rotateX(-Math.PI / 2);
-    const markMat = new THREE.MeshBasicMaterial({
-      map: this.markingsTex,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -4,
-    });
+    const markMat = applyPsxMaterial(
+      new THREE.MeshBasicMaterial({
+        map: this.markingsTex,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -6,
+      }),
+      { snap: false }
+    );
     const markingsOverlay = new THREE.Mesh(markGeo, markMat);
-    markingsOverlay.position.y = 0.155;
+    markingsOverlay.position.y = 0.445;
     airfield.add(markingsOverlay);
 
     const dummy = new THREE.Object3D();
@@ -806,7 +812,7 @@ export class MapGenerator {
       lightCoords.length
     );
     lightCoords.forEach(([lx, lz], idx) => {
-      dummy.position.set(lx, 0.65, lz);
+      dummy.position.set(lx, 0.86, lz);
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
       lightInst.setMatrixAt(idx, dummy.matrix);
@@ -830,7 +836,7 @@ export class MapGenerator {
       threshCoords.length
     );
     threshCoords.forEach(([lx, lz], idx) => {
-      dummy.position.set(lx, 0.5, lz);
+      dummy.position.set(lx, 0.78, lz);
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
       threshInst.setMatrixAt(idx, dummy.matrix);

@@ -21,6 +21,7 @@ const MODEL_SPECS = {
     rotY: 0,
     isJet: false,
     fixedGear: false,
+    proceduralGear: 'bf109',
     taildraggerPitch: 0.185,
     category: 'aircraft',
     texMaxDim: 256,
@@ -31,6 +32,7 @@ const MODEL_SPECS = {
     rotY: 0,
     isJet: false,
     fixedGear: false,
+    proceduralGear: 'fw190',
     taildraggerPitch: 0.175,
     category: 'aircraft',
     texMaxDim: 256,
@@ -41,7 +43,7 @@ const MODEL_SPECS = {
     rotY: 0,
     isJet: false,
     fixedGear: true,
-    taildraggerPitch: 0.17,
+    taildraggerPitch: 0.202,
     category: 'aircraft',
     texMaxDim: 256,
   },
@@ -303,6 +305,99 @@ function applyExternalLivery(clone, liveryUrl) {
   });
 }
 
+function buildExtendedTaildraggerGear(kind) {
+  const g = new THREE.Group();
+  g.name = 'procedural_gear';
+
+  const strutMat = applyPsxMaterial(
+    new THREE.MeshStandardMaterial({ color: 0x5c6659, roughness: 0.65, metalness: 0.32 })
+  );
+  const darkMetalMat = applyPsxMaterial(
+    new THREE.MeshStandardMaterial({ color: 0x363b40, roughness: 0.55, metalness: 0.55 })
+  );
+  const tireMat = applyPsxMaterial(
+    new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.94, metalness: 0.04 })
+  );
+
+  const isFw = kind === 'fw190';
+  const rootX = isFw ? 1.88 : 0.82;
+  const footX = isFw ? 1.72 : 1.32;
+  const mainZ = isFw ? -1.12 : -1.25;
+  const topY = 0.66;
+  const wheelY = isFw ? -0.52 : -0.46;
+  const tireR = 0.34;
+  const tailZ = 3.65;
+  const tailWheelY = 0.44;
+  const tailTireR = 0.17;
+
+  for (const side of [-1, 1]) {
+    const start = new THREE.Vector3(side * rootX, topY, mainZ);
+    const end = new THREE.Vector3(side * footX, wheelY, mainZ - 0.12);
+    const dir = end.clone().sub(start);
+    const len = dir.length();
+
+    const oleo = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, len, 7), strutMat);
+    oleo.position.copy(start).addScaledVector(dir, 0.5);
+    oleo.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    g.add(oleo);
+
+    // Gear cover fairing door
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.05, len * 0.68, 0.24), strutMat);
+    door.position.copy(start).addScaledVector(dir, 0.44);
+    door.position.x += side * 0.06;
+    door.quaternion.copy(oleo.quaternion);
+    g.add(door);
+
+    // Diagonal retraction brace
+    const braceStart = new THREE.Vector3(side * (rootX * 0.65), topY - 0.05, mainZ + 0.38);
+    const braceEnd = new THREE.Vector3(side * ((rootX + footX) * 0.5), (topY + wheelY) * 0.5, mainZ - 0.04);
+    const bDir = braceEnd.clone().sub(braceStart);
+    const brace = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.032, 0.032, bDir.length(), 6),
+      darkMetalMat
+    );
+    brace.position.copy(braceStart).addScaledVector(bDir, 0.5);
+    brace.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), bDir.clone().normalize());
+    g.add(brace);
+
+    // Main tire + steel hub
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(tireR, tireR, 0.19, 12), tireMat);
+    tire.rotation.z = Math.PI / 2;
+    tire.position.copy(end).add(new THREE.Vector3(side * 0.08, 0, 0));
+    g.add(tire);
+
+    const hub = new THREE.Mesh(
+      new THREE.CylinderGeometry(tireR * 0.52, tireR * 0.52, 0.21, 10),
+      darkMetalMat
+    );
+    hub.rotation.z = Math.PI / 2;
+    hub.position.copy(tire.position);
+    g.add(hub);
+  }
+
+  // Rear tailwheel assembly
+  const tailStrut = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.03, 0.46, 6), darkMetalMat);
+  tailStrut.position.set(0, tailWheelY + 0.22, tailZ - 0.08);
+  tailStrut.rotation.x = -0.3;
+  g.add(tailStrut);
+
+  const tailTire = new THREE.Mesh(
+    new THREE.CylinderGeometry(tailTireR, tailTireR, 0.11, 10),
+    tireMat
+  );
+  tailTire.rotation.z = Math.PI / 2;
+  tailTire.position.set(0, tailWheelY, tailZ);
+  g.add(tailTire);
+
+  g.traverse((ch) => {
+    if (ch.isMesh) {
+      ch.castShadow = true;
+      ch.receiveShadow = true;
+    }
+  });
+  return g;
+}
+
 export async function createHistoricalModel(key, { inFlight = false, liveryUrl = null } = {}) {
   let activeKey = key;
   let spec = MODEL_SPECS[activeKey];
@@ -342,8 +437,10 @@ export async function createHistoricalModel(key, { inFlight = false, liveryUrl =
     const n = (child.name || '').toLowerCase();
     if (n === 'gear') {
       gearNode = child;
-      if (inFlight && !spec.fixedGear) {
+      if (spec.proceduralGear || (inFlight && !spec.fixedGear)) {
         child.visible = false;
+      } else {
+        child.visible = true;
       }
     }
     if (n === 'propeller' || n === 'prop') {
@@ -352,6 +449,17 @@ export async function createHistoricalModel(key, { inFlight = false, liveryUrl =
       propRearNode = child;
     }
   });
+
+  if (spec.proceduralGear) {
+    const procGear = buildExtendedTaildraggerGear(spec.proceduralGear);
+    if (inFlight && !spec.isShip) {
+      const h = tpl.userData.height || 2;
+      procGear.position.y -= h * 0.45;
+    }
+    procGear.visible = !inFlight || Boolean(spec.fixedGear);
+    clone.add(procGear);
+    gearNode = procGear;
+  }
 
   // Authentic nose-up taildragger ground stance when parked in the Hangar
   if (!inFlight && !spec.isShip && spec.taildraggerPitch) {

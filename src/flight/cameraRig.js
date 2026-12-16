@@ -53,9 +53,9 @@ export class CameraRig {
       onDone: null,
     };
 
-    // Inside-Tent Wooden Map Table view
-    this.tentCamPos = new THREE.Vector3(TENT_ORIGIN.x, TENT_ORIGIN.y + 11.4, TENT_ORIGIN.z + 6.4);
-    this.tentLookAt = new THREE.Vector3(TENT_ORIGIN.x, TENT_ORIGIN.y + 0.5, TENT_ORIGIN.z - 0.35);
+    // Inside-Tent Tactical Console view (frames left map bay + right knife-switch & gauges)
+    this.tentCamPos = new THREE.Vector3(TENT_ORIGIN.x + 1.4, TENT_ORIGIN.y + 11.4, TENT_ORIGIN.z + 5.8);
+    this.tentLookAt = new THREE.Vector3(TENT_ORIGIN.x + 1.4, TENT_ORIGIN.y + 0.25, TENT_ORIGIN.z - 0.15);
     this.tentMouseParallax = { x: 0, y: 0 };
 
     // GTA V 3-step transition state
@@ -241,8 +241,8 @@ export class CameraRig {
     this.camera.position.copy(g.startPos);
     this.currentLook.copy(g.startLook);
 
-    g.endPos.copy(pPos).addScaledVector(pForward, -16).add(new THREE.Vector3(0, 4.6, 0));
-    g.endLook.copy(pPos).addScaledVector(pForward, 45);
+    g.endPos.copy(pPos).addScaledVector(pForward, -9.6).add(new THREE.Vector3(0, 2.55, 0));
+    g.endLook.copy(pPos).addScaledVector(pForward, 34);
 
     g.midHighPos.set(pPos.x - 160, rwY + 520, pPos.z + 520);
     g.midOverPos.set(pPos.x - pForward.x * 95, rwY + 185, pPos.z - pForward.z * 95);
@@ -362,8 +362,8 @@ export class CameraRig {
       if (aircraft) {
         const pPos = aircraft.root.position;
         const pFwd = aircraft.getForward(new THREE.Vector3());
-        g.endPos.copy(pPos).addScaledVector(pFwd, -15.5).add(new THREE.Vector3(0, 4.8, 0));
-        g.endLook.copy(pPos).addScaledVector(pFwd, 36);
+        g.endPos.copy(pPos).addScaledVector(pFwd, -9.6).add(new THREE.Vector3(0, 2.55, 0));
+        g.endLook.copy(pPos).addScaledVector(pFwd, 34);
       }
 
       let beat = 0;
@@ -392,7 +392,7 @@ export class CameraRig {
         if (g.onBeat) g.onBeat(beat);
       }
 
-      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 60, Math.min(1, dt * 5));
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 50, Math.min(1, dt * 5));
       this.camera.updateProjectionMatrix();
       this.camera.lookAt(this.currentLook);
 
@@ -479,20 +479,20 @@ export class CameraRig {
         return;
       }
 
-      // 2. Default 3rd-Person Chase Camera
+      // 2. Default 3rd-Person Chase Camera (bold closer War Thunder silhouette)
       if (Math.abs(this.camera.near - 0.8) > 0.01) {
         this.camera.near = 0.8;
         this.camera.updateProjectionMatrix();
       }
-      const targetFov = aircraft.isBoosting ? 66 : aircraft.isBraking ? 52 : 55 + speedFrac * 6;
+      const targetFov = aircraft.isBoosting ? 55 : aircraft.isBraking ? 46 : 49 + speedFrac * 3.5;
       if (Math.abs(this.camera.fov - targetFov) > 0.05) {
         this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 3.5));
         this.camera.updateProjectionMatrix();
       }
 
       this.camRollLag = THREE.MathUtils.lerp(this.camRollLag, aircraft.bank * 0.18, Math.min(1, dt * 3.1));
-      const backDist = aircraft.onGround ? 14.8 : aircraft.isBoosting ? 17.6 : 15.4 + speedFrac * 1.4;
-      const upHeight = aircraft.onGround ? 3.8 : 4.7;
+      const backDist = aircraft.onGround ? 9.4 : aircraft.isBoosting ? 10.4 : 9.3 + speedFrac * 0.7;
+      const upHeight = aircraft.onGround ? 2.45 : 2.85;
       this._offset.set(0, upHeight, backDist);
       if (Math.abs(this.freeLookYaw) > 0.001 || Math.abs(this.freeLookPitch) > 0.001) {
         this._qFreeYaw.setFromAxisAngle(UP_AXIS, this.freeLookYaw);
@@ -527,8 +527,8 @@ export class CameraRig {
       this.camera.position.y += rwyVib;
 
       const forward = aircraft.getForward(new THREE.Vector3());
-      const lookLen = freeLookActive ? 8.0 : 42.0;
-      this._desiredLook.copy(pPos).addScaledVector(forward, lookLen).add(new THREE.Vector3(0, 1.0, 0));
+      const lookLen = freeLookActive ? 8.0 : 34.0;
+      this._desiredLook.copy(pPos).addScaledVector(forward, lookLen).add(new THREE.Vector3(0, 0.85, 0));
       if (freeLookActive) {
         this._desiredLook.copy(pPos).add(new THREE.Vector3(0, 1.4, 0));
       }

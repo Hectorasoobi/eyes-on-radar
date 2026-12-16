@@ -293,6 +293,13 @@ canvas.addEventListener('pointerdown', (e) => {
   if (gameState === GAME_STATES.RADAR_ROOM && !rpModalOpen) {
     updatePointerNdc(e);
     raycaster.setFromCamera(pointerNdc, camera);
+    if (tentMap.switchHitbox) {
+      const swHits = raycaster.intersectObject(tentMap.switchHitbox, false);
+      if (swHits.length > 0) {
+        sharedUiHandlers.onToggleRadarPower();
+        return;
+      }
+    }
     const hits = raycaster.intersectObject(tentMap.mapPlane, false);
     if (hits.length > 0 && hits[0].uv) {
       const clicked = radarSystem.hitTestUV(hits[0].uv.x, hits[0].uv.y);
@@ -313,10 +320,13 @@ window.addEventListener('pointermove', (e) => {
 
     updatePointerNdc(e);
     raycaster.setFromCamera(pointerNdc, camera);
+    const swHits = tentMap.switchHitbox
+      ? raycaster.intersectObject(tentMap.switchHitbox, false)
+      : [];
     const hits = raycaster.intersectObject(tentMap.mapPlane, false);
     const hoveringBlip =
       hits.length > 0 && hits[0].uv && radarSystem.hitTestUV(hits[0].uv.x, hits[0].uv.y);
-    canvas.style.cursor = hoveringBlip ? 'pointer' : 'default';
+    canvas.style.cursor = swHits.length > 0 || hoveringBlip ? 'pointer' : 'default';
     return;
   }
 
@@ -363,11 +373,7 @@ window.addEventListener('pointerup', (e) => {
   const hits = raycaster.intersectObject(lobby.tentHitbox, false);
   if (hits.length > 0) {
     sound.playRadarPing();
-    if (lobbyTab === 'RADAR_OPS') {
-      enterRadarRoom();
-    } else {
-      sharedUiHandlers.onSetLobbyTab('RADAR_OPS');
-    }
+    enterRadarRoom();
   }
 });
 
@@ -429,10 +435,14 @@ const sharedUiHandlers = {
   },
   onSetLobbyTab: (tab) => {
     sound.unlock();
+    if (tab === 'RADAR_OPS') {
+      sound.playRadarPing();
+      enterRadarRoom();
+      return;
+    }
     lobbyTab = tab;
     questsOpen = false;
     cameraRig.setLobbyTab(tab, lobby.getTentFocusPose());
-    if (tab === 'RADAR_OPS') sound.playRadarPing();
     refreshCurrentScreen();
   },
   onSetWeather: (nextWeather) => {
