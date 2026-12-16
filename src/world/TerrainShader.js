@@ -206,7 +206,7 @@ export function createTerrainMaterial({
 
   mat.userData.terrainUniforms = uniforms;
   mat.userData.theaterId = theaterId;
-  mat.customProgramCacheKey = () => 'eor_terrain_pbr_v1';
+  mat.customProgramCacheKey = () => 'eor_terrain_pbr_v2';
 
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -257,6 +257,41 @@ float terrNoise(vec2 p) {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
+float terrHash3(vec3 p) {
+  return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+}
+
+float terrNoise3(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  vec3 u = f * f * (3.0 - 2.0 * f);
+  float n000 = terrHash3(i + vec3(0.0, 0.0, 0.0));
+  float n100 = terrHash3(i + vec3(1.0, 0.0, 0.0));
+  float n010 = terrHash3(i + vec3(0.0, 1.0, 0.0));
+  float n110 = terrHash3(i + vec3(1.0, 1.0, 0.0));
+  float n001 = terrHash3(i + vec3(0.0, 0.0, 1.0));
+  float n101 = terrHash3(i + vec3(1.0, 0.0, 1.0));
+  float n011 = terrHash3(i + vec3(0.0, 1.0, 1.0));
+  float n111 = terrHash3(i + vec3(1.0, 1.0, 1.0));
+  float nx00 = mix(n000, n100, u.x);
+  float nx10 = mix(n010, n110, u.x);
+  float nx01 = mix(n001, n101, u.x);
+  float nx11 = mix(n011, n111, u.x);
+  float nxy0 = mix(nx00, nx10, u.y);
+  float nxy1 = mix(nx01, nx11, u.y);
+  return mix(nxy0, nxy1, u.z);
+}
+
+float terrFbm3(vec3 p) {
+  float v = 0.0;
+  v += 0.5 * terrNoise3(p);
+  p = p * 2.03 + vec3(13.7, 7.3, 19.1);
+  v += 0.3 * terrNoise3(p);
+  p = p * 2.03 + vec3(5.9, 17.1, 3.7);
+  v += 0.2 * terrNoise3(p);
+  return v;
+}
+
 vec3 sampleTriplanarRock(sampler2D tex, vec3 wp, vec3 wn) {
   vec3 w = pow(abs(wn), vec3(4.0));
   w /= max(0.001, w.x + w.y + w.z);
@@ -288,10 +323,18 @@ vec3 sampleRotatedGround(sampler2D tex, vec2 xz, float s) {
   float nB = terrNoise(vTerrWorldPos.xz * 0.00165 + vec2(19.4, 7.1));
   float macroShade = 0.85 + (nA * 0.65 + nB * 0.35) * 0.30;
 
-  // Triplanar craggy rock blended with horizontal geological strata bands
+  float detailAtten = smoothstep(7500.0, 1600.0, camDist);
+
+  // Triplanar craggy rock blended with organic domain-warped geological strata
   vec3 triRock = sampleTriplanarRock(uCliffTex, vTerrWorldPos, wn);
-  float strata = sin(wy * 0.17 + sin(vTerrWorldPos.x * 0.0038 + vTerrWorldPos.z * 0.0034) * 3.1) * 0.5 + 0.5;
-  float strataBands = mix(0.64, 1.18, strata * 0.72 + nB * 0.28);
+  vec3 sp = vTerrWorldPos * vec3(0.0022, 0.011, 0.0022);
+  vec3 warp = vec3(terrFbm3(sp * 0.7 + 3.1), terrFbm3(sp * 0.7 + 9.7), terrFbm3(sp * 0.7 + 17.3)) - 0.5;
+  float layer = terrFbm3(sp + warp * 1.8);
+  float sedBreak = smoothstep(0.42, 0.58, terrFbm3(sp * vec3(2.3, 4.1, 2.3) + warp));
+  float fracture = abs(terrFbm3(vTerrWorldPos * 0.018) - 0.5) * 2.0;
+  float crack = 1.0 - smoothstep(0.0, 0.12, fracture);
+  float strataBands = mix(0.72, 1.14, layer) * mix(0.92, 1.04, sedBreak) * (1.0 - crack * 0.28 * detailAtten);
+  float sunRelief = clamp(dot(wn, normalize(uSunDir)) * 0.5 + 0.5, 0.0, 1.0);
 
   vec3 cliffTint = uBiomeMode < 0.5
     ? vec3(0.42, 0.43, 0.47)
@@ -300,9 +343,9 @@ vec3 sampleRotatedGround(sampler2D tex, vec2 xz, float s) {
       : uBiomeMode < 2.5
         ? vec3(0.84, 0.58, 0.40)
         : vec3(0.64, 0.61, 0.58);
-  float detailAtten = smoothstep(7500.0, 1600.0, camDist);
   vec3 cliffCol = mix(cliffTint * 0.55, triRock * cliffTint * 1.45, 0.45 + 0.55 * detailAtten);
   cliffCol *= strataBands * macroShade;
+  cliffCol *= mix(0.78, 1.16, sunRelief) * (1.0 - crack * 0.3);
 
   vec3 groundSample = sampleRotatedGround(uGroundTex, vTerrWorldPos.xz, 0.0046);
   vec3 accentSample = sampleRotatedGround(uAccentTex, vTerrWorldPos.xz, 0.0042);
@@ -310,9 +353,9 @@ vec3 sampleRotatedGround(sampler2D tex, vec2 xz, float s) {
   vec3 biomeCol;
   if (uBiomeMode < 0.5) {
     // PACIFIC_ATOLL
-    vec3 reef = vec3(0.14, 0.36, 0.38);
+    vec3 reef = vec3(0.10, 0.38, 0.42);
     vec3 sandCol = accentSample * vec3(1.12, 1.04, 0.88);
-    vec3 jungleCol = groundSample * vec3(0.76, 0.94, 0.68);
+    vec3 jungleCol = groundSample * vec3(0.70, 0.98, 0.58);
     float shoreT = smoothstep(-2.0, 2.2, wy);
     float vegT = smoothstep(2.6, 11.0, wy);
     biomeCol = mix(reef, sandCol, shoreT);
@@ -355,6 +398,7 @@ vec3 sampleRotatedGround(sampler2D tex, vec2 xz, float s) {
   }
 
   vec3 finalTerrain = mix(biomeCol * macroShade, cliffCol, cliffMask);
+  finalTerrain *= mix(0.92, 1.05, sunRelief);
 
   // Dampen wet shoreline tone near sea level
   if (uBiomeMode != 2.0) {
@@ -381,9 +425,9 @@ if (uBiomeMode != 2.0) {
   vec3 viewDir = toFrag / max(0.001, dist);
   float altDamp = mix(1.0, exp(-max(0.0, vTerrWorldPos.y) * 0.00085), 0.42);
   float fogAmt = 1.0 - exp(-uHazeDensity * uHazeDensity * dist * dist * altDamp);
-  float sunScatter = pow(max(dot(viewDir, uSunDir), 0.0), 4.0) * 0.26;
-  vec3 horizonHaze = uHazeColor + vec3(0.24, 0.16, 0.08) * sunScatter;
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, horizonHaze, clamp(fogAmt, 0.0, 0.96));
+  float sunScatter = pow(max(dot(viewDir, uSunDir), 0.0), 6.0) * 0.55;
+  vec3 horizonHaze = uHazeColor + vec3(0.30, 0.18, 0.06) * sunScatter;
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, horizonHaze, clamp(fogAmt, 0.0, 0.985));
 }`
       );
   };

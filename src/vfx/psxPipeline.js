@@ -13,8 +13,8 @@ export const PSX_PRESETS = {
     key: 'ps1_450p',
     label: 'PS1 450p',
     targetHeight: 450,
-    colorSteps: 44.0,
-    ditherStrength: 0.65,
+    colorSteps: 48.0,
+    ditherStrength: 0.55,
     snapScale: 0.96,
   },
   ps1_cinematic: {
@@ -149,6 +149,9 @@ const POST_FRAGMENT_SHADER = /* glsl */ `
   uniform float uDitherStrength;
   uniform float uBloomStrength;
   uniform float uApplyPsx;
+  uniform vec2 uSunScreenPos;
+  uniform float uSunVisible;
+  uniform float uAspect;
   varying vec2 vUv;
 
   float bayer4x4(vec2 p) {
@@ -180,10 +183,20 @@ const POST_FRAGMENT_SHADER = /* glsl */ `
     #include <colorspace_fragment>
 
     vec3 col = gl_FragColor.rgb;
-    // Subtle 1940s Kodachrome filmic balance before dithering
-    vec3 graded = mix(col, smoothstep(vec3(0.0), vec3(1.0), col), 0.12);
-    graded *= vec3(1.022, 1.004, 0.968);
-    col = clamp(graded, 0.0, 1.0);
+    // 1940s Kodachrome filmic balance + sun glare before dithering
+    float gl = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    col = mix(vec3(gl), col, 1.10);
+    col = mix(col, smoothstep(vec3(0.0), vec3(1.0), col), 0.16);
+    col *= mix(vec3(0.94, 0.98, 1.06), vec3(1.05, 1.0, 0.92), smoothstep(0.15, 0.75, gl));
+    col = max(col - 0.012, 0.0) * 1.012;
+    if (uSunVisible > 0.001) {
+      vec2 sd = (vUv - uSunScreenPos) * vec2(uAspect, 1.0);
+      float r = length(sd);
+      float glare = exp(-r * 9.0) * 0.22 + exp(-r * 2.6) * 0.17 + exp(-abs(sd.y) * 60.0) * exp(-abs(sd.x) * 3.0) * 0.18;
+      col += vec3(1.0, 0.82, 0.56) * glare * uSunVisible;
+      col = mix(col, col * vec3(1.03, 0.99, 0.93) + vec3(0.025, 0.015, 0.0), uSunVisible * 0.35);
+    }
+    col = clamp(col, 0.0, 1.0);
 
     if (uApplyPsx > 0.5) {
       vec2 px = floor(vUv * uLowRes);
@@ -207,7 +220,7 @@ export class PsxRenderPipeline {
     this.modeKey = 'ps1_450p';
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.jitterEnabled = !this.reducedMotion;
-    this.bloomStrength = 0.34;
+    this.bloomStrength = 0.30;
 
     this.width = window.innerWidth;
     this.height = window.innerHeight;
@@ -253,7 +266,7 @@ export class PsxRenderPipeline {
     this.bloomExtractUniforms = {
       tDiffuse: { value: this.psxTarget.texture },
       uTexelSize: { value: new THREE.Vector2(1 / 180, 1 / 112) },
-      uThreshold: { value: 0.98 },
+      uThreshold: { value: 1.28 },
     };
     this.bloomExtractScene.add(
       new THREE.Mesh(
@@ -297,6 +310,9 @@ export class PsxRenderPipeline {
       uDitherStrength: { value: PSX_PRESETS.ps1_450p.ditherStrength },
       uBloomStrength: { value: this.bloomStrength },
       uApplyPsx: { value: 1.0 },
+      uSunScreenPos: { value: new THREE.Vector2(0.5, 0.5) },
+      uSunVisible: { value: 0 },
+      uAspect: { value: 1 },
     };
 
     const quadMat = new THREE.ShaderMaterial({
@@ -317,6 +333,11 @@ export class PsxRenderPipeline {
   setBloomStrength(strength) {
     this.bloomStrength = Math.max(0, Math.min(0.85, strength));
     this.postUniforms.uBloomStrength.value = this.bloomStrength;
+  }
+
+  setSunGlare(x, y, vis) {
+    this.postUniforms.uSunScreenPos.value.set(x, y);
+    this.postUniforms.uSunVisible.value = Math.max(0, Math.min(1, vis));
   }
 
   _applyPreset() {
@@ -355,6 +376,7 @@ export class PsxRenderPipeline {
   resize(width, height) {
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
+    this.postUniforms.uAspect.value = this.width / this.height;
     const preset = PSX_PRESETS[this.modeKey] || PSX_PRESETS.ps1_450p;
 
     if (this.modeKey === 'modern_hd') {

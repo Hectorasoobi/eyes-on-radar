@@ -51,7 +51,10 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.BasicShadowMap;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const _sunNdc = new THREE.Vector3();
+const _camFwd = new THREE.Vector3();
 
 const psxPipeline = new PsxRenderPipeline(renderer);
 
@@ -835,7 +838,16 @@ function animate() {
     cameraRig.update(dt, elapsed, { aircraft: playerAircraft, isDraggingHangar: false });
   }
 
-  skyAndOcean.update(dt, elapsed, camera.position);
+  skyAndOcean.update(dt, elapsed, camera.position, playerAircraft?.root?.position || null);
+  camera.getWorldDirection(_camFwd);
+  const sunDot = _camFwd.dot(skyAndOcean.sunDirection);
+  let sunVis = 0;
+  if (sunDot > 0.2) {
+    _sunNdc.copy(camera.position).addScaledVector(skyAndOcean.sunDirection, 5000).project(camera);
+    const edge = Math.max(Math.abs(_sunNdc.x), Math.abs(_sunNdc.y));
+    sunVis = THREE.MathUtils.smoothstep(sunDot, 0.2, 0.85) * (1 - THREE.MathUtils.smoothstep(edge, 0.7, 1.25));
+  }
+  psxPipeline.setSunGlare(_sunNdc.x * 0.5 + 0.5, _sunNdc.y * 0.5 + 0.5, sunVis);
   psxPipeline.render(scene, camera);
 }
 

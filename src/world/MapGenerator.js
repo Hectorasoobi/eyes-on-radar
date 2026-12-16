@@ -32,10 +32,11 @@ export const THEATERS = {
     seaThreshold: 1.0,
     snowLine: 9999,
     biomeMode: 0,
-    fogColor: 0xb69c8c,
+    fogColor: 0x9fa8b6,
     fogDensity: 0.00011,
-    runwayColor: 0x5c6269,
-    runwayRoughness: 0.88,
+    runwayColor: 0x828689,
+    runwayRoughness: 0.78,
+    shoulderColor: 0x8a7d62,
   },
   NORWEGIAN_FJORD: {
     id: 'NORWEGIAN_FJORD',
@@ -51,10 +52,11 @@ export const THEATERS = {
     seaThreshold: 1.2,
     snowLine: 300,
     biomeMode: 1,
-    fogColor: 0x7f93a8,
+    fogColor: 0x74879c,
     fogDensity: 0.000145,
-    runwayColor: 0x555c65,
-    runwayRoughness: 0.84,
+    runwayColor: 0x7c8288,
+    runwayRoughness: 0.78,
+    shoulderColor: 0x6e6a62,
     depotPad: { x: -4500, z: -2200, y: 155, rInner: 240, rOuter: 560 },
   },
   EL_ALAMEIN: {
@@ -69,10 +71,11 @@ export const THEATERS = {
     normalizeRange: [14, 680],
     snowLine: 9999,
     biomeMode: 2,
-    fogColor: 0xd8ae7e,
+    fogColor: 0xc9a77f,
     fogDensity: 0.00013,
     runwayColor: 0xa48c6a,
     runwayRoughness: 0.95,
+    shoulderColor: 0xa68e6c,
   },
   BOSPHORUS_CITY: {
     id: 'BOSPHORUS_CITY',
@@ -88,10 +91,11 @@ export const THEATERS = {
     seaThreshold: 1.0,
     snowLine: 9999,
     biomeMode: 3,
-    fogColor: 0x9b7e76,
+    fogColor: 0x8c8090,
     fogDensity: 0.000125,
-    runwayColor: 0x51575f,
-    runwayRoughness: 0.85,
+    runwayColor: 0x7c8288,
+    runwayRoughness: 0.78,
+    shoulderColor: 0x7a7366,
     dockyardPad: { x: -1150, z: 1050, y: 10.0, rInner: 210, rOuter: 420 },
   },
 };
@@ -749,6 +753,24 @@ export class MapGenerator {
     );
     runwayStrip.receiveShadow = true;
     airfield.add(runwayStrip);
+
+    const shoulderMat = applyPsxMaterial(
+      new THREE.MeshStandardMaterial({
+        color: spec.shoulderColor ?? 0x8a7d62,
+        roughness: 0.97,
+        metalness: 0.0,
+        polygonOffset: true,
+        polygonOffsetFactor: -0.5,
+        polygonOffsetUnits: -1,
+      })
+    );
+    const shoulder = new THREE.Mesh(
+      new THREE.BoxGeometry(rw.width + 12, 0.2, rw.length + 20),
+      shoulderMat
+    );
+    shoulder.position.y = -0.06;
+    shoulder.receiveShadow = true;
+    airfield.add(shoulder);
 
     const markGeo = new THREE.PlaneGeometry(rw.width * 0.96, rw.length * 0.98);
     markGeo.rotateX(-Math.PI / 2);

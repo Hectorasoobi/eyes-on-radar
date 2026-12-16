@@ -66,8 +66,8 @@ const HANGAR_SKY_FRAGMENT_SHADER = /* glsl */ `
     vec3 sunDir = normalize(uSunDir);
     float sunAmt = max(dot(dir, sunDir), 0.0);
 
-    sky += uSunColor * pow(sunAmt, 7.0) * 0.42 * uSunIntensity;
-    sky += vec3(1.0, 0.92, 0.72) * smoothstep(0.9945, 0.9982, sunAmt) * 1.45 * uSunIntensity;
+    sky += uSunColor * pow(sunAmt, 7.0) * 0.55 * uSunIntensity;
+    sky += vec3(1.0, 0.92, 0.72) * smoothstep(0.9945, 0.9982, sunAmt) * 2.4 * uSunIntensity;
 
     float horizonGlow = pow(1.0 - abs(dir.y), 6.5) * (0.32 + 0.68 * pow(sunAmt, 1.8));
     sky += uHorizonColor * horizonGlow * 0.28 * mix(0.25, 1.0, uSunIntensity);
@@ -85,8 +85,6 @@ const HANGAR_SKY_FRAGMENT_SHADER = /* glsl */ `
     }
 
     gl_FragColor = vec4(sky, 1.0);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
   }
 `;
 
@@ -134,52 +132,64 @@ export const THEATER_ATMOS = {
   PACIFIC_ATOLL: {
     elevation: 9.5,
     azimuth: -136,
-    turbidity: 8.5,
+    turbidity: 5.0,
     rayleigh: 2.3,
     mieCoefficient: 0.0055,
     mieDirectionalG: 0.84,
+    skyLum: 0.4,
+    skySat: 1.3,
+    zenithTint: [0.62, 0.8, 1.22],
+    horizonTint: [1.1, 0.95, 0.8],
     sunColor: 0xffd092,
     sunIntensity: 2.85,
     hemiSky: 0xc2e2fc,
     hemiGround: 0x26445c,
     hemiIntensity: 1.5,
     hasWater: true,
-    waterColor: 0x0b3a58,
+    waterColor: 0x07405a,
     waterSunColor: 0xffc97a,
-    distortionScale: 3.4,
+    distortionScale: 3.0,
     waterSize: 0.72,
-    fogColor: 0xb69c8c,
+    fogColor: 0x9fa8b6,
     fogDensity: 0.00011,
     windBase: { x: 9.5, z: 3.2, strength: 1.0 },
   },
   NORWEGIAN_FJORD: {
     elevation: 13.5,
     azimuth: -142,
-    turbidity: 4.5,
+    turbidity: 3.2,
     rayleigh: 1.45,
     mieCoefficient: 0.012,
     mieDirectionalG: 0.65,
+    skyLum: 0.36,
+    skySat: 1.15,
+    zenithTint: [0.7, 0.84, 1.12],
+    horizonTint: [0.92, 0.98, 1.06],
     sunColor: 0xd0e2f5,
     sunIntensity: 2.1,
     hemiSky: 0xa6c2dc,
     hemiGround: 0x34424e,
     hemiIntensity: 1.55,
     hasWater: true,
-    waterColor: 0x0a2133,
+    waterColor: 0x0b2a3d,
     waterSunColor: 0xcfe2f5,
-    distortionScale: 2.8,
+    distortionScale: 2.6,
     waterSize: 0.82,
-    fogColor: 0x7f93a8,
+    fogColor: 0x74879c,
     fogDensity: 0.000145,
     windBase: { x: 13.0, z: 5.5, strength: 1.35 },
   },
   EL_ALAMEIN: {
     elevation: 16.0,
     azimuth: -125,
-    turbidity: 14.0,
+    turbidity: 7.5,
     rayleigh: 2.6,
     mieCoefficient: 0.011,
     mieDirectionalG: 0.82,
+    skyLum: 0.42,
+    skySat: 1.2,
+    zenithTint: [0.72, 0.84, 1.1],
+    horizonTint: [1.12, 0.98, 0.8],
     sunColor: 0xffd496,
     sunIntensity: 2.9,
     hemiSky: 0xffe2ba,
@@ -190,32 +200,70 @@ export const THEATER_ATMOS = {
     waterSunColor: 0xffd496,
     distortionScale: 3.0,
     waterSize: 0.75,
-    fogColor: 0xd8ae7e,
+    fogColor: 0xc9a77f,
     fogDensity: 0.00013,
     windBase: { x: 11.0, z: -4.2, strength: 1.15 },
   },
   BOSPHORUS_CITY: {
     elevation: 6.5,
     azimuth: -118,
-    turbidity: 10.5,
+    turbidity: 6.0,
     rayleigh: 2.8,
     mieCoefficient: 0.0068,
     mieDirectionalG: 0.85,
+    skyLum: 0.38,
+    skySat: 1.3,
+    zenithTint: [0.7, 0.72, 1.18],
+    horizonTint: [1.14, 0.9, 0.86],
     sunColor: 0xffb470,
     sunIntensity: 2.45,
     hemiSky: 0x7c9ec2,
     hemiGround: 0x2a2832,
     hemiIntensity: 1.45,
     hasWater: true,
-    waterColor: 0x0a2940,
+    waterColor: 0x0a3047,
     waterSunColor: 0xffb874,
-    distortionScale: 3.1,
+    distortionScale: 2.8,
     waterSize: 0.78,
-    fogColor: 0x9b7e76,
+    fogColor: 0x8c8090,
     fogDensity: 0.000125,
     windBase: { x: 8.5, z: 3.8, strength: 0.95 },
   },
 };
+
+function patchSkyMaterial(skyObj) {
+  const m = skyObj.material;
+  m.uniforms.uSkyLum = { value: 0.4 };
+  m.uniforms.uSkySat = { value: 1.25 };
+  m.uniforms.uZenithTint = { value: new THREE.Vector3(0.66, 0.82, 1.18) };
+  m.uniforms.uHorizonTint = { value: new THREE.Vector3(1.08, 0.96, 0.84) };
+  m.fragmentShader = m.fragmentShader
+    .replace(
+      'uniform vec3 up;',
+      'uniform vec3 up;\nuniform float uSkyLum;\nuniform float uSkySat;\nuniform vec3 uZenithTint;\nuniform vec3 uHorizonTint;'
+    )
+    .replace(
+      'gl_FragColor = vec4( retColor, 1.0 );',
+      `vec3 eorDir = normalize( vWorldPosition - cameraPosition );
+float eorUp = clamp( eorDir.y, 0.0, 1.0 );
+vec3 eorCol = retColor * uSkyLum;
+float eorL = dot( eorCol, vec3( 0.2126, 0.7152, 0.0722 ) );
+eorCol = max( mix( vec3( eorL ), eorCol, uSkySat ), 0.0 );
+eorCol *= mix( uHorizonTint, uZenithTint, smoothstep( 0.02, 0.55, eorUp ) );
+gl_FragColor = vec4( eorCol, 1.0 );`
+    );
+  m.needsUpdate = true;
+}
+
+function setSkyGrade(skyObj, spec = {}) {
+  const u = skyObj.material.uniforms;
+  u.uSkyLum.value = spec.skyLum ?? 0.42;
+  u.uSkySat.value = spec.skySat ?? 1.2;
+  if (spec.zenithTint) u.uZenithTint.value.fromArray(spec.zenithTint);
+  else u.uZenithTint.value.set(0.66, 0.82, 1.18);
+  if (spec.horizonTint) u.uHorizonTint.value.fromArray(spec.horizonTint);
+  else u.uHorizonTint.value.set(1.08, 0.96, 0.84);
+}
 
 export function createSkyAndOcean(scene, renderer = null) {
   const sunDirection = new THREE.Vector3(-0.72, 0.21, -0.66).normalize();
@@ -224,7 +272,7 @@ export function createSkyAndOcean(scene, renderer = null) {
 
   const sunLight = new THREE.DirectionalLight(0xffcfa0, 2.65);
   sunLight.position.copy(sunDirection).multiplyScalar(320);
-  sunLight.shadow.mapSize.set(512, 512);
+  sunLight.shadow.mapSize.set(1024, 1024);
   sunLight.shadow.camera.left = -26;
   sunLight.shadow.camera.right = 26;
   sunLight.shadow.camera.top = 26;
@@ -232,7 +280,9 @@ export function createSkyAndOcean(scene, renderer = null) {
   sunLight.shadow.camera.near = 140;
   sunLight.shadow.camera.far = 520;
   sunLight.shadow.bias = -0.0008;
+  sunLight.shadow.normalBias = 0.02;
   scene.add(sunLight);
+  scene.add(sunLight.target);
 
   const hemiLight = new THREE.HemisphereLight(0xa4c8eb, 0x364234, 1.35);
   scene.add(hemiLight);
@@ -240,6 +290,34 @@ export function createSkyAndOcean(scene, renderer = null) {
   const fillLight = new THREE.DirectionalLight(0x88acd4, 0.82);
   fillLight.position.set(220, 140, 260);
   scene.add(fillLight);
+
+  const rimLight = new THREE.DirectionalLight(0xffc48a, 0.22);
+  scene.add(rimLight);
+
+  function configureShadowRig(mode) {
+    if (mode === 'combat') {
+      sunLight.shadow.camera.left = -70;
+      sunLight.shadow.camera.right = 70;
+      sunLight.shadow.camera.top = 70;
+      sunLight.shadow.camera.bottom = -70;
+      sunLight.shadow.camera.near = 5;
+      sunLight.shadow.camera.far = 1400;
+      sunLight.shadow.bias = -0.0005;
+      sunLight.shadow.normalBias = 0.045;
+    } else {
+      sunLight.shadow.camera.left = -26;
+      sunLight.shadow.camera.right = 26;
+      sunLight.shadow.camera.top = 26;
+      sunLight.shadow.camera.bottom = -26;
+      sunLight.shadow.camera.near = 140;
+      sunLight.shadow.camera.far = 520;
+      sunLight.shadow.bias = -0.0008;
+      sunLight.shadow.normalBias = 0.02;
+      sunLight.target.position.set(0, 0, 0);
+      sunLight.target.updateMatrixWorld();
+    }
+    sunLight.shadow.camera.updateProjectionMatrix();
+  }
 
   // 1. Hangar Stylized Painted Sky Dome (keeps Lobby weather presets intact)
   const skyUniforms = {
@@ -270,6 +348,7 @@ export function createSkyAndOcean(scene, renderer = null) {
   combatSky.scale.setScalar(45000);
   combatSky.frustumCulled = false;
   combatSky.visible = false;
+  patchSkyMaterial(combatSky);
   scene.add(combatSky);
 
   // 3. Reflective Animated Ocean (Three.js Water.js) with Procedural Normal Fallback
@@ -289,6 +368,13 @@ export function createSkyAndOcean(scene, renderer = null) {
     distortionScale: 3.4,
     fog: true,
   });
+  water.material.fragmentShader = water.material.fragmentShader
+    .replace('float rf0 = 0.3;', 'float rf0 = 0.08;')
+    .replace(
+      'vec3 outgoingLight = albedo;',
+      'vec3 outgoingLight = albedo * vec3(0.92, 0.97, 1.02) + waterColor * 0.18 * (1.0 - reflectance) + specularLight * 0.55;'
+    );
+  water.material.needsUpdate = true;
   water.rotation.x = -Math.PI / 2;
   water.position.set(0, WORLD.waterLevel, 0);
   water.frustumCulled = false;
@@ -322,7 +408,7 @@ export function createSkyAndOcean(scene, renderer = null) {
     try {
       if (envCache.has(cacheKey)) {
         scene.environment = envCache.get(cacheKey).texture;
-        scene.environmentIntensity = 0.62;
+        scene.environmentIntensity = 0.85;
         return;
       }
       if (!pmremGenerator) {
@@ -331,6 +417,7 @@ export function createSkyAndOcean(scene, renderer = null) {
         envScene = new THREE.Scene();
         envSky = new Sky();
         envSky.scale.setScalar(10000);
+        patchSkyMaterial(envSky);
         envScene.add(envSky);
       }
       const u = envSky.material.uniforms;
@@ -339,11 +426,12 @@ export function createSkyAndOcean(scene, renderer = null) {
       u.mieCoefficient.value = skyParams.mieCoefficient;
       u.mieDirectionalG.value = skyParams.mieDirectionalG;
       u.sunPosition.value.copy(skyParams.sunVec);
+      setSkyGrade(envSky, skyParams);
 
       const rt = pmremGenerator.fromScene(envScene, 0.04);
       envCache.set(cacheKey, rt);
       scene.environment = rt.texture;
-      scene.environmentIntensity = 0.62;
+      scene.environmentIntensity = 0.85;
     } catch {
       // Non-fatal fallback if WebGL context does not support PMREM
     }
@@ -359,7 +447,10 @@ export function createSkyAndOcean(scene, renderer = null) {
     activeMode = mode;
 
     if (mode === 'hangar') {
+      configureShadowRig('hangar');
       sunDirection.set(-0.68, 0.24, -0.69).normalize();
+      rimLight.intensity = 0.22;
+      rimLight.position.set(sunDirection.x, 0.12, sunDirection.z).normalize().multiplyScalar(500);
       skyUniforms.uSunDir.value.copy(sunDirection);
       skyMesh.visible = true;
       combatSky.visible = false;
@@ -467,11 +558,16 @@ export function createSkyAndOcean(scene, renderer = null) {
     skyU.mieCoefficient.value = spec.mieCoefficient;
     skyU.mieDirectionalG.value = spec.mieDirectionalG;
     skyU.sunPosition.value.copy(sunVec);
+    setSkyGrade(combatSky, spec);
 
     sunLight.position.copy(sunVec).multiplyScalar(1800);
     sunLight.color.setHex(spec.sunColor);
     sunLight.intensity = spec.sunIntensity;
-    sunLight.castShadow = false;
+    sunLight.castShadow = true;
+    configureShadowRig('combat');
+
+    rimLight.intensity = 0.35;
+    rimLight.position.set(sunVec.x, 0.12, sunVec.z).normalize().multiplyScalar(500);
 
     hemiLight.color.setHex(spec.hemiSky);
     hemiLight.groundColor.setHex(spec.hemiGround);
@@ -491,6 +587,7 @@ export function createSkyAndOcean(scene, renderer = null) {
     }
 
     cloudDeck.setTheater(theaterId, spec.fogColor, spec.fogDensity);
+    cloudDeck.setSunDir(sunVec);
     cloudDeck.setVisible(true);
 
     applyEnvForSkyParams(`combat:${theaterId}`, {
@@ -498,6 +595,10 @@ export function createSkyAndOcean(scene, renderer = null) {
       rayleigh: spec.rayleigh,
       mieCoefficient: spec.mieCoefficient,
       mieDirectionalG: spec.mieDirectionalG,
+      skyLum: spec.skyLum,
+      skySat: spec.skySat,
+      zenithTint: spec.zenithTint,
+      horizonTint: spec.horizonTint,
       sunVec,
     });
   }
@@ -519,7 +620,7 @@ export function createSkyAndOcean(scene, renderer = null) {
     return cloudDeck.sampleDensity(pos);
   }
 
-  function update(dt, elapsed, cameraPos) {
+  function update(dt, elapsed, cameraPos, playerPos = null) {
     skyUniforms.uTime.value = elapsed;
 
     if (cameraPos) {
@@ -527,6 +628,17 @@ export function createSkyAndOcean(scene, renderer = null) {
       if (combatSky.visible) {
         combatSky.position.copy(cameraPos);
       }
+    }
+
+    if (activeMode === 'combat' && playerPos) {
+      const snap = 140 / 1024;
+      sunLight.target.position.set(
+        Math.round(playerPos.x / snap) * snap,
+        playerPos.y,
+        Math.round(playerPos.z / snap) * snap
+      );
+      sunLight.position.copy(sunLight.target.position).addScaledVector(sunDirection, 600);
+      sunLight.target.updateMatrixWorld();
     }
 
     if (water.visible) {
@@ -544,6 +656,7 @@ export function createSkyAndOcean(scene, renderer = null) {
     sunLight,
     hemiLight,
     fillLight,
+    rimLight,
     skyMesh,
     combatSky,
     water,

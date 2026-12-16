@@ -12,7 +12,7 @@ function createRng(seed) {
 }
 
 function makeCloudPuffTexture() {
-  const size = 128;
+  const size = 256;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
@@ -20,24 +20,49 @@ function makeCloudPuffTexture() {
   ctx.clearRect(0, 0, size, size);
 
   const lobes = [
-    { x: 64, y: 64, r: 44, a: 0.72 },
-    { x: 44, y: 66, r: 34, a: 0.62 },
-    { x: 84, y: 68, r: 34, a: 0.62 },
-    { x: 56, y: 48, r: 32, a: 0.68 },
-    { x: 74, y: 50, r: 30, a: 0.64 },
-    { x: 64, y: 78, r: 30, a: 0.48 },
+    { x: 128, y: 128, r: 88, a: 0.72 },
+    { x: 88, y: 132, r: 68, a: 0.62 },
+    { x: 168, y: 136, r: 68, a: 0.62 },
+    { x: 112, y: 96, r: 64, a: 0.68 },
+    { x: 148, y: 100, r: 60, a: 0.64 },
+    { x: 128, y: 156, r: 60, a: 0.48 },
   ];
 
-  for (const l of lobes) {
+  const billowRng = createRng(7741);
+  for (let i = 0; i < 14; i += 1) {
+    lobes.push({
+      x: 50 + billowRng() * 156,
+      y: 40 + billowRng() * 90,
+      r: 14 + billowRng() * 16,
+      a: 0.55,
+    });
+  }
+
+  for (let i = 0; i < lobes.length; i += 1) {
+    const l = lobes[i];
     const g = ctx.createRadialGradient(l.x, l.y, l.r * 0.14, l.x, l.y, l.r);
     g.addColorStop(0, `rgba(255,255,255,${l.a})`);
-    g.addColorStop(0.55, `rgba(255,255,255,${(l.a * 0.52).toFixed(3)})`);
+    if (i < 6) {
+      g.addColorStop(0.55, `rgba(255,255,255,${(l.a * 0.52).toFixed(3)})`);
+    } else {
+      g.addColorStop(0.6, `rgba(255,255,255,${(l.a * 0.5).toFixed(3)})`);
+    }
     g.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(l.x, l.y, l.r, 0, Math.PI * 2);
     ctx.fill();
   }
+
+  ctx.globalCompositeOperation = 'destination-in';
+  const baseGrad = ctx.createLinearGradient(0, 0, 0, size);
+  baseGrad.addColorStop(0, 'rgba(255,255,255,1)');
+  baseGrad.addColorStop(0.72, 'rgba(255,255,255,1)');
+  baseGrad.addColorStop(0.9, 'rgba(255,255,255,0)');
+  baseGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, size, size);
+  ctx.globalCompositeOperation = 'source-over';
 
   const tex = new THREE.CanvasTexture(c);
   tex.minFilter = THREE.LinearFilter;
@@ -56,6 +81,7 @@ const CLOUD_VERTEX_SHADER = /* glsl */ `
   varying vec2 vUv;
   varying float vShade;
   varying float vCamDist;
+  varying vec3 vWorldPos;
 
   void main() {
     vUv = uv;
@@ -72,6 +98,7 @@ const CLOUD_VERTEX_SHADER = /* glsl */ `
     ) * aScale;
 
     vec3 worldPos = aOffset + camRight * local.x + camUp * local.y;
+    vWorldPos = worldPos;
     vec4 mvPos = viewMatrix * vec4(worldPos, 1.0);
     vCamDist = max(0.0, -mvPos.z);
 
@@ -86,17 +113,31 @@ const CLOUD_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uFogColor;
   uniform float uFogDensity;
   uniform float uOpacity;
+  uniform vec3 uSunDir;
 
   varying vec2 vUv;
   varying float vShade;
   varying float vCamDist;
+  varying vec3 vWorldPos;
+
+  float hgPhase(float c, float g) {
+    float g2 = g * g;
+    return (1.0 - g2) / pow(1.0 + g2 - 2.0 * g * c, 1.5);
+  }
 
   void main() {
     vec4 texel = texture2D(uMap, vUv);
     if (texel.a < 0.02) discard;
 
-    float litFactor = clamp(vUv.y * 0.62 + vShade * 0.38, 0.0, 1.0);
-    vec3 col = mix(uShadowColor, uSunlitColor, litFactor);
+    vec3 viewDir = normalize(vWorldPos - cameraPosition);
+    float cosT = dot(viewDir, normalize(uSunDir));
+    float density = texel.a;
+    float topLit = smoothstep(0.0, 1.0, clamp(vUv.y * 0.7 + vShade * 0.45 - 0.1, 0.0, 1.0));
+    vec3 col = mix(uShadowColor, uSunlitColor * 1.25, topLit);
+    col *= mix(1.0, 0.82, smoothstep(0.55, 0.95, density) * (1.0 - topLit));
+    float edge = 1.0 - smoothstep(0.08, 0.6, density);
+    col += uSunlitColor * clamp(hgPhase(cosT, 0.72) * 0.06, 0.0, 3.0) * edge * 1.6;
+    col += uSunlitColor * max(-cosT, 0.0) * topLit * 0.12;
 
     float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vCamDist * vCamDist);
     col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
@@ -107,21 +148,19 @@ const CLOUD_FRAGMENT_SHADER = /* glsl */ `
     if (alpha < 0.01) discard;
 
     gl_FragColor = vec4(col, alpha);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
   }
 `;
 
 const THEATER_CLOUD_PRESETS = {
   PACIFIC_ATOLL: {
     sunlit: 0xffe2be,
-    shadow: 0x6d7c98,
+    shadow: 0x5d6e8e,
     opacity: 0.78,
     densityScale: 1.0,
   },
   NORWEGIAN_FJORD: {
     sunlit: 0xdce7f2,
-    shadow: 0x556778,
+    shadow: 0x4a5c70,
     opacity: 0.86,
     densityScale: 1.15,
   },
@@ -133,7 +172,7 @@ const THEATER_CLOUD_PRESETS = {
   },
   BOSPHORUS_CITY: {
     sunlit: 0xffc796,
-    shadow: 0x4b556e,
+    shadow: 0x434d68,
     opacity: 0.74,
     densityScale: 0.92,
   },
@@ -226,10 +265,11 @@ export class CloudDeck {
     this.uniforms = {
       uMap: { value: makeCloudPuffTexture() },
       uSunlitColor: { value: new THREE.Color(0xffe2be) },
-      uShadowColor: { value: new THREE.Color(0x6d7c98) },
-      uFogColor: { value: new THREE.Color(0xb69c8c) },
+      uShadowColor: { value: new THREE.Color(0x5d6e8e) },
+      uFogColor: { value: new THREE.Color(0x9fa8b6) },
       uFogDensity: { value: 0.00011 },
       uOpacity: { value: 0.78 },
+      uSunDir: { value: new THREE.Vector3(-0.72, 0.21, -0.66).normalize() },
     };
 
     const mat = new THREE.ShaderMaterial({
@@ -248,6 +288,10 @@ export class CloudDeck {
 
   setVisible(visible) {
     this.mesh.visible = Boolean(visible);
+  }
+
+  setSunDir(v) {
+    this.uniforms.uSunDir.value.copy(v).normalize();
   }
 
   setTheater(theaterId, fogColorHex = 0xb69c8c, fogDensity = 0.00011) {
