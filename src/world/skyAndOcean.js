@@ -25,6 +25,8 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uCloudLight;
   uniform vec3 uCloudShadow;
   uniform vec3 uSunDir;
+  uniform float uSunIntensity;
+  uniform float uCloudOpacity;
   uniform float uTime;
   varying vec3 vWorldPos;
 
@@ -64,11 +66,11 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     float sunAmt = max(dot(dir, sunDir), 0.0);
 
     // Broad warm sunset glow & bold stepped sun disc
-    sky += uSunColor * pow(sunAmt, 7.0) * 0.42;
-    sky += vec3(1.0, 0.92, 0.72) * smoothstep(0.9945, 0.9982, sunAmt) * 1.45;
+    sky += uSunColor * pow(sunAmt, 7.0) * 0.42 * uSunIntensity;
+    sky += vec3(1.0, 0.92, 0.72) * smoothstep(0.9945, 0.9982, sunAmt) * 1.45 * uSunIntensity;
 
     float horizonGlow = pow(1.0 - abs(dir.y), 6.5) * (0.32 + 0.68 * pow(sunAmt, 1.8));
-    sky += uHorizonColor * horizonGlow * 0.28;
+    sky += uHorizonColor * horizonGlow * 0.28 * mix(0.25, 1.0, uSunIntensity);
 
     // Quantized painted PS1 sky cloud bands projected across upper hemisphere
     if (dir.y > 0.02) {
@@ -80,9 +82,9 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
       float banded = floor(mask * 3.5 + 0.25) / 3.5;
 
       // Sunlit lower edge vs plum shadow tone
-      float sunRim = clamp(pow(sunAmt, 2.2) * 0.85 + (1.0 - smoothstep(0.05, 0.48, dir.y)) * 0.35, 0.0, 1.0);
+      float sunRim = clamp(pow(sunAmt, 2.2) * 0.85 * uSunIntensity + (1.0 - smoothstep(0.05, 0.48, dir.y)) * 0.35, 0.0, 1.0);
       vec3 cloudCol = mix(uCloudShadow, uCloudLight, sunRim);
-      sky = mix(sky, cloudCol, banded * 0.72);
+      sky = mix(sky, cloudCol, banded * uCloudOpacity);
     }
 
     gl_FragColor = vec4(sky, 1.0);
@@ -186,12 +188,14 @@ export function createSkyAndOcean(scene) {
 
   const skyUniforms = {
     uTopColor: { value: new THREE.Color('#1f3c63') },
-    uMidColor: { value: new THREE.Color('#8a7e96') },
+    uMidColor: { value: new THREE.Color('#847f98') },
     uHorizonColor: { value: new THREE.Color('#f49c5e') },
     uSunColor: { value: new THREE.Color('#ffcf84') },
     uCloudLight: { value: new THREE.Color('#ffd3a8') },
     uCloudShadow: { value: new THREE.Color('#5b617a') },
     uSunDir: { value: sunDirection.clone() },
+    uSunIntensity: { value: 1.0 },
+    uCloudOpacity: { value: 0.72 },
     uTime: { value: 0 },
   };
 
@@ -274,32 +278,79 @@ export function createSkyAndOcean(scene) {
   }
   scene.add(cloudGroup);
 
-  function setAtmosphere(mode) {
+  function setAtmosphere(mode, weather = 'sunny') {
     if (mode === 'hangar') {
-      // Golden-Hour Alpine Sunset
       sunDirection.set(-0.68, 0.24, -0.69).normalize();
       skyUniforms.uSunDir.value.copy(sunDirection);
-      skyUniforms.uTopColor.value.set('#1f3c63');
-      skyUniforms.uMidColor.value.set('#847f98');
-      skyUniforms.uHorizonColor.value.set('#f2a468');
-      skyUniforms.uSunColor.value.set('#ffcf84');
-      skyUniforms.uCloudLight.value.set('#ffdcb4');
-      skyUniforms.uCloudShadow.value.set('#5a627d');
-
-      sunLight.position.set(170, 145, 220);
-      sunLight.color.setHex(0xffd6ac);
-      sunLight.intensity = 2.75;
-      sunLight.castShadow = true;
-      hemiLight.color.setHex(0xb4d6f4);
-      hemiLight.groundColor.setHex(0x465442);
-      hemiLight.intensity = 1.55;
       oceanMesh.visible = false;
       cloudGroup.visible = true;
+
+      if (weather === 'rainy') {
+        skyUniforms.uTopColor.value.set('#222d38');
+        skyUniforms.uMidColor.value.set('#485664');
+        skyUniforms.uHorizonColor.value.set('#707f8d');
+        skyUniforms.uSunColor.value.set('#96a8ba');
+        skyUniforms.uCloudLight.value.set('#6a7785');
+        skyUniforms.uCloudShadow.value.set('#2c3540');
+        skyUniforms.uSunIntensity.value = 0.12;
+        skyUniforms.uCloudOpacity.value = 0.92;
+
+        sunLight.position.set(170, 145, 220);
+        sunLight.color.setHex(0x9cb8d4);
+        sunLight.intensity = 1.35;
+        sunLight.castShadow = true;
+        hemiLight.color.setHex(0x7d93a8);
+        hemiLight.groundColor.setHex(0x222a32);
+        hemiLight.intensity = 1.25;
+        fillLight.color.setHex(0x6c8299);
+        fillLight.intensity = 0.55;
+      } else if (weather === 'snowy') {
+        skyUniforms.uTopColor.value.set('#4a5c6e');
+        skyUniforms.uMidColor.value.set('#8e9fad');
+        skyUniforms.uHorizonColor.value.set('#cbd6e0');
+        skyUniforms.uSunColor.value.set('#e6eef8');
+        skyUniforms.uCloudLight.value.set('#e2eaf2');
+        skyUniforms.uCloudShadow.value.set('#728191');
+        skyUniforms.uSunIntensity.value = 0.42;
+        skyUniforms.uCloudOpacity.value = 0.85;
+
+        sunLight.position.set(170, 145, 220);
+        sunLight.color.setHex(0xdcebff);
+        sunLight.intensity = 1.75;
+        sunLight.castShadow = true;
+        hemiLight.color.setHex(0xc8daec);
+        hemiLight.groundColor.setHex(0x7d8b96);
+        hemiLight.intensity = 1.45;
+        fillLight.color.setHex(0xb4cae0);
+        fillLight.intensity = 0.72;
+      } else {
+        // Golden-Hour Alpine Sunset (default)
+        skyUniforms.uTopColor.value.set('#1f3c63');
+        skyUniforms.uMidColor.value.set('#847f98');
+        skyUniforms.uHorizonColor.value.set('#f2a468');
+        skyUniforms.uSunColor.value.set('#ffcf84');
+        skyUniforms.uCloudLight.value.set('#ffdcb4');
+        skyUniforms.uCloudShadow.value.set('#5a627d');
+        skyUniforms.uSunIntensity.value = 1.0;
+        skyUniforms.uCloudOpacity.value = 0.72;
+
+        sunLight.position.set(170, 145, 220);
+        sunLight.color.setHex(0xffd6ac);
+        sunLight.intensity = 2.75;
+        sunLight.castShadow = true;
+        hemiLight.color.setHex(0xb4d6f4);
+        hemiLight.groundColor.setHex(0x465442);
+        hemiLight.intensity = 1.55;
+        fillLight.color.setHex(0x88acd4);
+        fillLight.intensity = 0.82;
+      }
     } else {
       // Dramatic Coral-Gold Dusk Combat Theater
       sunDirection.set(-0.74, 0.19, -0.64).normalize();
       skyUniforms.uSunDir.value.copy(sunDirection);
       oceanUniforms.uSunDir.value.copy(sunDirection);
+      skyUniforms.uSunIntensity.value = 1.0;
+      skyUniforms.uCloudOpacity.value = 0.72;
 
       skyUniforms.uTopColor.value.set('#0f1d36');
       skyUniforms.uMidColor.value.set('#464468');
@@ -315,6 +366,8 @@ export function createSkyAndOcean(scene) {
       hemiLight.color.setHex(0xffc694);
       hemiLight.groundColor.setHex(0x24344c);
       hemiLight.intensity = 1.35;
+      fillLight.color.setHex(0x88acd4);
+      fillLight.intensity = 0.82;
       oceanMesh.visible = true;
       cloudGroup.visible = true;
     }
@@ -334,6 +387,9 @@ export function createSkyAndOcean(scene) {
 
   return {
     sunDirection,
+    sunLight,
+    hemiLight,
+    fillLight,
     skyMesh,
     oceanMesh,
     cloudGroup,

@@ -19,10 +19,34 @@ export class CameraRig {
     this.mode = 'HANGAR_ORBIT';
 
     // Aircraft-only orbit parameters (strictly pivoted on the Hangar aircraft at y=0)
-    this.hangarYaw = 0.72;
-    this.hangarPitch = 0.23;
-    this.hangarDist = 13.8;
+    this.lobbyTab = 'HANGAR';
+    this.hangarYaw = 2.35;
+    this.hangarPitch = 0.21;
+    this.hangarDist = 13.6;
     this.hangarTarget = new THREE.Vector3(0, 1.5, 0);
+
+    this.targetHangarYaw = 2.35;
+    this.targetHangarPitch = 0.21;
+    this.targetHangarDist = 13.6;
+    this.targetHangarLook = new THREE.Vector3(0, 1.5, 0);
+    this.targetLobbyFov = 46;
+    this.lerpingPreset = false;
+    this.idleSinceInput = 99;
+
+    this.tentFocusPose = {
+      camPos: new THREE.Vector3(10.8, 5.1, -4.4),
+      lookAt: new THREE.Vector3(18.5, 2.0, -9.7),
+    };
+    this.scramble = {
+      active: false,
+      elapsed: 0,
+      duration: 0.55,
+      startPos: new THREE.Vector3(),
+      startLook: new THREE.Vector3(),
+      endPos: new THREE.Vector3(-4, 4.2, -26),
+      endLook: new THREE.Vector3(0, 10, -140),
+      onDone: null,
+    };
 
     // Inside-Tent Wooden Map Table view
     this.tentCamPos = new THREE.Vector3(TENT_ORIGIN.x, TENT_ORIGIN.y + 11.4, TENT_ORIGIN.z + 6.4);
@@ -62,12 +86,63 @@ export class CameraRig {
   }
 
   orbitHangar(dx, dy) {
+    if (this.lobbyTab === 'RADAR_OPS' || this.lobbyTab === 'SCRAMBLE') return;
+    this.lerpingPreset = false;
+    this.idleSinceInput = 0;
     this.hangarYaw -= dx * 0.0065;
-    this.hangarPitch = THREE.MathUtils.clamp(this.hangarPitch + dy * 0.0045, 0.1, 0.56);
+    this.hangarPitch = THREE.MathUtils.clamp(this.hangarPitch + dy * 0.0045, 0.09, 0.56);
   }
 
   zoomHangar(deltaY) {
-    this.hangarDist = THREE.MathUtils.clamp(this.hangarDist + deltaY * 0.008, 10.5, 22.0);
+    if (this.lobbyTab === 'RADAR_OPS' || this.lobbyTab === 'SCRAMBLE') return;
+    this.lerpingPreset = false;
+    this.idleSinceInput = 0;
+    this.hangarDist = THREE.MathUtils.clamp(this.hangarDist + deltaY * 0.008, 7.4, 23.0);
+  }
+
+  setLobbyTab(tab, tentPose = null) {
+    this.lobbyTab = tab;
+    this.scramble.active = false;
+    if (tentPose) {
+      this.tentFocusPose.camPos.copy(tentPose.camPos);
+      this.tentFocusPose.lookAt.copy(tentPose.lookAt);
+    }
+
+    if (tab === 'CUSTOMIZE') {
+      this.targetHangarYaw = 2.08;
+      this.targetHangarPitch = 0.18;
+      this.targetHangarDist = 9.4;
+      this.targetHangarLook.set(0.25, 1.55, -0.15);
+      this.targetLobbyFov = 42;
+      this.lerpingPreset = true;
+      this.idleSinceInput = 0;
+    } else if (tab === 'RADAR_OPS') {
+      this.targetLobbyFov = 44;
+      this.lerpingPreset = true;
+      this.idleSinceInput = 0;
+    } else {
+      this.lobbyTab = 'HANGAR';
+      this.targetHangarYaw = 2.35;
+      this.targetHangarPitch = 0.21;
+      this.targetHangarDist = 13.6;
+      this.targetHangarLook.set(0, 1.5, 0);
+      this.targetLobbyFov = 46;
+      this.lerpingPreset = true;
+      this.idleSinceInput = 1.5;
+    }
+  }
+
+  startLobbyScramble(onDone) {
+    this.mode = 'HANGAR_ORBIT';
+    this.lobbyTab = 'SCRAMBLE';
+    const sc = this.scramble;
+    sc.active = true;
+    sc.elapsed = 0;
+    sc.startPos.copy(this.camera.position);
+    sc.startLook.copy(this.currentLook);
+    sc.endPos.set(-3.2, 4.4, -24);
+    sc.endLook.set(2, 12, -145);
+    sc.onDone = onDone;
   }
 
   setTentParallax(nx, ny) {
@@ -78,7 +153,8 @@ export class CameraRig {
   setMode(mode) {
     this.mode = mode;
     if (mode === 'HANGAR_ORBIT') {
-      this.camera.fov = 46;
+      this.scramble.active = false;
+      this.camera.fov = this.targetLobbyFov || 46;
       this.camera.updateProjectionMatrix();
     } else if (mode === 'RADAR_VIEW') {
       this.camera.fov = 45;
@@ -120,10 +196,75 @@ export class CameraRig {
 
   update(dt, elapsed, { aircraft, isDraggingHangar }) {
     if (this.mode === 'HANGAR_ORBIT') {
-      // Gentle continuous orbit around the parked aircraft ONLY when user is not dragging
-      if (!isDraggingHangar && !this.reducedMotion) {
-        this.hangarYaw += dt * 0.12;
+      if (this.lobbyTab === 'SCRAMBLE' && this.scramble.active) {
+        const sc = this.scramble;
+        sc.elapsed += dt;
+        const t = Math.min(1, sc.elapsed / sc.duration);
+        const k = t * t * (3 - 2 * t);
+        this.camera.position.lerpVectors(sc.startPos, sc.endPos, k);
+        this.currentLook.lerpVectors(sc.startLook, sc.endLook, k);
+        this.camera.fov = THREE.MathUtils.lerp(46, 64, k);
+        this.camera.updateProjectionMatrix();
+        this.camera.lookAt(this.currentLook);
+        if (t >= 1) {
+          sc.active = false;
+          if (sc.onDone) sc.onDone();
+        }
+        return;
       }
+
+      if (Math.abs(this.camera.fov - this.targetLobbyFov) > 0.05) {
+        this.camera.fov = THREE.MathUtils.lerp(
+          this.camera.fov,
+          this.targetLobbyFov,
+          Math.min(1, dt * 5.5)
+        );
+        this.camera.updateProjectionMatrix();
+      }
+
+      if (this.lobbyTab === 'RADAR_OPS') {
+        const swayX = this.reducedMotion ? 0 : this.tentMouseParallax.x * 0.4;
+        const swayY = this.reducedMotion ? 0 : this.tentMouseParallax.y * 0.22;
+        this._desiredPos.set(
+          this.tentFocusPose.camPos.x + swayX,
+          this.tentFocusPose.camPos.y - swayY,
+          this.tentFocusPose.camPos.z
+        );
+        this.camera.position.lerp(this._desiredPos, Math.min(1, dt * 5.2));
+        this.currentLook.lerp(this.tentFocusPose.lookAt, Math.min(1, dt * 6.0));
+        this.camera.lookAt(this.currentLook);
+        return;
+      }
+
+      if (this.lerpingPreset) {
+        const k = Math.min(1, dt * 5.0);
+        let diff = this.targetHangarYaw - this.hangarYaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.hangarYaw += diff * k;
+        this.hangarPitch = THREE.MathUtils.lerp(this.hangarPitch, this.targetHangarPitch, k);
+        this.hangarDist = THREE.MathUtils.lerp(this.hangarDist, this.targetHangarDist, k);
+        this.hangarTarget.lerp(this.targetHangarLook, k);
+        if (
+          Math.abs(diff) < 0.008 &&
+          Math.abs(this.hangarDist - this.targetHangarDist) < 0.05
+        ) {
+          this.lerpingPreset = false;
+        }
+      }
+
+      if (isDraggingHangar) {
+        this.idleSinceInput = 0;
+      } else {
+        this.idleSinceInput += dt;
+        // Resume gentle orbital drift smoothly after 4 seconds of no user input
+        if (this.idleSinceInput >= 4.0 && !this.reducedMotion) {
+          const driftRamp = Math.min(1, (this.idleSinceInput - 4.0) / 1.5);
+          const rate = this.lobbyTab === 'CUSTOMIZE' ? 0.055 : 0.11;
+          this.hangarYaw += dt * rate * driftRamp;
+        }
+      }
+
       const x =
         this.hangarTarget.x +
         Math.sin(this.hangarYaw) * Math.cos(this.hangarPitch) * this.hangarDist;
@@ -132,7 +273,7 @@ export class CameraRig {
         this.hangarTarget.z +
         Math.cos(this.hangarYaw) * Math.cos(this.hangarPitch) * this.hangarDist;
 
-      this._desiredPos.set(x, Math.max(2.0, y), z);
+      this._desiredPos.set(x, Math.max(1.8, y), z);
       this.camera.position.lerp(this._desiredPos, Math.min(1, dt * 8));
       this.currentLook.lerp(this.hangarTarget, Math.min(1, dt * 8));
       this.camera.lookAt(this.currentLook);

@@ -6,6 +6,8 @@
 import * as THREE from 'three';
 import { AIRCRAFT_CATALOG, FLIGHT } from '../config.js';
 import { createHistoricalModel } from '../core/assets.js';
+import { progression } from '../core/progression.js';
+import { applyAircraftLivery } from '../lobby/LobbyAssets.js';
 import { getTerrainHeight } from '../world/terrain.js';
 import { eventBus } from '../core/eventBus.js';
 
@@ -55,7 +57,10 @@ export class PlayerAircraft {
     this.hp = stats.maxHp;
 
     const spec = AIRCRAFT_CATALOG[aircraftId] || AIRCRAFT_CATALOG.bf109_g14;
-    if (this.aircraftId === spec.id && this.activeMesh) return;
+    if (this.aircraftId === spec.id && this.activeMesh) {
+      applyAircraftLivery(this.activeMesh, progression.getCustomization());
+      return;
+    }
 
     this.aircraftId = spec.id;
     const seq = ++this.loadSeq;
@@ -66,6 +71,7 @@ export class PlayerAircraft {
       this.visualPivot.remove(this.activeMesh);
     }
     this.activeMesh = model;
+    applyAircraftLivery(this.activeMesh, progression.getCustomization());
     this.visualPivot.add(this.activeMesh);
   }
 

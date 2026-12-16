@@ -45,7 +45,7 @@ function renderNodeCard(node, freeRp) {
   `;
 }
 
-function renderResearchModal(activeTab = 'mods') {
+export function renderResearchModal(activeTab = 'mods') {
   const snap = progression.getSnapshot();
   const craft = snap.selectedAircraft;
 
@@ -408,7 +408,7 @@ export function renderRadarRoomScreen(
   bindRpModalEvents(uiRoot, handlers);
 }
 
-function bindRpModalEvents(uiRoot, handlers) {
+export function bindRpModalEvents(uiRoot, handlers) {
   uiRoot.querySelector('#btn-close-rp')?.addEventListener('click', () => handlers.onToggleRpModal(false));
   uiRoot.querySelector('#rp-modal')?.addEventListener('click', (e) => {
     if (e.target.id === 'rp-modal') handlers.onToggleRpModal(false);

@@ -15,6 +15,16 @@ function createDefaultSave() {
     missionsCompleted: 0,
     progress: {},
     unlocked: {},
+    customization: {
+      schemeId: 'standard',
+      tailBand: false,
+      wingEmblem: false,
+    },
+    dailyStats: {
+      targetsDestroyed: 0,
+      sortiesCompleted: 0,
+      paintCustomized: false,
+    },
   };
 }
 
@@ -29,11 +39,14 @@ export class ProgressionManager {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) return createDefaultSave();
       const parsed = JSON.parse(raw);
+      const defaults = createDefaultSave();
       return {
-        ...createDefaultSave(),
+        ...defaults,
         ...parsed,
         progress: { ...(parsed.progress || {}) },
         unlocked: { ...(parsed.unlocked || {}) },
+        customization: { ...defaults.customization, ...(parsed.customization || {}) },
+        dailyStats: { ...defaults.dailyStats, ...(parsed.dailyStats || {}) },
       };
     } catch {
       return createDefaultSave();
@@ -98,6 +111,7 @@ export class ProgressionManager {
     this.state.totalRpEarned += earnedRp;
     if (completedMission) {
       this.state.missionsCompleted += 1;
+      this.state.dailyStats.sortiesCompleted = (this.state.dailyStats.sortiesCompleted || 0) + 1;
     }
 
     this.ensureValidActiveResearch();
@@ -235,6 +249,62 @@ export class ProgressionManager {
     }
 
     return stats;
+  }
+
+  getCustomization() {
+    return {
+      schemeId: this.state.customization?.schemeId || 'standard',
+      tailBand: Boolean(this.state.customization?.tailBand),
+      wingEmblem: Boolean(this.state.customization?.wingEmblem),
+    };
+  }
+
+  setCustomization(partial) {
+    const next = { ...this.getCustomization(), ...partial };
+    this.state.customization = next;
+    if (next.schemeId !== 'standard' || next.tailBand || next.wingEmblem) {
+      this.state.dailyStats.paintCustomized = true;
+    }
+    this.save();
+    return next;
+  }
+
+  recordTargetDestroyed() {
+    this.state.dailyStats.targetsDestroyed = (this.state.dailyStats.targetsDestroyed || 0) + 1;
+    this.save();
+  }
+
+  getDailyObjectives() {
+    const ds = this.state.dailyStats || {};
+    const kills = Math.min(3, ds.targetsDestroyed || 0);
+    const sorties = Math.min(1, ds.sortiesCompleted || 0);
+    const painted = ds.paintCustomized ? 1 : 0;
+    return [
+      {
+        id: 'daily_kills',
+        title: 'Destroy 3 Hostile Targets',
+        current: kills,
+        target: 3,
+        done: kills >= 3,
+        rewardLabel: '+120 RP',
+      },
+      {
+        id: 'daily_sortie',
+        title: 'Complete 1 Combat Sortie',
+        current: sorties,
+        target: 1,
+        done: sorties >= 1,
+        rewardLabel: '+90 RP',
+      },
+      {
+        id: 'daily_paint',
+        title: 'Inspect Field Paint Scheme',
+        current: painted,
+        target: 1,
+        done: painted >= 1,
+        rewardLabel: '+40 RP',
+      },
+    ];
   }
 
   getSnapshot() {

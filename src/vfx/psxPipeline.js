@@ -97,11 +97,55 @@ const POST_VERTEX_SHADER = /* glsl */ `
   }
 `;
 
+const BLOOM_EXTRACT_H_SHADER = /* glsl */ `
+  uniform sampler2D tDiffuse;
+  uniform vec2 uTexelSize;
+  uniform float uThreshold;
+  varying vec2 vUv;
+
+  vec3 sampleBright(vec2 uv) {
+    vec3 c = texture2D(tDiffuse, uv).rgb;
+    float lum = max(c.r, max(c.g, c.b));
+    float soft = clamp((lum - uThreshold + 0.18) / 0.36, 0.0, 1.0);
+    float contrib = max(lum - uThreshold, 0.0) + soft * soft * 0.08;
+    return lum > 0.001 ? c * (contrib / lum) : vec3(0.0);
+  }
+
+  void main() {
+    vec2 stepUv = vec2(uTexelSize.x * 2.2, 0.0);
+    vec3 sum = sampleBright(vUv) * 0.28;
+    sum += sampleBright(vUv - stepUv) * 0.21;
+    sum += sampleBright(vUv + stepUv) * 0.21;
+    sum += sampleBright(vUv - stepUv * 2.0) * 0.15;
+    sum += sampleBright(vUv + stepUv * 2.0) * 0.15;
+    gl_FragColor = vec4(sum, 1.0);
+  }
+`;
+
+const BLOOM_BLUR_V_SHADER = /* glsl */ `
+  uniform sampler2D tDiffuse;
+  uniform vec2 uTexelSize;
+  varying vec2 vUv;
+
+  void main() {
+    vec2 stepUv = vec2(0.0, uTexelSize.y * 2.2);
+    vec3 sum = texture2D(tDiffuse, vUv).rgb * 0.28;
+    sum += texture2D(tDiffuse, vUv - stepUv).rgb * 0.21;
+    sum += texture2D(tDiffuse, vUv + stepUv).rgb * 0.21;
+    sum += texture2D(tDiffuse, vUv - stepUv * 2.0).rgb * 0.15;
+    sum += texture2D(tDiffuse, vUv + stepUv * 2.0).rgb * 0.15;
+    gl_FragColor = vec4(sum, 1.0);
+  }
+`;
+
 const POST_FRAGMENT_SHADER = /* glsl */ `
   uniform sampler2D tDiffuse;
+  uniform sampler2D tBloom;
   uniform vec2 uLowRes;
   uniform float uColorSteps;
   uniform float uDitherStrength;
+  uniform float uBloomStrength;
+  uniform float uApplyPsx;
   varying vec2 vUv;
 
   float bayer4x4(vec2 p) {
@@ -127,16 +171,18 @@ const POST_FRAGMENT_SHADER = /* glsl */ `
   }
 
   void main() {
-    gl_FragColor = texture2D(tDiffuse, vUv);
+    vec3 hdr = texture2D(tDiffuse, vUv).rgb + texture2D(tBloom, vUv).rgb * uBloomStrength;
+    gl_FragColor = vec4(hdr, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
 
-    vec2 px = floor(vUv * uLowRes);
-    float bayer = bayer4x4(px);
-
     vec3 col = gl_FragColor.rgb;
-    col = clamp(col + (bayer * uDitherStrength) / uColorSteps, 0.0, 1.0);
-    col = floor(col * uColorSteps + 0.5) / uColorSteps;
+    if (uApplyPsx > 0.5) {
+      vec2 px = floor(vUv * uLowRes);
+      float bayer = bayer4x4(px);
+      col = clamp(col + (bayer * uDitherStrength) / uColorSteps, 0.0, 1.0);
+      col = floor(col * uColorSteps + 0.5) / uColorSteps;
+    }
 
     // Gentle cinematic edge framing without scanlines
     vec2 vigUv = vUv - 0.5;
@@ -153,6 +199,7 @@ export class PsxRenderPipeline {
     this.modeKey = 'ps1_450p';
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.jitterEnabled = !this.reducedMotion;
+    this.bloomStrength = 0.34;
 
     this.width = window.innerWidth;
     this.height = window.innerHeight;
@@ -168,13 +215,80 @@ export class PsxRenderPipeline {
       depthBuffer: true,
     });
 
-    this.postScene = new THREE.Scene();
+    this.hdTarget = new THREE.WebGLRenderTarget(this.width, this.height, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      generateMipmaps: false,
+      type: rtType,
+      depthBuffer: true,
+    });
+
+    this.bloomTargetA = new THREE.WebGLRenderTarget(180, 112, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      generateMipmaps: false,
+      type: rtType,
+      depthBuffer: false,
+    });
+    this.bloomTargetB = new THREE.WebGLRenderTarget(180, 112, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      generateMipmaps: false,
+      type: rtType,
+      depthBuffer: false,
+    });
+
     this.postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const quadGeo = new THREE.PlaneGeometry(2, 2);
+
+    this.bloomExtractScene = new THREE.Scene();
+    this.bloomExtractUniforms = {
+      tDiffuse: { value: this.psxTarget.texture },
+      uTexelSize: { value: new THREE.Vector2(1 / 180, 1 / 112) },
+      uThreshold: { value: 0.98 },
+    };
+    this.bloomExtractScene.add(
+      new THREE.Mesh(
+        quadGeo,
+        new THREE.ShaderMaterial({
+          vertexShader: POST_VERTEX_SHADER,
+          fragmentShader: BLOOM_EXTRACT_H_SHADER,
+          uniforms: this.bloomExtractUniforms,
+          depthTest: false,
+          depthWrite: false,
+          toneMapped: false,
+        })
+      )
+    );
+
+    this.bloomBlurScene = new THREE.Scene();
+    this.bloomBlurUniforms = {
+      tDiffuse: { value: this.bloomTargetA.texture },
+      uTexelSize: { value: new THREE.Vector2(1 / 180, 1 / 112) },
+    };
+    this.bloomBlurScene.add(
+      new THREE.Mesh(
+        quadGeo,
+        new THREE.ShaderMaterial({
+          vertexShader: POST_VERTEX_SHADER,
+          fragmentShader: BLOOM_BLUR_V_SHADER,
+          uniforms: this.bloomBlurUniforms,
+          depthTest: false,
+          depthWrite: false,
+          toneMapped: false,
+        })
+      )
+    );
+
+    this.postScene = new THREE.Scene();
     this.postUniforms = {
       tDiffuse: { value: this.psxTarget.texture },
+      tBloom: { value: this.bloomTargetB.texture },
       uLowRes: { value: new THREE.Vector2(this.lowWidth, this.lowHeight) },
-      uColorSteps: { value: PSX_PRESETS.ps1_cinematic.colorSteps },
-      uDitherStrength: { value: PSX_PRESETS.ps1_cinematic.ditherStrength },
+      uColorSteps: { value: PSX_PRESETS.ps1_450p.colorSteps },
+      uDitherStrength: { value: PSX_PRESETS.ps1_450p.ditherStrength },
+      uBloomStrength: { value: this.bloomStrength },
+      uApplyPsx: { value: 1.0 },
     };
 
     const quadMat = new THREE.ShaderMaterial({
@@ -185,21 +299,23 @@ export class PsxRenderPipeline {
       depthWrite: false,
       toneMapped: true,
     });
-    this.postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), quadMat);
+    this.postQuad = new THREE.Mesh(quadGeo, quadMat);
     this.postScene.add(this.postQuad);
-
-    // Initialize shader uniforms with ps1_450p defaults before _applyPreset()
-    this.postUniforms.uColorSteps.value = PSX_PRESETS.ps1_450p.colorSteps;
-    this.postUniforms.uDitherStrength.value = PSX_PRESETS.ps1_450p.ditherStrength;
 
     this._applyPreset();
     this.resize(this.width, this.height);
+  }
+
+  setBloomStrength(strength) {
+    this.bloomStrength = Math.max(0, Math.min(0.85, strength));
+    this.postUniforms.uBloomStrength.value = this.bloomStrength;
   }
 
   _applyPreset() {
     const preset = PSX_PRESETS[this.modeKey] || PSX_PRESETS.ps1_450p;
     this.postUniforms.uColorSteps.value = preset.colorSteps;
     this.postUniforms.uDitherStrength.value = preset.ditherStrength;
+    this.postUniforms.uApplyPsx.value = this.modeKey === 'modern_hd' ? 0.0 : 1.0;
     const activeJitter =
       this.modeKey !== 'modern_hd' && this.jitterEnabled && !this.reducedMotion ? 1.0 : 0.0;
     PSX_SHARED_UNIFORMS.uPsxJitter.value = activeJitter;
@@ -236,8 +352,21 @@ export class PsxRenderPipeline {
     if (this.modeKey === 'modern_hd') {
       const isMobile =
         window.matchMedia('(pointer: coarse)').matches || this.width < 860;
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.0 : 1.5));
+      const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.0 : 1.5);
+      this.renderer.setPixelRatio(dpr);
       this.renderer.setSize(this.width, this.height);
+
+      const hdW = Math.max(160, Math.round(this.width * dpr));
+      const hdH = Math.max(90, Math.round(this.height * dpr));
+      this.hdTarget.setSize(hdW, hdH);
+      const bw = Math.max(96, Math.round(hdW * 0.25));
+      const bh = Math.max(64, Math.round(hdH * 0.25));
+      this.bloomTargetA.setSize(bw, bh);
+      this.bloomTargetB.setSize(bw, bh);
+      this.bloomExtractUniforms.uTexelSize.value.set(1 / bw, 1 / bh);
+      this.bloomBlurUniforms.uTexelSize.value.set(1 / bw, 1 / bh);
+      this.bloomExtractUniforms.tDiffuse.value = this.hdTarget.texture;
+      this.postUniforms.tDiffuse.value = this.hdTarget.texture;
       PSX_SHARED_UNIFORMS.uPsxJitter.value = 0.0;
       return;
     }
@@ -252,6 +381,15 @@ export class PsxRenderPipeline {
     this.lowHeight = lowH;
 
     this.psxTarget.setSize(lowW, lowH);
+    const bw = Math.max(80, Math.round(lowW * 0.35));
+    const bh = Math.max(60, Math.round(lowH * 0.35));
+    this.bloomTargetA.setSize(bw, bh);
+    this.bloomTargetB.setSize(bw, bh);
+    this.bloomExtractUniforms.uTexelSize.value.set(1 / bw, 1 / bh);
+    this.bloomBlurUniforms.uTexelSize.value.set(1 / bw, 1 / bh);
+    this.bloomExtractUniforms.tDiffuse.value = this.psxTarget.texture;
+    this.postUniforms.tDiffuse.value = this.psxTarget.texture;
+
     this.postUniforms.uLowRes.value.set(lowW, lowH);
     PSX_SHARED_UNIFORMS.uPsxSnapRes.value.set(
       Math.max(120, Math.round(lowW * preset.snapScale)),
@@ -261,15 +399,19 @@ export class PsxRenderPipeline {
   }
 
   render(scene, camera) {
-    if (this.modeKey === 'modern_hd') {
-      this.renderer.setRenderTarget(null);
-      this.renderer.render(scene, camera);
-      return;
-    }
+    const activeTarget = this.modeKey === 'modern_hd' ? this.hdTarget : this.psxTarget;
 
-    this.renderer.setRenderTarget(this.psxTarget);
+    this.renderer.setRenderTarget(activeTarget);
     this.renderer.clear();
     this.renderer.render(scene, camera);
+
+    if (this.bloomStrength > 0.01) {
+      this.renderer.setRenderTarget(this.bloomTargetA);
+      this.renderer.render(this.bloomExtractScene, this.postCam);
+
+      this.renderer.setRenderTarget(this.bloomTargetB);
+      this.renderer.render(this.bloomBlurScene, this.postCam);
+    }
 
     this.renderer.setRenderTarget(null);
     this.renderer.render(this.postScene, this.postCam);

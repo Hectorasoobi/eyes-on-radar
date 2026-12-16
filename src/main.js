@@ -10,7 +10,8 @@ import { preloadAllModels } from './core/assets.js';
 import { InputManager } from './core/input.js';
 import { createSkyAndOcean } from './world/skyAndOcean.js';
 import { createMainlandWorld } from './world/terrain.js';
-import { createHangarScene } from './hangar/hangarScene.js';
+import { createLobbyScene } from './lobby/LobbyScene.js';
+import { renderLobbyScreen } from './lobby/LobbyUI.js';
 import { createTentMapScene } from './tent/tentMapScene.js';
 import { RadarSystem } from './radar/radarSystem.js';
 import { PlayerAircraft } from './flight/aircraft.js';
@@ -29,7 +30,6 @@ import {
   pulseGtaFlash,
   renderDebriefScreen,
   renderGtaTransitionOverlay,
-  renderHangarScreen,
   renderPauseOverlay,
   renderRadarRoomScreen,
 } from './hud/screens.js';
@@ -69,8 +69,12 @@ const camera = new THREE.PerspectiveCamera(
 // --- Core Subsystems ---
 const skyAndOcean = createSkyAndOcean(scene);
 const mainland = createMainlandWorld(scene);
-const hangar = createHangarScene(scene);
 const radarSystem = new RadarSystem();
+const lobby = createLobbyScene(scene, {
+  skyAndOcean,
+  psxPipeline,
+  radarCanvas: radarSystem.canvas,
+});
 const tentMap = createTentMapScene(scene, radarSystem.canvas);
 
 const input = new InputManager();
@@ -105,9 +109,27 @@ const hud = new CombatHud(uiRoot, {
 
 // --- Application State ---
 let gameState = GAME_STATES.HANGAR;
+let lobbyTab = 'HANGAR';
+let weather = 'sunny';
+let questsOpen = false;
+let mobilePanelOpen = !isMobileDevice;
+let isScrambling = false;
 let rpModalOpen = false;
 let rpModalTab = 'mods';
 let lowGraphics = false;
+
+function applyLobbyFogForWeather(w) {
+  if (w === 'rainy') {
+    hangarFog.color.setHex(0x5b6a78);
+    hangarFog.density = 0.0042;
+  } else if (w === 'snowy') {
+    hangarFog.color.setHex(0xbac8d6);
+    hangarFog.density = 0.0034;
+  } else {
+    hangarFog.color.setHex(0xcfa88d);
+    hangarFog.density = 0.00105;
+  }
+}
 
 // --- Event Bus Wiring ---
 eventBus.on('weapon:bombDropped', () => {
@@ -131,6 +153,7 @@ eventBus.on('weapon:hit', ({ isBomb, target }) => {
 eventBus.on('target:destroyed', () => {
   sound.playExplosion(true);
   cameraRig.addShake(0.65);
+  progression.recordTargetDestroyed();
 });
 eventBus.on('hud:killFeed', (payload) => {
   hud.showKillFeed(payload);
@@ -200,47 +223,92 @@ window.addEventListener('pointermove', (e) => {
     return;
   }
 
-  if (gameState !== GAME_STATES.HANGAR || rpModalOpen) {
-    canvas.style.cursor = gameState === GAME_STATES.PLAYING ? 'crosshair' : 'default';
+  if (gameState === GAME_STATES.HANGAR && !rpModalOpen && !isScrambling) {
+    if (lobbyTab === 'RADAR_OPS') {
+      const nx = (e.clientX / window.innerWidth) * 2 - 1;
+      const ny = (e.clientY / window.innerHeight) * 2 - 1;
+      cameraRig.setTentParallax(nx, ny);
+    }
+
+    if (isDraggingHangar && (lobbyTab === 'HANGAR' || lobbyTab === 'CUSTOMIZE')) {
+      const dx = e.clientX - dragStartX;
+      const dy = e.clientY - dragStartY;
+      if (Math.hypot(dx, dy) > 4) dragMoved = true;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      cameraRig.orbitHangar(dx, dy);
+      return;
+    }
+
+    updatePointerNdc(e);
+    raycaster.setFromCamera(pointerNdc, camera);
+    const hits = raycaster.intersectObject(lobby.tentHitbox, false);
+    const hoveringTent = hits.length > 0;
+    lobby.setTentHover(hoveringTent);
+    canvas.style.cursor = hoveringTent
+      ? 'pointer'
+      : lobbyTab === 'RADAR_OPS'
+        ? 'default'
+        : 'grab';
     return;
   }
 
-  if (isDraggingHangar) {
-    const dx = e.clientX - dragStartX;
-    const dy = e.clientY - dragStartY;
-    if (Math.hypot(dx, dy) > 4) dragMoved = true;
-    dragStartX = e.clientX;
-    dragStartY = e.clientY;
-    cameraRig.orbitHangar(dx, dy);
-    return;
-  }
-
-  updatePointerNdc(e);
-  raycaster.setFromCamera(pointerNdc, camera);
-  const hits = raycaster.intersectObject(hangar.tentHitbox, false);
-  const hoveringTent = hits.length > 0;
-  hangar.setTentHover(hoveringTent);
-  canvas.style.cursor = hoveringTent ? 'pointer' : 'grab';
+  canvas.style.cursor = gameState === GAME_STATES.PLAYING ? 'crosshair' : 'default';
 });
 
 window.addEventListener('pointerup', (e) => {
   if (!isDraggingHangar) return;
   isDraggingHangar = false;
-  if (gameState !== GAME_STATES.HANGAR || rpModalOpen || dragMoved) return;
+  if (gameState !== GAME_STATES.HANGAR || rpModalOpen || dragMoved || isScrambling) return;
 
   updatePointerNdc(e);
   raycaster.setFromCamera(pointerNdc, camera);
-  const hits = raycaster.intersectObject(hangar.tentHitbox, false);
+  const hits = raycaster.intersectObject(lobby.tentHitbox, false);
   if (hits.length > 0) {
     sound.playRadarPing();
-    enterRadarRoom();
+    if (lobbyTab === 'RADAR_OPS') {
+      enterRadarRoom();
+    } else {
+      sharedUiHandlers.onSetLobbyTab('RADAR_OPS');
+    }
   }
 });
+
+let lastPinchDist = 0;
+canvas.addEventListener(
+  'touchstart',
+  (e) => {
+    if (gameState === GAME_STATES.HANGAR && e.touches.length === 2) {
+      lastPinchDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+    }
+  },
+  { passive: true }
+);
+canvas.addEventListener(
+  'touchmove',
+  (e) => {
+    if (gameState === GAME_STATES.HANGAR && !rpModalOpen && e.touches.length === 2) {
+      e.preventDefault();
+      const d = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      if (lastPinchDist > 0) {
+        cameraRig.zoomHangar((lastPinchDist - d) * 3.5);
+      }
+      lastPinchDist = d;
+    }
+  },
+  { passive: false }
+);
 
 canvas.addEventListener(
   'wheel',
   (e) => {
-    if (gameState === GAME_STATES.HANGAR && !rpModalOpen) {
+    if (gameState === GAME_STATES.HANGAR && !rpModalOpen && !isScrambling) {
       e.preventDefault();
       cameraRig.zoomHangar(e.deltaY);
     }
@@ -262,6 +330,37 @@ const sharedUiHandlers = {
     sound.toggleMute();
     refreshCurrentScreen();
   },
+  onSetLobbyTab: (tab) => {
+    sound.unlock();
+    lobbyTab = tab;
+    questsOpen = false;
+    cameraRig.setLobbyTab(tab, lobby.getTentFocusPose());
+    if (tab === 'RADAR_OPS') sound.playRadarPing();
+    refreshCurrentScreen();
+  },
+  onSetWeather: (nextWeather) => {
+    sound.unlock();
+    weather = nextWeather;
+    lobby.setWeather(weather);
+    applyLobbyFogForWeather(weather);
+    refreshCurrentScreen();
+  },
+  onToggleQuests: () => {
+    sound.unlock();
+    questsOpen = !questsOpen;
+    refreshCurrentScreen();
+  },
+  onToggleMobilePanel: () => {
+    sound.unlock();
+    mobilePanelOpen = !mobilePanelOpen;
+    refreshCurrentScreen();
+  },
+  onCustomize: (partial) => {
+    sound.unlock();
+    const updated = progression.setCustomization(partial);
+    lobby.applyCustomization(updated);
+    refreshCurrentScreen();
+  },
   onToggleRpModal: (open, tab = rpModalTab) => {
     sound.unlock();
     rpModalOpen = open;
@@ -269,16 +368,16 @@ const sharedUiHandlers = {
     refreshCurrentScreen();
   },
   onProgressionChanged: () => {
-    hangar.setAircraft(progression.getSelectedAircraft().id);
+    lobby.setAircraft(progression.getSelectedAircraft().id);
     refreshCurrentScreen();
   },
   onSelectAircraft: (id) => {
     sound.unlock();
     progression.selectAircraft(id);
-    hangar.setAircraft(id);
+    lobby.setAircraft(id);
     refreshCurrentScreen();
   },
-  onEnterRadar: () => {
+  onOpenFullRadarRoom: () => {
     sound.unlock();
     sound.playRadarPing();
     enterRadarRoom();
@@ -303,11 +402,46 @@ const sharedUiHandlers = {
     sound.unlock();
     startGtaMissionLaunch(contact);
   },
+  onScramble: () => {
+    if (isScrambling) return;
+    sound.unlock();
+    if (!radarSystem.poweredOn) {
+      radarSystem.togglePower();
+      tentMap.setPowerLed(true);
+    }
+    let contact = radarSystem.getSelectedContact();
+    if (!contact) {
+      const first = radarSystem.getVisibleContacts()[0];
+      if (first) {
+        radarSystem.selectContact(first.id);
+        contact = first;
+      }
+    }
+    if (!contact) return;
+
+    isScrambling = true;
+    questsOpen = false;
+    rpModalOpen = false;
+    sound.playGtaBeat(0);
+    cameraRig.startLobbyScramble(() => {
+      isScrambling = false;
+      startGtaMissionLaunch(contact);
+    });
+  },
 };
 
 function refreshCurrentScreen() {
   if (gameState === GAME_STATES.HANGAR) {
-    renderHangarScreen(uiRoot, sharedUiHandlers, { rpModalOpen, rpTab: rpModalTab });
+    renderLobbyScreen(uiRoot, {
+      lobbyTab,
+      weather,
+      questsOpen,
+      mobilePanelOpen,
+      rpModalOpen,
+      rpTab: rpModalTab,
+      radarSystem,
+      handlers: sharedUiHandlers,
+    });
   } else if (gameState === GAME_STATES.RADAR_ROOM) {
     renderRadarRoomScreen(uiRoot, radarSystem, sharedUiHandlers, {
       rpModalOpen,
@@ -318,6 +452,9 @@ function refreshCurrentScreen() {
 
 function enterHangar() {
   gameState = GAME_STATES.HANGAR;
+  lobbyTab = 'HANGAR';
+  questsOpen = false;
+  isScrambling = false;
   rpModalOpen = false;
   input.setEnabled(false);
   sound.setEngineActive(false);
@@ -326,13 +463,15 @@ function enterHangar() {
 
   tentMap.setVisible(false);
   mainland.setVisible(false);
-  hangar.setVisible(true);
-  skyAndOcean.setAtmosphere('hangar');
+  lobby.setVisible(true);
+  lobby.setWeather(weather);
+  applyLobbyFogForWeather(weather);
   scene.fog = hangarFog;
 
-  hangar.setAircraft(progression.getSelectedAircraft().id);
+  lobby.setAircraft(progression.getSelectedAircraft().id);
+  cameraRig.setLobbyTab('HANGAR', lobby.getTentFocusPose());
   cameraRig.setMode('HANGAR_ORBIT');
-  renderHangarScreen(uiRoot, sharedUiHandlers, { rpModalOpen, rpTab: rpModalTab });
+  refreshCurrentScreen();
 }
 
 function enterRadarRoom() {
@@ -343,7 +482,7 @@ function enterRadarRoom() {
   sound.setEngineActive(false);
 
   scene.fog = null;
-  hangar.setVisible(false);
+  lobby.setVisible(false);
   mainland.setVisible(false);
   tentMap.setVisible(true);
   tentMap.setPowerLed(radarSystem.poweredOn);
@@ -367,7 +506,7 @@ async function startGtaMissionLaunch(contact) {
   input.setEnabled(false);
 
   tentMap.setVisible(false);
-  hangar.setVisible(false);
+  lobby.setVisible(false);
   mainland.setVisible(true);
   skyAndOcean.setAtmosphere('combat');
   scene.fog = combatFog;
@@ -470,18 +609,18 @@ const tentProjVec = new THREE.Vector3();
 function updateHangarTentTag() {
   const tag = uiRoot.querySelector('#tent-3d-tag');
   if (!tag) return;
-  if (rpModalOpen) {
+  if (rpModalOpen || isScrambling) {
     tag.style.display = 'none';
     return;
   }
 
-  hangar.getTentWorldPosition(tentProjVec);
+  lobby.getTentWorldPosition(tentProjVec);
   tentProjVec.project(camera);
   if (tentProjVec.z > 1) {
     tag.style.display = 'none';
     return;
   }
-  const minTop = window.innerWidth <= 900 ? 156 : 82;
+  const minTop = window.innerWidth <= 900 ? 136 : 82;
   const sx = Math.max(96, Math.min(window.innerWidth - 96, (tentProjVec.x * 0.5 + 0.5) * window.innerWidth));
   const sy = Math.max(minTop, Math.min(window.innerHeight - 130, (-tentProjVec.y * 0.5 + 0.5) * window.innerHeight));
   tag.style.display = 'inline-flex';
@@ -510,9 +649,10 @@ function animate() {
   elapsed += dt;
 
   const radarBonuses = progression.getRadarBonuses();
-  hangar.update(dt, elapsed, radarBonuses.sweepMult);
+  lobby.update(dt, elapsed, radarBonuses.sweepMult);
 
   if (gameState === GAME_STATES.HANGAR) {
+    radarSystem.update(dt * 0.45);
     cameraRig.update(dt, elapsed, { aircraft: null, isDraggingHangar });
     updateHangarTentTag();
   } else if (gameState === GAME_STATES.RADAR_ROOM) {
