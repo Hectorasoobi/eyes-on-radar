@@ -8,6 +8,10 @@
 import * as THREE from 'three';
 import { getTerrainHeight } from '../world/terrain.js';
 
+const UP_AXIS = new THREE.Vector3(0, 1, 0);
+const RIGHT_AXIS = new THREE.Vector3(1, 0, 0);
+const FWD_AXIS = new THREE.Vector3(0, 0, 1);
+
 function easeOutExpo(t) {
   return t >= 1 ? 1 : 1 - Math.pow(2, -10 * t);
 }
@@ -71,8 +75,13 @@ export class CameraRig {
     };
 
     this.shakeTrauma = 0;
+    this.dirShakeX = 0;
+    this.dirShakeY = 0;
     this.currentLook = new THREE.Vector3();
     this.camRollLag = 0;
+    this.flightView = 'CHASE'; // 'CHASE' | 'GUNSIGHT'
+    this.freeLookYaw = 0;
+    this.freeLookPitch = 0;
     this.victoryAngle = 0;
     this.crashSite = new THREE.Vector3();
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -82,11 +91,42 @@ export class CameraRig {
     this._desiredLook = new THREE.Vector3();
     this._offset = new THREE.Vector3();
     this._sampleVec = new THREE.Vector3();
+    this._qBank = new THREE.Quaternion();
+    this._qTail = new THREE.Quaternion();
+    this._qFull = new THREE.Quaternion();
+    this._qFreeYaw = new THREE.Quaternion();
+    this._qFreePitch = new THREE.Quaternion();
   }
 
   addShake(amount) {
     if (this.reducedMotion || this.lowGraphics) return;
     this.shakeTrauma = Math.min(1.0, this.shakeTrauma + amount);
+  }
+
+  addDirectionalShake(amount, dirX = 0, dirY = 0) {
+    if (this.reducedMotion || this.lowGraphics) return;
+    this.addShake(amount);
+    this.dirShakeX = THREE.MathUtils.clamp(this.dirShakeX + dirX * amount * 1.4, -1.6, 1.6);
+    this.dirShakeY = THREE.MathUtils.clamp(this.dirShakeY + dirY * amount * 1.4, -1.6, 1.6);
+  }
+
+  cycleFlightView() {
+    this.flightView = this.flightView === 'CHASE' ? 'GUNSIGHT' : 'CHASE';
+    this.freeLookYaw = 0;
+    this.freeLookPitch = 0;
+    return this.flightView;
+  }
+
+  resetFlightView() {
+    this.flightView = 'CHASE';
+    this.freeLookYaw = 0;
+    this.freeLookPitch = 0;
+    this.dirShakeX = 0;
+    this.dirShakeY = 0;
+    if (Math.abs(this.camera.near - 0.8) > 0.01) {
+      this.camera.near = 0.8;
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   orbitHangar(dx, dy) {
@@ -162,6 +202,12 @@ export class CameraRig {
 
   setMode(mode) {
     this.mode = mode;
+    if (mode !== 'CHASE_CAM') {
+      if (Math.abs(this.camera.near - 0.8) > 0.01) {
+        this.camera.near = 0.8;
+        this.camera.updateProjectionMatrix();
+      }
+    }
     if (mode === 'HANGAR_ORBIT') {
       this.scramble.active = false;
       this.camera.fov = this.targetLobbyFov || 46;
@@ -203,7 +249,11 @@ export class CameraRig {
     g.midStepPos.set(pPos.x - pForward.x * 42, pPos.y + 38, pPos.z - pForward.z * 42);
   }
 
-  update(dt, elapsed, { aircraft, isDraggingHangar }) {
+  update(
+    dt,
+    elapsed,
+    { aircraft, isDraggingHangar, freeLookActive = false, freeLookDeltaX = 0, freeLookDeltaY = 0 }
+  ) {
     if (this.mode === 'HANGAR_ORBIT') {
       if (this.lobbyTab === 'SCRAMBLE' && this.scramble.active) {
         const sc = this.scramble;
@@ -356,8 +406,84 @@ export class CameraRig {
     if (this.mode === 'CHASE_CAM' && aircraft) {
       const pPos = aircraft.root.position;
       const pQuat = aircraft.root.quaternion;
-
       const speedFrac = THREE.MathUtils.clamp((aircraft.iasKmh - 140) / 380, 0, 1);
+
+      // [C] Free Look around aircraft (without altering flight heading) & smooth snap-back on release
+      if (freeLookActive) {
+        const yawLimit = this.flightView === 'GUNSIGHT' ? 1.95 : 2.85;
+        this.freeLookYaw = THREE.MathUtils.clamp(
+          this.freeLookYaw - freeLookDeltaX * 0.0055,
+          -yawLimit,
+          yawLimit
+        );
+        this.freeLookPitch = THREE.MathUtils.clamp(
+          this.freeLookPitch - freeLookDeltaY * 0.0045,
+          -0.55,
+          0.95
+        );
+      } else {
+        const snapK = Math.exp(-dt * 8.5);
+        this.freeLookYaw *= snapK;
+        this.freeLookPitch *= snapK;
+      }
+
+      // Decay directional flak shake
+      this.dirShakeX *= Math.exp(-dt * 12);
+      this.dirShakeY *= Math.exp(-dt * 12);
+
+      // Subtle tarmac suspension vibration strictly while wheels bear weight (vanishes at liftoff!)
+      const wheelWeight = aircraft.onGround ? Math.max(0, 1 - (aircraft.liftProgress || 0)) : 0;
+      const rwyVib =
+        aircraft.onGround && aircraft.iasKmh > 12 && !this.reducedMotion
+          ? Math.sin(elapsed * 44) * 0.024 * Math.min(1, aircraft.iasKmh / 140) * wheelWeight
+          : 0;
+
+      // 1. 1st-Person Nose / 1940s Reflector Gunsight View ([V] toggle)
+      if (this.flightView === 'GUNSIGHT') {
+        const targetFov = aircraft.isBoosting ? 54 : 49 + speedFrac * 3;
+        if (Math.abs(this.camera.fov - targetFov) > 0.05 || Math.abs(this.camera.near - 0.35) > 0.01) {
+          this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 6.0));
+          this.camera.near = 0.35;
+          this.camera.updateProjectionMatrix();
+        }
+
+        this._qBank.setFromAxisAngle(FWD_AXIS, aircraft.bank);
+        this._qFull.copy(pQuat).multiply(this._qBank);
+        if (aircraft.onGround && aircraft.runwayTailPitch) {
+          this._qTail.setFromAxisAngle(RIGHT_AXIS, aircraft.runwayTailPitch);
+          this._qFull.multiply(this._qTail);
+        }
+
+        this._offset.copy(aircraft.cockpitCamLocal).applyQuaternion(this._qFull);
+        this.camera.position.copy(pPos).add(this._offset);
+        this.camera.position.y += rwyVib * 0.55;
+
+        if (this.shakeTrauma > 0.001 || Math.abs(this.dirShakeX) > 0.002) {
+          const shake = this.shakeTrauma * this.shakeTrauma * 0.28;
+          this.camera.position.x += Math.sin(elapsed * 57) * shake + this.dirShakeX * 0.14;
+          this.camera.position.y += Math.cos(elapsed * 63) * shake + this.dirShakeY * 0.14;
+          this.shakeTrauma = Math.max(0, this.shakeTrauma - dt * 1.9);
+        }
+
+        const camFloor = Math.max(0, getTerrainHeight(this.camera.position.x, this.camera.position.z)) + 1.4;
+        if (this.camera.position.y < camFloor) {
+          this.camera.position.y = camFloor;
+        }
+
+        this.camera.quaternion.copy(this._qFull);
+        if (Math.abs(this.freeLookYaw) > 0.001 || Math.abs(this.freeLookPitch) > 0.001) {
+          this._qFreeYaw.setFromAxisAngle(UP_AXIS, this.freeLookYaw);
+          this._qFreePitch.setFromAxisAngle(RIGHT_AXIS, this.freeLookPitch);
+          this.camera.quaternion.multiply(this._qFreeYaw).multiply(this._qFreePitch);
+        }
+        return;
+      }
+
+      // 2. Default 3rd-Person Chase Camera
+      if (Math.abs(this.camera.near - 0.8) > 0.01) {
+        this.camera.near = 0.8;
+        this.camera.updateProjectionMatrix();
+      }
       const targetFov = aircraft.isBoosting ? 66 : aircraft.isBraking ? 52 : 55 + speedFrac * 6;
       if (Math.abs(this.camera.fov - targetFov) > 0.05) {
         this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 3.5));
@@ -367,7 +493,13 @@ export class CameraRig {
       this.camRollLag = THREE.MathUtils.lerp(this.camRollLag, aircraft.bank * 0.18, Math.min(1, dt * 3.1));
       const backDist = aircraft.onGround ? 14.8 : aircraft.isBoosting ? 17.6 : 15.4 + speedFrac * 1.4;
       const upHeight = aircraft.onGround ? 3.8 : 4.7;
-      this._offset.set(0, upHeight, backDist).applyQuaternion(pQuat);
+      this._offset.set(0, upHeight, backDist);
+      if (Math.abs(this.freeLookYaw) > 0.001 || Math.abs(this.freeLookPitch) > 0.001) {
+        this._qFreeYaw.setFromAxisAngle(UP_AXIS, this.freeLookYaw);
+        this._qFreePitch.setFromAxisAngle(RIGHT_AXIS, -this.freeLookPitch);
+        this._offset.applyQuaternion(this._qFreeYaw).applyQuaternion(this._qFreePitch);
+      }
+      this._offset.applyQuaternion(pQuat);
       this._desiredPos.copy(pPos).add(this._offset);
 
       // Sightline occlusion pull-in & terrain clearance across 3 samples
@@ -376,7 +508,6 @@ export class CameraRig {
         const hFloor = Math.max(0, getTerrainHeight(this._sampleVec.x, this._sampleVec.z)) + 2.5;
         if (this._sampleVec.y < hFloor) {
           if (sFrac < 0.99) {
-            // Lift/pull camera clear above intervening ridge
             this._desiredPos.lerpVectors(pPos, this._desiredPos, Math.max(0.45, sFrac));
           }
           this._desiredPos.y = Math.max(this._desiredPos.y, hFloor + (1 - sFrac) * 2.0);
@@ -391,16 +522,22 @@ export class CameraRig {
         this._desiredPos.y = minCamY;
       }
 
-      this.camera.position.lerp(this._desiredPos, Math.min(1, dt * 5.2));
+      const posLerp = freeLookActive ? 14.0 : 5.2;
+      this.camera.position.lerp(this._desiredPos, Math.min(1, dt * posLerp));
+      this.camera.position.y += rwyVib;
 
       const forward = aircraft.getForward(new THREE.Vector3());
-      this._desiredLook.copy(pPos).addScaledVector(forward, 42).add(new THREE.Vector3(0, 1.0, 0));
-      this.currentLook.lerp(this._desiredLook, Math.min(1, dt * 7.2));
+      const lookLen = freeLookActive ? 8.0 : 42.0;
+      this._desiredLook.copy(pPos).addScaledVector(forward, lookLen).add(new THREE.Vector3(0, 1.0, 0));
+      if (freeLookActive) {
+        this._desiredLook.copy(pPos).add(new THREE.Vector3(0, 1.4, 0));
+      }
+      this.currentLook.lerp(this._desiredLook, Math.min(1, dt * (freeLookActive ? 14.0 : 7.2)));
 
-      if (this.shakeTrauma > 0.001) {
+      if (this.shakeTrauma > 0.001 || Math.abs(this.dirShakeX) > 0.002) {
         const shake = this.shakeTrauma * this.shakeTrauma * 1.4;
-        this.camera.position.x += Math.sin(elapsed * 57) * shake;
-        this.camera.position.y += Math.cos(elapsed * 63) * shake;
+        this.camera.position.x += Math.sin(elapsed * 57) * shake + this.dirShakeX * 0.65;
+        this.camera.position.y += Math.cos(elapsed * 63) * shake + this.dirShakeY * 0.65;
         this.shakeTrauma = Math.max(0, this.shakeTrauma - dt * 1.9);
       }
 
@@ -411,7 +548,7 @@ export class CameraRig {
       }
 
       this.camera.lookAt(this.currentLook);
-      if (!aircraft.onGround) {
+      if (!aircraft.onGround && !freeLookActive) {
         this.camera.rotateZ(this.camRollLag);
       }
       return;

@@ -99,6 +99,10 @@ export class SoundEngine {
     this.smoothStallVol = 0;
     this.smoothRollVol = 0;
 
+    // Web Audio Mastering Chain (low-shelf warmth, presence, G-LOC filter, soft compressor)
+    this.masterWired = false;
+    this.gLocFilter = null;
+
     // Preload core shared SFX immediately
     [
       'gun_mg.mp3',
@@ -133,10 +137,58 @@ export class SoundEngine {
     return howl;
   }
 
+  _ensureMasteringChain() {
+    if (this.masterWired || !Howler.ctx || !Howler.masterGain) return;
+    try {
+      const ctx = Howler.ctx;
+      const lowShelf = ctx.createBiquadFilter();
+      lowShelf.type = 'lowshelf';
+      lowShelf.frequency.value = 145;
+      lowShelf.gain.value = 4.2;
+
+      const presencePeak = ctx.createBiquadFilter();
+      presencePeak.type = 'peaking';
+      presencePeak.frequency.value = 2400;
+      presencePeak.Q.value = 0.9;
+      presencePeak.gain.value = 1.5;
+
+      const gLocFilter = ctx.createBiquadFilter();
+      gLocFilter.type = 'lowpass';
+      gLocFilter.frequency.value = 18000;
+      gLocFilter.Q.value = 0.7;
+
+      const compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.value = -14;
+      compressor.knee.value = 18;
+      compressor.ratio.value = 3.5;
+      compressor.attack.value = 0.004;
+      compressor.release.value = 0.16;
+
+      Howler.masterGain.disconnect();
+      Howler.masterGain.connect(lowShelf);
+      lowShelf.connect(presencePeak);
+      presencePeak.connect(gLocFilter);
+      gLocFilter.connect(compressor);
+      compressor.connect(ctx.destination);
+
+      this.gLocFilter = gLocFilter;
+      this.masterWired = true;
+    } catch {
+      // Fallback safely to direct Howler masterGain output
+    }
+  }
+
+  _resetGlocAudio() {
+    if (this.gLocFilter && Howler.ctx) {
+      this.gLocFilter.frequency.setTargetAtTime(18000, Howler.ctx.currentTime, 0.05);
+    }
+  }
+
   unlock() {
     if (Howler.ctx && Howler.ctx.state === 'suspended') {
       Howler.ctx.resume().catch(() => {});
     }
+    this._ensureMasteringChain();
     const firstUnlock = !this.unlocked;
     this.unlocked = true;
 
@@ -262,7 +314,9 @@ export class SoundEngine {
     this.activeAircraftId = aircraftId || this.activeAircraftId;
     this.mode = 'lobby';
     this._stopAuxFlightLoops();
+    this._resetGlocAudio();
     if (!this.unlocked) return;
+    this._ensureMasteringChain();
     this._startEngineForLobby(this.activeAircraftId);
   }
 
@@ -271,12 +325,15 @@ export class SoundEngine {
     this.activeAircraftId = aircraftId || this.activeAircraftId;
     this.mode = 'flight';
     this.starterPlayedForSortie = false;
+    this._resetGlocAudio();
     if (!this.unlocked) return;
+    this._ensureMasteringChain();
     this._startFlightLoops(this.activeAircraftId);
   }
 
   stopAllLoops() {
     this.mode = 'stopped';
+    this._resetGlocAudio();
     if (this.engineHowl && this.engineSoundId !== null) {
       this._fadeOutEngine(this.engineHowl, this.engineSoundId, 260);
       this.engineSoundId = null;
@@ -285,7 +342,18 @@ export class SoundEngine {
   }
 
   // Exponentially smoothed pitch/volume modulation every frame during combat
-  updateFlightAudio(dt, { throttle = 0, iasKmh = 0, onGround = true, stallWarning = false } = {}) {
+  updateFlightAudio(
+    dt,
+    {
+      throttle = 0,
+      iasKmh = 0,
+      onGround = true,
+      stallWarning = false,
+      cloudDensity = 0,
+      gLocIntensity = 0,
+      cameraView = 'CHASE',
+    } = {}
+  ) {
     if (this.mode !== 'flight' || !this.unlocked || !this.engineHowl || this.engineSoundId === null) {
       return;
     }
@@ -304,8 +372,10 @@ export class SoundEngine {
     }
     targetRate = Math.min(1.45, targetRate + diveBoost);
 
+    const viewBoost = cameraView === 'GUNSIGHT' ? 0.05 : 0;
     const targetVol =
-      profile.flightVolMin + (profile.flightVolMax - profile.flightVolMin) * Math.min(1, thr / 1.05);
+      profile.flightVolMin +
+      (profile.flightVolMax + viewBoost - profile.flightVolMin) * Math.min(1, thr / 1.05);
 
     const alpha = 1 - Math.exp(-Math.max(0.001, dt) * 4.5);
     this.smoothRate += (targetRate - this.smoothRate) * alpha;
@@ -314,13 +384,22 @@ export class SoundEngine {
     this.engineHowl.rate(this.smoothRate, this.engineSoundId);
     this.engineHowl.volume(this.smoothEngineVol, this.engineSoundId);
 
-    // Airflow wind rush scaled by airspeed once airborne
-    const airFrac = onGround ? 0 : Math.max(0, Math.min(1, (iasKmh - 120) / 420));
-    const targetWindVol = airFrac * 0.25;
+    // Airflow wind rush scaled by airspeed, cloud immersion & high-speed runway roll
+    const airFrac = onGround
+      ? Math.max(0, Math.min(0.24, ((iasKmh - 90) / 80) * 0.24))
+      : Math.max(0, Math.min(1, (iasKmh - 120) / 420));
+    const targetWindVol = Math.min(0.42, airFrac * 0.25 + cloudDensity * 0.15);
     this.smoothWindVol += (targetWindVol - this.smoothWindVol) * alpha;
     if (this.windHowl && this.windSoundId !== null) {
       this.windHowl.volume(this.smoothWindVol, this.windSoundId);
-      this.windHowl.rate(0.8 + airFrac * 0.45, this.windSoundId);
+      this.windHowl.rate(0.8 + airFrac * 0.45 + cloudDensity * 0.12, this.windSoundId);
+    }
+
+    // Subtle G-LOC peripheral audio muffling under heavy blackout
+    if (this.gLocFilter && Howler.ctx) {
+      const gClamped = Math.max(0, Math.min(1, gLocIntensity));
+      const cutoff = 18000 * Math.pow(520 / 18000, gClamped);
+      this.gLocFilter.frequency.setTargetAtTime(cutoff, Howler.ctx.currentTime, 0.08);
     }
 
     // Stall shudder buffet warning

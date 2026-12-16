@@ -14,6 +14,42 @@ import { stepRealisticFlight } from './RealisticFlightPhysics.js';
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 const RIGHT_AXIS = new THREE.Vector3(1, 0, 0);
 
+let propBlurTexture = null;
+function getPropBlurTexture() {
+  if (propBlurTexture) return propBlurTexture;
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const cx = size / 2;
+  const cy = size / 2;
+
+  const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, cx - 2);
+  grad.addColorStop(0, 'rgba(30, 34, 40, 0.0)');
+  grad.addColorStop(0.22, 'rgba(40, 44, 50, 0.52)');
+  grad.addColorStop(0.68, 'rgba(210, 214, 220, 0.34)');
+  grad.addColorStop(0.92, 'rgba(255, 224, 150, 0.24)');
+  grad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  ctx.strokeStyle = 'rgba(25, 28, 32, 0.28)';
+  ctx.lineWidth = 4;
+  for (let i = 0; i < 6; i += 1) {
+    const a = (i / 6) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * 14, cy + Math.sin(a) * 14);
+    ctx.lineTo(cx + Math.cos(a + 0.14) * 58, cy + Math.sin(a + 0.14) * 58);
+    ctx.stroke();
+  }
+
+  propBlurTexture = new THREE.CanvasTexture(c);
+  propBlurTexture.minFilter = THREE.LinearFilter;
+  propBlurTexture.magFilter = THREE.LinearFilter;
+  return propBlurTexture;
+}
+
 export class PlayerAircraft {
   constructor(scene) {
     this.scene = scene;
@@ -50,6 +86,12 @@ export class PlayerAircraft {
     this.wepHeat = 0;
     this.wepOverheated = false;
     this.loadG = 1.0;
+    this.gLocBlackout = 0;
+    this.gLocRedout = 0;
+    this.cloudDensity = 0;
+    this.runwayRollDist = 0;
+    this.cockpitCamLocal = new THREE.Vector3(0, 1.25, -0.55);
+    this.propBlurDisk = null;
 
     this.onGround = true;
     this.gearDown = true;
@@ -115,7 +157,31 @@ export class PlayerAircraft {
     this.bellyOffset = Math.max(0.7, this.gearOffset * 0.55);
     this.wingSpanHalf = Math.max(4.5, (box.max.x - box.min.x) * 0.48);
     this.noseLength = Math.max(3.5, Math.abs(box.min.z) * 0.92);
+    this.cockpitCamLocal.set(
+      0,
+      Math.max(1.05, box.max.y * 0.68 + 0.22),
+      Math.min(-0.75, box.min.z * 0.28)
+    );
     if (gear) gear.visible = prevVis;
+
+    this.propBlurDisk = null;
+    if (!spec.type || spec.type !== 'jet') {
+      const prop = model.userData.propeller;
+      if (prop) {
+        const diskGeo = new THREE.CircleGeometry(1.42, 24);
+        const diskMat = new THREE.MeshBasicMaterial({
+          map: getPropBlurTexture(),
+          transparent: true,
+          opacity: 0.08,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        });
+        const disk = new THREE.Mesh(diskGeo, diskMat);
+        disk.position.set(0, 0, -0.05);
+        prop.add(disk);
+        this.propBlurDisk = disk;
+      }
+    }
 
     applyAircraftLivery(this.activeMesh, progression.getCustomization());
     this.visualPivot.add(this.activeMesh);
@@ -142,6 +208,10 @@ export class PlayerAircraft {
     this.wepHeat = 0;
     this.wepOverheated = false;
     this.loadG = 1.0;
+    this.gLocBlackout = 0;
+    this.gLocRedout = 0;
+    this.cloudDensity = 0;
+    this.runwayRollDist = 0;
 
     this.onGround = true;
     this.gearDown = true;
@@ -181,6 +251,10 @@ export class PlayerAircraft {
     this.actualThrottle = 0.72;
     this.throttlePercent = 72;
     this.onGround = false;
+    this.gLocBlackout = 0;
+    this.gLocRedout = 0;
+    this.cloudDensity = 0;
+    this.runwayRollDist = 0;
     this.gearDown = this.fixedGear;
     this.hp = this.maxHp;
     this.alive = true;
@@ -266,7 +340,7 @@ export class PlayerAircraft {
     return this.throttlePercent;
   }
 
-  update(dt, elapsed, input = {}) {
+  update(dt, elapsed, input = {}, envState = {}) {
     if (!this.root.visible || !this.alive) return;
     if (this.bounceCooldown > 0) this.bounceCooldown -= dt;
     if (this.gearPromptTimer > 0) this.gearPromptTimer = Math.max(0, this.gearPromptTimer - dt);
@@ -274,19 +348,35 @@ export class PlayerAircraft {
     stepRealisticFlight(this, dt, elapsed, input, {
       getTerrainHeight,
       runwayInfo: getRunwayBounds(),
+      cloudDensity: envState.cloudDensity || 0,
+      windState: envState.windState || null,
     });
 
-    // Visual bank + subtle runway vibration + stall buffet + gear/propeller animation
+    // Visual bank + runway suspension/slab-seam rumble (stops instantly at liftoff!) + stall buffet
     this.visualPivot.rotation.z = this.bank;
-    const groundRollVib =
-      this.onGround && this.iasKmh > 12
-        ? Math.sin(elapsed * 42) * 0.032 * Math.min(1, this.iasKmh / 140) * (1 - (this.liftProgress || 0) * 0.65)
+    const wheelWeight = this.onGround ? Math.max(0, 1 - (this.liftProgress || 0)) : 0;
+    const speedFactor = this.onGround ? Math.min(1, (this.iasKmh || 0) / 140) : 0;
+    const seamPhase = (this.runwayRollDist || 0) % 18.0;
+    const seamBump =
+      this.onGround && seamPhase < 1.2 && (this.iasKmh || 0) > 15
+        ? Math.sin((seamPhase / 1.2) * Math.PI) * 0.045 * speedFactor
         : 0;
+    const groundRollVib =
+      (Math.sin(elapsed * 42) * 0.028 * speedFactor + seamBump) * wheelWeight;
     const buffet = this.stallWarning ? Math.sin(elapsed * 32) * 0.14 : 0;
     this.visualPivot.position.y =
       (this.isBoosting ? Math.sin(elapsed * 45) * 0.04 : 0) + buffet + groundRollVib;
 
     this._syncGearVisuals();
+
+    if (this.propBlurDisk?.material) {
+      this.propBlurDisk.material.opacity = THREE.MathUtils.clamp(
+        0.04 + this.actualThrottle * 0.22,
+        0.04,
+        0.28
+      );
+      this.propBlurDisk.rotation.z += dt * 11.0;
+    }
 
     if (this.activeMesh) {
       const propRpm = 7.5 + this.actualThrottle * 34;

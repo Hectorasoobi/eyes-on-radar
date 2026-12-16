@@ -11,17 +11,22 @@ export class InputManager {
 
     this.toggleGearQueued = false;
     this.toggleFlapsQueued = false;
+    this.cameraCycleQueued = false;
     this.helpToggleQueued = false;
     this.instrumentsToggleQueued = false;
     this.rtbConfirmQueued = false;
     this.wheelThrottleDelta = 0;
 
-    // War Thunder Mouse Aim state
+    // War Thunder Mouse Aim & Free-Look state
     this.mouseAimX = 0;
     this.mouseAimY = 0;
     this.mouseScreenX = window.innerWidth / 2;
     this.mouseScreenY = window.innerHeight / 2;
     this.mouseAimActive = false;
+    this.freeLookDeltaX = 0;
+    this.freeLookDeltaY = 0;
+    this._lastPointerX = null;
+    this._lastPointerY = null;
 
     this.touchPitch = 0;
     this.touchRoll = 0;
@@ -34,8 +39,6 @@ export class InputManager {
     this.joystickOrigin = { x: 0, y: 0 };
 
     this.pausePressed = false;
-    this.helpToggleQueued = false;
-    this.instrumentsToggleQueued = false;
     this.enabled = false;
 
     this._bindKeyboard();
@@ -57,7 +60,8 @@ export class InputManager {
             'ControlLeft',
             'ControlRight',
           ].includes(e.code) ||
-          (e.ctrlKey && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyF', 'KeyG', 'KeyV'].includes(e.code))
+          (e.ctrlKey &&
+            ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyF', 'KeyG', 'KeyV', 'KeyC'].includes(e.code))
         ) {
           e.preventDefault();
         }
@@ -66,9 +70,10 @@ export class InputManager {
       if (!this.keys.has(e.code)) {
         if (e.code === 'Escape' || e.code === 'KeyP') this.pausePressed = true;
         if (e.code === 'Space' && this.enabled) this.primaryTapQueued = true;
-        if ((e.code === 'KeyF' || e.code === 'KeyJ') && this.enabled) this.secondaryTapQueued = true;
+        if (e.code === 'KeyJ' && this.enabled) this.secondaryTapQueued = true;
         if (e.code === 'KeyG' && this.enabled) this.toggleGearQueued = true;
-        if (e.code === 'KeyV' && this.enabled) this.toggleFlapsQueued = true;
+        if (e.code === 'KeyF' && this.enabled) this.toggleFlapsQueued = true;
+        if (e.code === 'KeyV' && this.enabled) this.cameraCycleQueued = true;
         if (e.code === 'KeyH' && this.enabled) this.helpToggleQueued = true;
         if (e.code === 'KeyI' && this.enabled) this.instrumentsToggleQueued = true;
         if (e.code === 'Enter' && this.enabled) this.rtbConfirmQueued = true;
@@ -93,10 +98,15 @@ export class InputManager {
     this.secondaryTapQueued = false;
     this.toggleGearQueued = false;
     this.toggleFlapsQueued = false;
+    this.cameraCycleQueued = false;
     this.helpToggleQueued = false;
     this.instrumentsToggleQueued = false;
     this.rtbConfirmQueued = false;
     this.wheelThrottleDelta = 0;
+    this.freeLookDeltaX = 0;
+    this.freeLookDeltaY = 0;
+    this._lastPointerX = null;
+    this._lastPointerY = null;
     this.touchBomb = false;
     this.touchGun = false;
     this.touchBoost = false;
@@ -112,6 +122,27 @@ export class InputManager {
   bindCanvasPointer(canvas) {
     window.addEventListener('pointermove', (e) => {
       if (!this.enabled || e.pointerType === 'touch') return;
+      const dx =
+        typeof e.movementX === 'number' && Math.abs(e.movementX) > 0
+          ? e.movementX
+          : this._lastPointerX !== null
+            ? e.clientX - this._lastPointerX
+            : 0;
+      const dy =
+        typeof e.movementY === 'number' && Math.abs(e.movementY) > 0
+          ? e.movementY
+          : this._lastPointerY !== null
+            ? e.clientY - this._lastPointerY
+            : 0;
+      this._lastPointerX = e.clientX;
+      this._lastPointerY = e.clientY;
+
+      if (this.keys.has('KeyC')) {
+        this.freeLookDeltaX += dx;
+        this.freeLookDeltaY += dy;
+        return;
+      }
+
       const hw = window.innerWidth / 2 || 1;
       const hh = window.innerHeight / 2 || 1;
       this.mouseScreenX = e.clientX;
@@ -256,6 +287,12 @@ export class InputManager {
     return was;
   }
 
+  consumeCameraCycle() {
+    const was = this.cameraCycleQueued;
+    this.cameraCycleQueued = false;
+    return was;
+  }
+
   setEnabled(enabled) {
     this.enabled = enabled;
     if (enabled && document.activeElement instanceof HTMLElement) {
@@ -282,6 +319,9 @@ export class InputManager {
         mouseAimX: 0,
         mouseAimY: 0,
         mouseAimActive: false,
+        freeLookActive: false,
+        freeLookDeltaX: 0,
+        freeLookDeltaY: 0,
         throttleUp: false,
         throttleDown: false,
         wheelBrake: false,
@@ -322,9 +362,14 @@ export class InputManager {
     const throttleDown =
       this.keys.has('ControlLeft') ||
       this.keys.has('ControlRight') ||
-      this.keys.has('KeyC') ||
       this.touchBrake;
     const wheelBrake = this.keys.has('KeyB') || throttleDown;
+
+    const freeLookActive = this.keys.has('KeyC');
+    const freeLookDeltaX = this.freeLookDeltaX;
+    const freeLookDeltaY = this.freeLookDeltaY;
+    this.freeLookDeltaX = 0;
+    this.freeLookDeltaY = 0;
 
     const wheelDelta = this.wheelThrottleDelta;
     this.wheelThrottleDelta = 0;
@@ -337,6 +382,7 @@ export class InputManager {
     const confirmRtb = this.rtbConfirmQueued;
     this.toggleGearQueued = false;
     this.toggleFlapsQueued = false;
+    this.cameraCycleQueued = false;
     this.helpToggleQueued = false;
     this.instrumentsToggleQueued = false;
     this.rtbConfirmQueued = false;
@@ -349,13 +395,13 @@ export class InputManager {
     const spaceHeld = this.keys.has('Space');
     const lmbHeld = this.mouseFireLeft;
     const rmbHeld = this.mouseFireRight;
-    const fHeld = this.keys.has('KeyF') || this.keys.has('KeyJ');
+    const jHeld = this.keys.has('KeyJ');
 
     const isAirMission =
       missionType === 'AIR_INTERCEPT' || missionType === 'AIRFIELD_DEFENSE';
     const fireGun =
       lmbHeld ||
-      fHeld ||
+      jHeld ||
       this.touchGun ||
       (isAirMission && (spaceHeld || primaryTap)) ||
       (!isAirMission && secondaryTap);
@@ -369,7 +415,10 @@ export class InputManager {
       hasManualControl,
       mouseAimX: this.mouseAimX,
       mouseAimY: this.invertY ? -this.mouseAimY : this.mouseAimY,
-      mouseAimActive: this.mouseAimActive,
+      mouseAimActive: freeLookActive ? false : this.mouseAimActive,
+      freeLookActive,
+      freeLookDeltaX,
+      freeLookDeltaY,
       throttleUp,
       throttleDown,
       wheelBrake,

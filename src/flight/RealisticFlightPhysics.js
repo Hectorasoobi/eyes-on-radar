@@ -5,10 +5,11 @@ import * as THREE from 'three';
 import { FLIGHT } from '../config.js';
 
 export const REALISTIC_PHYSICS_CONFIG = {
-  // Persistent throttle lever control
+  // Engine Spool-Up & WEP
   throttleRampPerSec: 0.30, // 0% -> 100% takes ~3.3s hold of Shift / Ctrl
   wepMaxThrottle: 1.10, // WEP 110%
-  spoolTauSec: 1.15, // ~2.7s exponential engine thrust spool-up inertia (no instant snap)
+  spoolTauSec: 1.15, // airborne spool inertia
+  groundSpoolTauSec: 1.45, // heavier static ground spool-up
   wepHeatRate: 0.085,
   wepCoolRate: 0.065,
 
@@ -21,9 +22,9 @@ export const REALISTIC_PHYSICS_CONFIG = {
 
   // Mass & Aerodynamic constants
   gravity: 9.81,
-  baseThrustAccel: 7.4, // m/s^2 at 100% spooled thrust (clean ~6s takeoff roll + spool)
+  baseThrustAccel: 7.2, // full airborne thrust; scaled on ground for realistic ~13-17s takeoff roll
   inducedTurnDragFactor: 1.38,
-  groundRollFriction: 0.032,
+  groundRollFriction: 0.045,
   idleAutoBrakeDecel: 3.2,
   wheelBrakeDecel: 8.5,
   autoGearRetractAgl: 26,
@@ -35,8 +36,15 @@ const _qFull = new THREE.Quaternion();
 const _ptWorld = new THREE.Vector3();
 const _fwdAxis = new THREE.Vector3(0, 0, 1);
 
-export function stepRealisticFlight(state, dt, elapsed, input, { getTerrainHeight, runwayInfo }) {
+export function stepRealisticFlight(
+  state,
+  dt,
+  elapsed,
+  input,
+  { getTerrainHeight, runwayInfo, cloudDensity = 0, windState = null }
+) {
   const real = state.realistic;
+  state.cloudDensity = cloudDensity;
   const maxLevelMs = (real.maxLevelKmh || 475) / 3.6;
   const maxDiveMs = CFG.maxDiveSpeedKmh / 3.6;
   const effectiveStallKmh = state.flapsDown
@@ -87,15 +95,16 @@ export function stepRealisticFlight(state, dt, elapsed, input, { getTerrainHeigh
     ? Math.min(1.0, state.targetThrottle)
     : state.targetThrottle;
 
-  // Smooth engine spool-up lag (~2.7s response)
-  const spoolAlpha = 1 - Math.exp(-dt / CFG.spoolTauSec);
+  // Smooth engine spool-up lag (~2.7s airborne, ~3.4s ground response)
+  const activeTau = state.onGround ? CFG.groundSpoolTauSec : CFG.spoolTauSec;
+  const spoolAlpha = 1 - Math.exp(-dt / activeTau);
   state.actualThrottle += (effectiveTarget - state.actualThrottle) * spoolAlpha;
 
   state.isBoosting = state.actualThrottle > 1.01;
   state.isBraking = Boolean((input.wheelBrake || input.throttleDown) && (state.onGround || state.targetThrottle <= 0.08));
   state.throttlePercent = Math.round(state.targetThrottle * 100);
 
-  // Toggles for Gear (G) and Flaps (V)
+  // Toggles for Gear (G) and Flaps (F)
   if (input.toggleGear && !state.fixedGear && !state.onGround) {
     state.gearDown = !state.gearDown;
     state.manualGearOverride = true;
@@ -106,19 +115,43 @@ export function stepRealisticFlight(state, dt, elapsed, input, { getTerrainHeigh
 
   // 2. Longitudinal Forces: a = (Thrust - AeroDrag(v^2) - InducedTurnDrag - Gravity*sin(pitch)) / Mass
   const thrustRatio = Math.pow(Math.max(0, state.actualThrottle), 1.32);
-  const thrustAccel = CFG.baseThrustAccel * thrustRatio;
+  const groundThrustFactor = state.onGround
+    ? 0.44 + 0.24 * THREE.MathUtils.clamp((state.iasKmh || 0) / 160, 0, 1)
+    : 1.0;
+  const thrustAccel = CFG.baseThrustAccel * thrustRatio * groundThrustFactor;
   const kDrag = CFG.baseThrustAccel / (maxLevelMs * maxLevelMs);
   const flapsDragMult = state.flapsDown ? 1.24 : 1.0;
   const gearDragMult = state.gearDown && !state.onGround ? 1.15 : 1.0;
   const aeroDragAccel = kDrag * flapsDragMult * gearDragMult * state.speed * state.speed;
 
-  // Induced turn drag & load factor G
-  const bankCos = Math.max(0.32, Math.cos(state.bank));
-  const rawLoadG = state.onGround ? 1.0 : 1.0 / bankCos + Math.abs(state.pitchVel) * 1.1;
-  state.loadG = THREE.MathUtils.clamp(rawLoadG, 0.5, 6.5);
+  // Signed G-force calculation & G-LOC Blackout / Redout accumulation
+  if (state.onGround) {
+    state.loadG = 1.0;
+    state.gLocBlackout = 0;
+    state.gLocRedout = 0;
+  } else {
+    const bankCos = Math.max(0.26, Math.cos(state.bank));
+    const turnG = Math.min(3.8, 1.0 / bankCos);
+    const pitchG = state.pitchVel * (state.speed / 28) * 1.45;
+    const targetG = THREE.MathUtils.clamp(turnG + pitchG, -3.5, 8.5);
+    state.loadG = THREE.MathUtils.lerp(state.loadG || 1.0, targetG, Math.min(1, dt * 6.5));
+
+    if (state.loadG > 4.5) {
+      state.gLocBlackout = Math.min(1, (state.gLocBlackout || 0) + (state.loadG - 4.5) * 0.24 * dt);
+    } else {
+      state.gLocBlackout = Math.max(0, (state.gLocBlackout || 0) - 0.55 * dt);
+    }
+
+    if (state.loadG < -1.2) {
+      state.gLocRedout = Math.min(1, (state.gLocRedout || 0) + (-1.2 - state.loadG) * 0.32 * dt);
+    } else {
+      state.gLocRedout = Math.max(0, (state.gLocRedout || 0) - 0.65 * dt);
+    }
+  }
+
   const inducedDragAccel = state.onGround
     ? 0
-    : CFG.inducedTurnDragFactor * Math.max(0, state.loadG - 1.05) * (state.speed / 120);
+    : CFG.inducedTurnDragFactor * Math.max(0, Math.abs(state.loadG) - 1.05) * (state.speed / 120);
 
   const gravAccel = state.onGround ? 0 : CFG.gravity * Math.sin(state.pitch);
   let netAccel = thrustAccel - aeroDragAccel - inducedDragAccel - gravAccel;
@@ -245,6 +278,19 @@ export function stepRealisticFlight(state, dt, elapsed, input, { getTerrainHeigh
       state.rollVel += Math.sin(elapsed * 19) * deficit * 0.55 * dt;
     }
 
+    // Dynamic Wind & Cloud / Ridge Air Turbulence (noticeable & alive, never fights manual aim unfairly)
+    if (state.iasKmh > 120) {
+      const windStr = windState ? windState.strength || 1.0 : 1.0;
+      const ridgeH = getTerrainHeight(state.root.position.x, state.root.position.z);
+      const aglNow = Math.max(0, state.root.position.y - Math.max(0, ridgeH));
+      const ridgeProx = aglNow < 180 && ridgeH > 55 ? 1 - aglNow / 180 : 0;
+      const turb = (0.08 + cloudDensity * 0.55 + ridgeProx * 0.35) * windStr;
+      state.rollVel +=
+        Math.sin(elapsed * 2.7 + 0.4) * Math.cos(elapsed * 4.3) * 0.14 * turb * dt;
+      state.pitchVel +=
+        Math.sin(elapsed * 3.1 + 1.1) * Math.cos(elapsed * 2.1) * 0.07 * turb * dt;
+    }
+
     state.bank = THREE.MathUtils.clamp(
       state.bank + state.rollVel * dt,
       -FLIGHT.maxBankRad,
@@ -295,6 +341,7 @@ export function stepRealisticFlight(state, dt, elapsed, input, { getTerrainHeigh
     Math.abs(state.root.position.z - runwayInfo.z) <= runwayInfo.length * 0.54;
 
   if (state.onGround) {
+    state.runwayRollDist = (state.runwayRollDist || 0) + state.speed * dt;
     const padFloorY = onRunwayPad ? runwaySurfaceY : groundY;
     state.root.position.y = padFloorY + gearY;
     state.agl = 0;

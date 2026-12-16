@@ -206,7 +206,7 @@ export class MissionManager {
     };
   }
 
-  update(dt, elapsed, input) {
+  update(dt, elapsed, input, envState = {}) {
     if (!this.active && !this.finishing) return;
 
     const simDt = this.finishing ? dt * 0.35 : dt;
@@ -217,8 +217,8 @@ export class MissionManager {
     const bonuses = progression.getRadarBonuses();
     const activeTargets = this.getActiveTargets();
 
-    this.mapGenerator.update(elapsed);
-    this.aircraft.update(simDt, elapsed, this.finishing ? {} : input);
+    this.mapGenerator.update(elapsed, envState.windState || null);
+    this.aircraft.update(simDt, elapsed, this.finishing ? {} : input, envState);
     this.alliedSquadron.update(simDt, elapsed, activeTargets);
 
     if (this.missionType === MISSION_TYPES.NAVAL_STRIKE) {

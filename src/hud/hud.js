@@ -92,10 +92,11 @@ function objectiveLabelForMission(missionType) {
 }
 
 export class CombatHud {
-  constructor(rootEl, { onPause, onToggleMute }) {
+  constructor(rootEl, { onPause, onToggleMute, onCycleCamera }) {
     this.root = rootEl;
     this.onPause = onPause;
     this.onToggleMute = onToggleMute;
+    this.onCycleCamera = onCycleCamera;
 
     this.el = null;
     this.markersLayer = null;
@@ -107,6 +108,7 @@ export class CombatHud {
     this.hitmarkerTimer = 0;
     this.hitCamTimer = 0;
     this.eventBannerTimer = 0;
+    this.damageSmudge = 0;
     this.instrumentsVisible = true;
     this.forceMobileControls = false;
 
@@ -133,12 +135,17 @@ export class CombatHud {
       missionType === MISSION_TYPES.DEPOT_RAID;
 
     const controlHint = isStrike
-      ? 'SHIFT/CTRL: Throttle · WASD: Flight · SPACE/RMB: Bomb · LMB: Guns · [I] Dials · [H] Help · [ESC] Pause'
-      : 'SHIFT/CTRL: Throttle · WASD: Flight · LMB/SPACE: Guns · [I] Dials · [H] Help · [ESC] Pause';
+      ? 'SHIFT/CTRL: Throttle · WASD: Flight · SPACE/RMB: Bomb · [V] Cam · [C] Look · [F] Flaps · [I] Dials · [H] Help'
+      : 'SHIFT/CTRL: Throttle · WASD: Flight · LMB/SPACE: Guns · [V] Cam · [C] Look · [F] Flaps · [I] Dials · [H] Help';
+
+    this.damageSmudge = 0;
 
     this.root.innerHTML = `
       <div class="combat-hud">
         <div class="wep-speedlines" id="wep-speedlines" aria-hidden="true"></div>
+        <div class="hud-cloud-veil" id="hud-cloud-veil" aria-hidden="true"></div>
+        <div class="hud-gloc-vignette" id="hud-gloc-vignette" aria-hidden="true"></div>
+        <div class="hud-damage-smudge" id="hud-damage-smudge" aria-hidden="true"></div>
         <div class="markers-layer" id="markers-layer"></div>
 
         <!-- War Thunder Dual Mouse Aim Circle + Bore Crosshair Connector -->
@@ -149,8 +156,23 @@ export class CombatHud {
         <div class="mouse-aim-circle ${isTouch ? 'is-hidden' : ''}" id="mouse-aim-circle"></div>
 
         <div class="bore-sight" id="bore-sight">
-          <div class="bore-plus"></div>
+          <div class="bore-plus" id="bore-plus"></div>
           <div class="hitmarker" id="hud-hitmarker"></div>
+        </div>
+
+        <!-- 1940s WW2 Revi Reflector Gunsight ([V] 1st-Person View) -->
+        <div class="hud-reflector-sight" id="hud-reflector-sight" aria-hidden="true">
+          <svg viewBox="0 0 120 120" width="120" height="120">
+            <circle cx="60" cy="60" r="44" fill="none" stroke="#ffbe55" stroke-width="1.5" stroke-opacity="0.85" />
+            <circle cx="60" cy="60" r="18" fill="none" stroke="#ffbe55" stroke-width="1.2" stroke-opacity="0.72" />
+            <line x1="60" y1="8" x2="60" y2="22" stroke="#ffbe55" stroke-width="1.6" />
+            <line x1="60" y1="98" x2="60" y2="112" stroke="#ffbe55" stroke-width="1.6" />
+            <line x1="8" y1="60" x2="22" y2="60" stroke="#ffbe55" stroke-width="1.6" />
+            <line x1="98" y1="60" x2="112" y2="60" stroke="#ffbe55" stroke-width="1.6" />
+            <line x1="28" y1="60" x2="40" y2="60" stroke="#ffbe55" stroke-width="1.1" stroke-opacity="0.75" />
+            <line x1="80" y1="60" x2="92" y2="60" stroke="#ffbe55" stroke-width="1.1" stroke-opacity="0.75" />
+            <circle cx="60" cy="60" r="2.2" fill="#ffd98a" />
+          </svg>
         </div>
 
         <!-- Top-Left War Thunder RB Crisp Telemetry + Minimal Objective Tracker -->
@@ -167,6 +189,8 @@ export class CombatHud {
             <div class="wt-status-badges" id="hud-status-badges">
               <span class="wt-badge is-gear" id="badge-gear">GEAR</span>
               <span class="wt-badge" id="badge-flaps">FLAPS</span>
+              <span class="wt-badge is-amber" id="badge-freelook" style="display:none">FREE LOOK</span>
+              <span class="wt-badge is-danger" id="badge-highg" style="display:none">G</span>
               <span class="wt-badge is-danger" id="badge-stall" style="display:none">STALL</span>
             </div>
           </div>
@@ -202,6 +226,7 @@ export class CombatHud {
         <!-- Top-Right Live 16km Tactical Minimap + Quick Controls -->
         <div class="wt-topright-hud">
           <div class="hud-actions">
+            <button class="wt-btn wt-btn--sm" id="hud-btn-cam" type="button" title="Toggle Camera ([V])">Cam: 3P</button>
             <button class="wt-btn wt-btn--sm" id="hud-btn-mute" type="button">${isMuted ? 'Sound: OFF' : 'Sound: ON'}</button>
             <button class="wt-btn wt-btn--sm" id="hud-btn-pause" type="button">Menu</button>
           </div>
@@ -268,8 +293,9 @@ export class CombatHud {
           <div class="hud-help-row"><span>SHIFT / CTRL</span><strong>Throttle / WEP</strong></div>
           <div class="hud-help-row"><span>W / S / A / D</span><strong>Pitch &amp; Roll</strong></div>
           <div class="hud-help-row"><span>MOUSE</span><strong>Instructor Aim</strong></div>
+          <div class="hud-help-row"><span>V / C (HOLD)</span><strong>Gunsight Cam / Free Look</strong></div>
           <div class="hud-help-row"><span>Q / E</span><strong>Rudder / Steer</strong></div>
-          <div class="hud-help-row"><span>G / V / B</span><strong>Gear / Flaps / Brakes</strong></div>
+          <div class="hud-help-row"><span>G / F / B</span><strong>Gear / Flaps / Brakes</strong></div>
           <div class="hud-help-row"><span>SPACE / LMB / RMB</span><strong>Fire / Bomb</strong></div>
           <div class="hud-help-row"><span>I / H / ESC</span><strong>Dials / Help / Pause</strong></div>
         </div>
@@ -302,12 +328,19 @@ export class CombatHud {
     this.minimapCtx = this.minimapCanvas ? this.minimapCanvas.getContext('2d') : null;
 
     this.root.querySelector('#hud-btn-pause')?.addEventListener('click', () => this.onPause?.());
+    this.root.querySelector('#hud-btn-cam')?.addEventListener('click', () => {
+      this.onCycleCamera?.();
+    });
     this.root.querySelector('#hud-btn-mute')?.addEventListener('click', (e) => {
       const muted = this.onToggleMute?.();
       e.currentTarget.textContent = muted ? 'Sound: OFF' : 'Sound: ON';
     });
 
     return this.root.querySelector('#mobile-controls');
+  }
+
+  triggerDamageSmudge(amount = 15) {
+    this.damageSmudge = Math.min(1, this.damageSmudge + 0.52 + amount / 55);
   }
 
   toggleControlsHelp() {
@@ -472,7 +505,10 @@ export class CombatHud {
     ctx.stroke();
   }
 
-  update(dt, { aircraft, camera, missionManager, weapons, inputManager, allies = [] }) {
+  update(
+    dt,
+    { aircraft, camera, missionManager, weapons, inputManager, allies = [], cameraView = 'CHASE', freeLookActive = false }
+  ) {
     if (!this.el) return;
 
     const w = window.innerWidth;
@@ -512,13 +548,23 @@ export class CombatHud {
       slider.value = String(aircraft.getThrottlePercent());
     }
 
-    // Status Badges (GEAR, FLAPS, STALL)
+    // Status Badges (GEAR, FLAPS, FREE LOOK, HIGH G, STALL)
     const gearBadge = this.root.querySelector('#badge-gear');
     const flapsBadge = this.root.querySelector('#badge-flaps');
+    const freeLookBadge = this.root.querySelector('#badge-freelook');
+    const highGBadge = this.root.querySelector('#badge-highg');
     const stallBadge = this.root.querySelector('#badge-stall');
+    const camBtn = this.root.querySelector('#hud-btn-cam');
     if (gearBadge) gearBadge.style.display = aircraft.gearDown ? 'inline-block' : 'none';
     if (flapsBadge) flapsBadge.style.display = aircraft.flapsDown ? 'inline-block' : 'none';
+    if (freeLookBadge) freeLookBadge.style.display = freeLookActive ? 'inline-block' : 'none';
+    if (highGBadge) {
+      const showG = Math.abs(aircraft.loadG || 1) >= 3.8 && !aircraft.onGround;
+      highGBadge.style.display = showG ? 'inline-block' : 'none';
+      if (showG) highGBadge.textContent = `${(aircraft.loadG || 1).toFixed(1)}G`;
+    }
     if (stallBadge) stallBadge.style.display = aircraft.stallWarning ? 'inline-block' : 'none';
+    if (camBtn) camBtn.textContent = cameraView === 'GUNSIGHT' ? 'Cam: 1P' : 'Cam: 3P';
 
     // Runway Takeoff Prompt, Gear Retract Hint, or RTB Approach Checklist
     const runwayPrompt = this.root.querySelector('#runway-prompt');
@@ -701,22 +747,38 @@ export class CombatHud {
       attHorizon.style.transform = `rotate(${bankDeg.toFixed(1)}deg) translateY(${pitchPx.toFixed(1)}px)`;
     }
 
-    // 2. Dual Mouse Aim Circle + Bore Crosshair Projection
+    // 2. Dual Mouse Aim Circle + Bore Crosshair / 1940s Reflector Sight Projection
     const boreEl = this.root.querySelector('#bore-sight');
+    const borePlusEl = this.root.querySelector('#bore-plus');
+    const reflEl = this.root.querySelector('#hud-reflector-sight');
     const mouseCircleEl = this.root.querySelector('#mouse-aim-circle');
     const connLine = this.root.querySelector('#aim-connector');
+    const isGunsight = cameraView === 'GUNSIGHT';
 
     const fwd = aircraft.getForward(new THREE.Vector3());
     this._boreWorld.copy(aircraft.root.position).addScaledVector(fwd, 320).project(camera);
     let bx = w / 2;
     let by = h / 2;
-    if (this._boreWorld.z < 1) {
+    const inFrontView = this._boreWorld.z < 1;
+    if (inFrontView) {
       bx = (this._boreWorld.x * 0.5 + 0.5) * w;
       by = (-this._boreWorld.y * 0.5 + 0.5) * h;
     }
     if (boreEl) {
       boreEl.style.left = `${bx.toFixed(1)}px`;
       boreEl.style.top = `${by.toFixed(1)}px`;
+      boreEl.style.opacity = inFrontView ? '1' : '0';
+    }
+    if (borePlusEl) {
+      borePlusEl.style.display = isGunsight ? 'none' : 'block';
+    }
+    if (reflEl) {
+      const showRefl = isGunsight && inFrontView;
+      reflEl.style.display = showRefl ? 'block' : 'none';
+      if (showRefl) {
+        reflEl.style.left = `${bx.toFixed(1)}px`;
+        reflEl.style.top = `${by.toFixed(1)}px`;
+      }
     }
 
     if (mouseCircleEl && inputManager) {
@@ -724,12 +786,44 @@ export class CombatHud {
       const my = inputManager.mouseAimActive ? inputManager.mouseScreenY : h / 2;
       mouseCircleEl.style.left = `${mx.toFixed(1)}px`;
       mouseCircleEl.style.top = `${my.toFixed(1)}px`;
+      mouseCircleEl.style.opacity = freeLookActive || !inFrontView ? '0' : '1';
       if (connLine) {
         connLine.setAttribute('x1', bx.toFixed(1));
         connLine.setAttribute('y1', by.toFixed(1));
         connLine.setAttribute('x2', mx.toFixed(1));
         connLine.setAttribute('y2', my.toFixed(1));
+        connLine.style.opacity = freeLookActive || !inFrontView ? '0' : '1';
       }
+    }
+
+    // Immersion Overlays: Cloud Mist Veil, G-LOC Blackout/Redout, Damage Oil Smudge
+    const cloudVeil = this.root.querySelector('#hud-cloud-veil');
+    if (cloudVeil) {
+      cloudVeil.style.opacity = String(THREE.MathUtils.clamp((aircraft.cloudDensity || 0) * 0.48, 0, 0.48));
+    }
+
+    const glocEl = this.root.querySelector('#hud-gloc-vignette');
+    if (glocEl) {
+      const bo = aircraft.gLocBlackout || 0;
+      const ro = aircraft.gLocRedout || 0;
+      if (bo > 0.02) {
+        const innerPct = Math.round(52 - bo * 36);
+        glocEl.style.background = `radial-gradient(circle at 50% 50%, rgba(0,0,0,0) ${innerPct}%, rgba(0,0,0,${Math.min(0.92, bo * 0.96).toFixed(2)}) 100%)`;
+        glocEl.style.opacity = '1';
+      } else if (ro > 0.02) {
+        glocEl.style.background = `radial-gradient(circle at 50% 50%, rgba(160,18,14,0) 35%, rgba(175,20,16,${Math.min(0.62, ro * 0.65).toFixed(2)}) 100%)`;
+        glocEl.style.opacity = '1';
+      } else {
+        glocEl.style.opacity = '0';
+      }
+    }
+
+    if (this.damageSmudge > 0) {
+      this.damageSmudge = Math.max(0, this.damageSmudge - dt * 0.22);
+    }
+    const smudgeEl = this.root.querySelector('#hud-damage-smudge');
+    if (smudgeEl) {
+      smudgeEl.style.opacity = String(this.damageSmudge.toFixed(2));
     }
 
     // 3. Warnings, Hitmarker, Event Banner Timers

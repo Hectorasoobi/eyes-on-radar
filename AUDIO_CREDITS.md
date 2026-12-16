@@ -58,3 +58,14 @@ Verified designations & engine metadata referenced from:
 - `Ju-87/ju87-set.xml` (Emmanuel Baranger)
 - `DO-335/do335-set.xml` (Emmanuel Baranger)
 - `ME-262/me262-set.xml` (Emmanuel Baranger)
+
+---
+
+## Environment & Terrain PBR Textures (`public/textures/`)
+
+| Output File (`public/textures/`) | Size | Source & License | Used By |
+|---|---:|---|---|
+| `waternormals.jpg` | 243.0 KB | Three.js `examples/textures/waternormals.jpg` (**MIT**) | Reflective animated ocean (`Water.js`) |
+| `terrain_normal.jpg` | 205.7 KB | Poly Haven `rock_ground` (`nor_gl_1k`, resized 512×512) (**CC0**) | 16 km theater terrain micro-relief normal map |
+| `runway_asphalt.jpg` | 67.8 KB | Poly Haven `asphalt_02` (`diff_1k`, resized 512×512) (**CC0**) | Weathered 1,200 m airfield runway surface |
+| `runway_normal.jpg` | 81.7 KB | Poly Haven `asphalt_02` (`nor_gl_1k`, resized 512×512) (**CC0**) | 1,200 m runway tarmac surface normal detail |

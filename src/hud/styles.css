@@ -1796,7 +1796,7 @@ body {
   }
 
   .wt-tickets-wrap {
-    top: 8px;
+    top: 40px;
     left: 10px;
     transform: none;
     align-items: flex-start;
@@ -1808,7 +1808,7 @@ body {
   }
 
   .wt-topleft-stack {
-    top: 44px;
+    top: 68px;
     left: 10px;
     gap: 4px;
   }
@@ -2704,6 +2704,53 @@ body {
   border-color: #ff4d4d;
   background: rgba(140, 24, 24, 0.85);
   color: #fff;
+}
+
+.wt-badge.is-amber {
+  border-color: #ffb86c;
+  background: rgba(95, 62, 20, 0.82);
+  color: #ffe3b8;
+}
+
+.hud-cloud-veil,
+.hud-gloc-vignette,
+.hud-damage-smudge {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.hud-cloud-veil {
+  background: radial-gradient(circle at 50% 50%, rgba(226, 236, 244, 0.72) 0%, rgba(196, 212, 226, 0.92) 100%);
+  transition: opacity 0.16s ease-out;
+  z-index: 3;
+}
+
+.hud-gloc-vignette {
+  z-index: 4;
+}
+
+.hud-damage-smudge {
+  background:
+    radial-gradient(circle at 8% 14%, rgba(18, 16, 14, 0.68) 0%, rgba(28, 24, 20, 0.32) 12%, transparent 28%),
+    radial-gradient(circle at 92% 18%, rgba(16, 14, 12, 0.64) 0%, rgba(30, 24, 20, 0.25) 14%, transparent 30%),
+    radial-gradient(circle at 12% 86%, rgba(20, 16, 14, 0.62) 0%, transparent 26%),
+    radial-gradient(circle at 88% 82%, rgba(18, 15, 13, 0.68) 0%, transparent 28%);
+  z-index: 5;
+}
+
+.hud-reflector-sight {
+  display: none;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 120px;
+  height: 120px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  filter: drop-shadow(0 0 6px rgba(255, 190, 85, 0.85));
+  z-index: 8;
 }
 
 .runway-takeoff-prompt {

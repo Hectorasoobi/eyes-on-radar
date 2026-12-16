@@ -68,7 +68,7 @@ const camera = new THREE.PerspectiveCamera(
 );
 
 // --- Core Subsystems ---
-const skyAndOcean = createSkyAndOcean(scene);
+const skyAndOcean = createSkyAndOcean(scene, renderer);
 const mapGenerator = new MapGenerator(scene);
 const radarSystem = new RadarSystem();
 const lobby = createLobbyScene(scene, {
@@ -103,8 +103,18 @@ const missionManager = new MissionManager({
   explosions,
 });
 
+function cycleCameraAndNotify() {
+  const nextView = cameraRig.cycleFlightView();
+  sound.playUiClick();
+  hud.showEventBanner({
+    title: nextView === 'GUNSIGHT' ? 'GUNSIGHT VIEW' : 'CHASE VIEW',
+    subtitle: nextView === 'GUNSIGHT' ? '1940s REFLECTOR OPTICS' : '3RD PERSON FLIGHT',
+  });
+}
+
 const hud = new CombatHud(uiRoot, {
   onPause: () => enterPause(),
+  onCycleCamera: () => cycleCameraAndNotify(),
   onToggleMute: () => {
     sound.unlock();
     return sound.toggleMute();
@@ -176,10 +186,11 @@ eventBus.on('target:destroyed', ({ target } = {}) => {
 eventBus.on('hud:banner', (payload) => {
   hud.showEventBanner(payload);
 });
-eventBus.on('player:damaged', () => {
+eventBus.on('player:damaged', ({ amount = 15 } = {}) => {
   sound.playAirframeHit();
   sound.playExplosion(120, false);
   cameraRig.addShake(0.55);
+  hud.triggerDamageSmudge(amount);
 });
 eventBus.on('player:crashed', ({ position }) => {
   sound.stopAllLoops();
@@ -198,12 +209,16 @@ eventBus.on('vfx:touchdown', ({ position }) => {
     scale: 0.9,
   });
 });
+const _flakLocal = new THREE.Vector3();
 eventBus.on('vfx:flakBurst', ({ position }) => {
   if (gameState !== GAME_STATES.PLAYING || !playerAircraft.root.visible) return;
   const dist = playerAircraft.root.position.distanceTo(position);
   sound.playFlak(dist);
-  if (dist < 180) {
-    cameraRig.addShake(Math.max(0.06, (1 - dist / 180) * 0.24));
+  if (dist < 220) {
+    const intensity = Math.max(0.08, (1 - dist / 220) * 0.28);
+    _flakLocal.copy(position).sub(camera.position).applyQuaternion(camera.quaternion.clone().invert());
+    const len2d = Math.hypot(_flakLocal.x, _flakLocal.y) || 1;
+    cameraRig.addDirectionalShake(intensity, -_flakLocal.x / len2d, -_flakLocal.y / len2d);
   }
 });
 
@@ -509,6 +524,7 @@ function enterHangar() {
   scene.fog = hangarFog;
 
   lobby.setAircraft(progression.getSelectedAircraft().id);
+  cameraRig.resetFlightView();
   cameraRig.setLobbyTab('HANGAR', lobby.getTentFocusPose());
   cameraRig.setMode('HANGAR_ORBIT');
   refreshCurrentScreen();
@@ -556,6 +572,8 @@ async function startGtaMissionLaunch(contact) {
   skyAndOcean.setAtmosphere('combat', theaterId);
   scene.fog = combatFog;
   hud.setTheater(theaterId);
+  trails.setTheater(theaterId);
+  cameraRig.resetFlightView();
 
   renderGtaTransitionOverlay(uiRoot, contact);
   trails.clear();
@@ -595,6 +613,8 @@ function enterCombat() {
     weapons,
     inputManager: input,
     allies: alliedSquadron.allies,
+    cameraView: cameraRig.flightView,
+    freeLookActive: false,
   });
 }
 
@@ -755,16 +775,24 @@ function animate() {
         hud.toggleInstruments();
         sound.playUiClick();
       }
+      if (input.consumeCameraCycle()) {
+        cycleCameraAndNotify();
+      }
       const frameInput = input.getState(missionManager.missionType);
-      missionManager.update(dt, elapsed, frameInput);
+      const cloudDensity = skyAndOcean.sampleCloudDensity(playerAircraft.root.position);
+      const windState = skyAndOcean.getWindState(elapsed);
+      missionManager.update(dt, elapsed, frameInput, { cloudDensity, windState });
       explosions.update(dt);
-      trails.update(dt, elapsed, playerAircraft, missionManager.getActiveTargets());
+      trails.update(dt, elapsed, playerAircraft, missionManager.getActiveTargets(), camera);
 
       sound.updateFlightAudio(dt, {
         throttle: playerAircraft.actualThrottle || 0,
         iasKmh: playerAircraft.iasKmh || 0,
         onGround: playerAircraft.onGround,
         stallWarning: playerAircraft.stallWarning,
+        cloudDensity,
+        gLocIntensity: Math.max(playerAircraft.gLocBlackout || 0, playerAircraft.gLocRedout || 0),
+        cameraView: cameraRig.flightView,
       });
       if (playerAircraft.gearDown !== lastGearDown) {
         lastGearDown = playerAircraft.gearDown;
@@ -778,7 +806,13 @@ function animate() {
       if (missionManager.finishing && missionManager.finishVictory) {
         cameraRig.setMode('VICTORY_ORBIT');
       }
-      cameraRig.update(dt, elapsed, { aircraft: playerAircraft, isDraggingHangar: false });
+      cameraRig.update(dt, elapsed, {
+        aircraft: playerAircraft,
+        isDraggingHangar: false,
+        freeLookActive: frameInput.freeLookActive,
+        freeLookDeltaX: frameInput.freeLookDeltaX,
+        freeLookDeltaY: frameInput.freeLookDeltaY,
+      });
       hud.update(dt, {
         aircraft: playerAircraft,
         camera,
@@ -786,11 +820,13 @@ function animate() {
         weapons,
         inputManager: input,
         allies: alliedSquadron.allies,
+        cameraView: cameraRig.flightView,
+        freeLookActive: frameInput.freeLookActive,
       });
     }
   } else if (gameState === GAME_STATES.DEBRIEF) {
     explosions.update(dt);
-    trails.update(dt, elapsed, playerAircraft, missionManager.getActiveTargets());
+    trails.update(dt, elapsed, playerAircraft, missionManager.getActiveTargets(), camera);
     cameraRig.update(dt, elapsed, { aircraft: playerAircraft, isDraggingHangar: false });
   }
 

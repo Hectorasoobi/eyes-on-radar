@@ -107,7 +107,7 @@ const BLOOM_EXTRACT_H_SHADER = /* glsl */ `
     vec3 c = texture2D(tDiffuse, uv).rgb;
     float lum = max(c.r, max(c.g, c.b));
     float soft = clamp((lum - uThreshold + 0.18) / 0.36, 0.0, 1.0);
-    float contrib = max(lum - uThreshold, 0.0) + soft * soft * 0.08;
+    float contrib = min(max(lum - uThreshold, 0.0) + soft * soft * 0.08, 1.85);
     return lum > 0.001 ? c * (contrib / lum) : vec3(0.0);
   }
 
