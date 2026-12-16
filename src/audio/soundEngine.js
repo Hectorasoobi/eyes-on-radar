@@ -88,12 +88,16 @@ export class SoundEngine {
     this.windSoundId = null;
     this.stallHowl = null;
     this.stallSoundId = null;
+    this.rollHowl = null;
+    this.rollSoundId = null;
+    this.starterPlayedForSortie = false;
 
     // Smoothed modulation state
     this.smoothRate = 0.7;
     this.smoothEngineVol = 0.16;
     this.smoothWindVol = 0;
     this.smoothStallVol = 0;
+    this.smoothRollVol = 0;
 
     // Preload core shared SFX immediately
     [
@@ -107,6 +111,10 @@ export class SoundEngine {
       'ui_click.mp3',
       'rumble.mp3',
       'siren.mp3',
+      'starter.mp3',
+      'bomb_whistle.mp3',
+      'flaps.mp3',
+      'airframe_hit.mp3',
     ].forEach((file) => this._getHowl(file, false));
   }
 
@@ -198,8 +206,13 @@ export class SoundEngine {
       this.stallHowl.stop(this.stallSoundId);
       this.stallSoundId = null;
     }
+    if (this.rollHowl && this.rollSoundId !== null) {
+      this.rollHowl.stop(this.rollSoundId);
+      this.rollSoundId = null;
+    }
     this.smoothWindVol = 0;
     this.smoothStallVol = 0;
+    this.smoothRollVol = 0;
   }
 
   _startFlightLoops(aircraftId) {
@@ -236,6 +249,12 @@ export class SoundEngine {
       this.stallSoundId = this.stallHowl.play();
       this.stallHowl.volume(0, this.stallSoundId);
     }
+
+    if (!this.rollHowl) this.rollHowl = this._getHowl('runway_roll.mp3', true);
+    if (this.rollSoundId === null) {
+      this.rollSoundId = this.rollHowl.play();
+      this.rollHowl.volume(0, this.rollSoundId);
+    }
   }
 
   // Smooth per-aircraft engine idle loop for the Lobby Hangar
@@ -247,10 +266,11 @@ export class SoundEngine {
     this._startEngineForLobby(this.activeAircraftId);
   }
 
-  // Full flight audio mode (engine + wind + stall shudder)
+  // Full flight audio mode (engine + wind + stall shudder + runway roll)
   setFlightMode(aircraftId) {
     this.activeAircraftId = aircraftId || this.activeAircraftId;
     this.mode = 'flight';
+    this.starterPlayedForSortie = false;
     if (!this.unlocked) return;
     this._startFlightLoops(this.activeAircraftId);
   }
@@ -309,6 +329,20 @@ export class SoundEngine {
     if (this.stallHowl && this.stallSoundId !== null) {
       this.stallHowl.volume(this.smoothStallVol, this.stallSoundId);
     }
+
+    // Engine starter ignition cough on initial throttle-up on runway
+    if (onGround && !this.starterPlayedForSortie && thr > 0.04) {
+      this.starterPlayedForSortie = true;
+      this.playStarter();
+    }
+
+    // Runway tire/airframe roll rumble while rolling on tarmac
+    const targetRollVol = onGround && iasKmh > 8 ? Math.min(0.32, (iasKmh / 160) * 0.32) : 0;
+    this.smoothRollVol += (targetRollVol - this.smoothRollVol) * alpha;
+    if (this.rollHowl && this.rollSoundId !== null) {
+      this.rollHowl.volume(this.smoothRollVol, this.rollSoundId);
+      this.rollHowl.rate(0.78 + Math.min(1, iasKmh / 180) * 0.45, this.rollSoundId);
+    }
   }
 
   playGunShot(aircraftId) {
@@ -322,10 +356,10 @@ export class SoundEngine {
 
   playBombDrop() {
     if (this.muted || !this.unlocked) return;
-    const howl = this._getHowl('gear.mp3', false);
+    const howl = this._getHowl('bomb_whistle.mp3', false);
     const sid = howl.play();
-    howl.volume(0.26, sid);
-    howl.rate(1.32, sid);
+    howl.volume(0.3, sid);
+    howl.rate(0.98 + Math.random() * 0.08, sid);
   }
 
   playExplosion(distance = 0, heavy = true) {
@@ -392,5 +426,37 @@ export class SoundEngine {
     const sid = howl.play();
     howl.volume(0.34, sid);
     howl.rate(1.0, sid);
+  }
+
+  playStarter() {
+    if (this.muted || !this.unlocked) return;
+    const howl = this._getHowl('starter.mp3', false);
+    const sid = howl.play();
+    howl.volume(0.34, sid);
+    howl.rate(1.0, sid);
+  }
+
+  playFlapsToggle() {
+    if (this.muted || !this.unlocked) return;
+    const howl = this._getHowl('flaps.mp3', false);
+    const sid = howl.play();
+    howl.volume(0.32, sid);
+    howl.rate(1.0, sid);
+  }
+
+  playAirframeHit() {
+    if (this.muted || !this.unlocked) return;
+    const howl = this._getHowl('airframe_hit.mp3', false);
+    const sid = howl.play();
+    howl.volume(0.48, sid);
+    howl.rate(0.94 + Math.random() * 0.14, sid);
+  }
+
+  playUiClick() {
+    if (this.muted || !this.unlocked) return;
+    const howl = this._getHowl('ui_click.mp3', false);
+    const sid = howl.play();
+    howl.volume(0.24, sid);
+    howl.rate(1.05, sid);
   }
 }

@@ -54,19 +54,32 @@ const WEATHER_BTNS = [
 const PLANE_SILHOUETTE_SVG = `<svg viewBox="0 0 64 26" class="lobby-silhouette-svg" aria-hidden="true"><path d="M32 2l3 8 24 5v3l-24-2-1 6 7 2v2H23v-2l7-2-1-6L5 18v-3l24-5 3-8Z" fill="currentColor"/></svg>`;
 
 function computeBarScores(craft, effectiveStats) {
-  const speedPct = Math.min(100, Math.max(25, Math.round((effectiveStats.maxSpeed / 122) * 100)));
-  const climbScore = effectiveStats.pitchRate * 32 + effectiveStats.cruiseSpeed * 0.55;
-  const climbPct = Math.min(100, Math.max(25, Math.round(climbScore)));
-  const armScore = effectiveStats.gunDamage * 2.2 + (craft.armament.includes('500') ? 22 : 12);
-  const armPct = Math.min(100, Math.max(25, Math.round(armScore)));
-  return { speedPct, climbPct, armPct };
+  const speedBonus = Math.round(((effectiveStats.maxSpeed / craft.stats.maxSpeed) - 1) * 14);
+  const manBonus = Math.round(((effectiveStats.rollRate / craft.stats.rollRate) - 1) * 14);
+  const fireBonus = Math.round(((effectiveStats.gunDamage / craft.stats.gunDamage) - 1) * 12);
+
+  const histMaxKmh = (craft.histMaxKmh || 650) + speedBonus * 3;
+  const histClimbMs = (craft.histClimbMs || 18) + speedBonus * 0.12;
+  const speedPct = Math.min(100, Math.max(25, Math.round((histMaxKmh / 900) * 100)));
+  const climbPct = Math.min(100, Math.max(25, Math.round((histClimbMs / 24) * 100)));
+  const maneuverScore = Math.min(100, Math.max(25, (craft.histManeuver || 75) + manBonus));
+  const firepowerScore = Math.min(100, Math.max(25, (craft.histFirepower || 75) + fireBonus));
+  return {
+    histMaxKmh,
+    histClimbMs,
+    speedPct,
+    climbPct,
+    maneuverScore,
+    firepowerScore,
+  };
 }
 
 function renderSpecCard(snap, mobilePanelOpen) {
   const craft = snap.selectedAircraft;
   const activeNode = snap.nodes.find((n) => n.isActive);
   const activePct = activeNode ? Math.round((activeNode.currentRp / activeNode.rpCost) * 100) : 100;
-  const { speedPct, climbPct, armPct } = computeBarScores(craft, snap.effectiveStats);
+  const { histMaxKmh, histClimbMs, speedPct, climbPct, maneuverScore, firepowerScore } =
+    computeBarScores(craft, snap.effectiveStats);
 
   return `
     <div class="lobby-panel-wrap is-left ${mobilePanelOpen ? '' : 'is-collapsed'}">
@@ -82,20 +95,25 @@ function renderSpecCard(snap, mobilePanelOpen) {
         </div>
 
         <div class="lobby-craft-title">${craft.name}</div>
-        <div class="lobby-craft-sub">${craft.year} · ${craft.role}</div>
+        <div class="lobby-craft-sub">${craft.year} · ${(craft.designation || craft.name).toUpperCase()}</div>
+        <div class="lobby-craft-sub" style="color:#d4a359;margin-top:2px;">ENGINE · ${craft.engine || 'Aviation Powerplant'}</div>
 
         <div class="lobby-bars">
           <div class="lobby-bar-row">
-            <div class="lobby-bar-label"><span>SPEED</span><strong>${Math.round(snap.effectiveStats.maxSpeed * 9.2)} km/h</strong></div>
+            <div class="lobby-bar-label"><span>MAX SPEED</span><strong>${histMaxKmh} km/h</strong></div>
             <div class="lobby-bar-track"><div class="lobby-bar-fill" style="width:${speedPct}%"></div></div>
           </div>
           <div class="lobby-bar-row">
-            <div class="lobby-bar-label"><span>CLIMB / TURN</span><strong>${effectiveTurnLabel(snap.effectiveStats)}</strong></div>
+            <div class="lobby-bar-label"><span>CLIMB RATE</span><strong>${histClimbMs.toFixed(1)} m/s</strong></div>
             <div class="lobby-bar-track"><div class="lobby-bar-fill is-green" style="width:${climbPct}%"></div></div>
           </div>
           <div class="lobby-bar-row">
-            <div class="lobby-bar-label"><span>ARMAMENT</span><strong>${snap.effectiveStats.maxHp} HP</strong></div>
-            <div class="lobby-bar-track"><div class="lobby-bar-fill is-amber" style="width:${armPct}%"></div></div>
+            <div class="lobby-bar-label"><span>MANEUVERABILITY</span><strong>${maneuverScore}/100</strong></div>
+            <div class="lobby-bar-track"><div class="lobby-bar-fill" style="width:${maneuverScore}%"></div></div>
+          </div>
+          <div class="lobby-bar-row">
+            <div class="lobby-bar-label"><span>FIREPOWER</span><strong>${firepowerScore}/100</strong></div>
+            <div class="lobby-bar-track"><div class="lobby-bar-fill is-amber" style="width:${firepowerScore}%"></div></div>
           </div>
         </div>
 

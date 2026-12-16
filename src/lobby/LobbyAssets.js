@@ -618,49 +618,70 @@ export async function loadLobbyAsset(key, { scale = 1, targetHeight = null } = {
   return clone;
 }
 
-// --- Real-Time Aircraft Camouflage Paint & Tactical Markings ---
+// --- Real-Time Historical WWII Camouflage Paint, PBR Sheen & Tactical Markings ---
 export const PAINT_SCHEMES = [
   {
     id: 'standard',
-    label: 'Standard RLM',
+    label: 'Luftwaffe RLM 74/75/76',
     swatches: ['#5f6e52', '#8e9985'],
     tint: null,
     whitewash: 0,
+    roughness: 0.78,
+    metalness: 0.14,
   },
   {
     id: 'olive',
-    label: 'Olive Drab',
+    label: 'RAF Temperate Day',
     swatches: ['#546642', '#3a462d'],
     tint: [0.46, 0.56, 0.36],
     whitewash: 0,
+    roughness: 0.86,
+    metalness: 0.06,
   },
   {
     id: 'desert',
-    label: 'Desert Sand',
+    label: 'North Africa Sand',
     swatches: ['#caa972', '#9c7d4d'],
     tint: [0.85, 0.72, 0.49],
     whitewash: 0.14,
+    roughness: 0.94,
+    metalness: 0.03,
   },
   {
     id: 'winter',
-    label: 'Winter White',
+    label: 'Arctic Whitewash',
     swatches: ['#e1e8ef', '#9aa8b8'],
     tint: [0.92, 0.95, 0.98],
     whitewash: 0.62,
+    roughness: 0.96,
+    metalness: 0.02,
   },
   {
     id: 'naval',
-    label: 'Naval Blue',
-    swatches: ['#4a6b88', '#2c4760'],
-    tint: [0.36, 0.53, 0.68],
-    whitewash: 0.08,
+    label: 'IJN Navy Grey',
+    swatches: ['#5c6c78', '#384652'],
+    tint: [0.44, 0.52, 0.58],
+    whitewash: 0.1,
+    roughness: 0.74,
+    metalness: 0.16,
+  },
+  {
+    id: 'aluminum',
+    label: 'USAAF Bare Aluminum',
+    swatches: ['#cfd6de', '#8e9aa8'],
+    tint: [0.84, 0.87, 0.91],
+    whitewash: 0.35,
+    roughness: 0.34,
+    metalness: 0.62,
   },
   {
     id: 'night',
-    label: 'Night Fighter',
+    label: 'Nachtjäger Black',
     swatches: ['#313844', '#1b2029'],
     tint: [0.24, 0.28, 0.34],
     whitewash: 0,
+    roughness: 0.92,
+    metalness: 0.05,
   },
 ];
 
@@ -918,6 +939,13 @@ export function applyAircraftLivery(
       } else if (mat.color && origColor) {
         const [tr, tg, tb] = scheme.tint;
         mat.color.setRGB(tr, tg, tb);
+      }
+
+      if (typeof mat.roughness === 'number') {
+        mat.roughness = scheme.roughness ?? 0.8;
+      }
+      if (typeof mat.metalness === 'number') {
+        mat.metalness = scheme.metalness ?? 0.12;
       }
 
       applyPsxMaterial(mat, { snap: true });

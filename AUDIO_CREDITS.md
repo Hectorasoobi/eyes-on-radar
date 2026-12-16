@@ -26,6 +26,35 @@ All in-game aircraft engines, weaponry, mechanical SFX, airflow, and explosion r
 | `wind.mp3` | 18.1 KB | `Ju-87/Sounds/wind.wav` | 1.47 s | Airborne cockpit airflow loop (airspeed modulated) |
 | `stall.mp3` | 34.0 KB | `Ju-87/Sounds/stall.wav` | 2.85 s | Aerodynamic stall shudder warning loop |
 | `hit_impact.mp3` | 5.0 KB | `f-14b/Sounds/fuselage-strike.wav` | 0.44 s (trimmed to 0.35 s) | Bullet/cannon hit confirmation |
-| `ui_click.mp3` | 2.5 KB | `bf109/Sounds/click.wav` | 0.15 s | Radar switch & mission contact selection |
+| `ui_click.mp3` | 2.5 KB | `bf109/Sounds/click.wav` | 0.15 s | Radar switch, dial/help toggle & pause click |
 | `rumble.mp3` | 13.8 KB | `ME-262/Sounds/rumble.wav` | 3.84 s (trimmed to 1.10 s) | Scramble & GTA transition beats |
 | `siren.mp3` | 23.6 KB | `P47/Sound/energizer.wav` | 1.95 s | Airfield Scramble defense klaxon |
+| `starter.mp3` | 26.7 KB | `bf109/Sounds/merlin_starter.wav` | trimmed to 2.20 s | Engine crank/ignition on initial runway throttle-up |
+| `runway_roll.mp3` | 31.7 KB | `Douglas-Dc3/Sounds/Roulage.wav` | trimmed to 3.50 s | Tarmac wheel/airframe roll loop on runway |
+| `bomb_whistle.mp3` | 19.6 KB | `F6F-Hellcat/Sounds/missile.wav` | trimmed to 1.60 s | Falling bomb ordnance release whistle |
+| `flaps.mp3` | 16.0 KB | `bf109/Sounds/flaps.wav` | trimmed to 1.30 s | Flaps toggle (`[V]`) actuator |
+| `airframe_hit.mp3` | 8.3 KB | `Ju-87/Sounds/airframe-torsion.wav` | trimmed to 0.65 s | Player airframe impact / flak hit crunch |
+
+---
+
+## 1940s Cockpit Instrument Dial Textures (`public/textures/instruments/`)
+
+Resized to `256×256` RGBA PNGs from FlightGear FGAddon under GNU GPLv2+:
+
+| Output File (`public/textures/instruments/`) | Size | FGAddon Source Path | HUD Gauge |
+|---|---:|---|---|
+| `asi.png` | 93.2 KB | `bf109/Models/Instruments/asi750-ger/asi750.png` | Airspeed Indicator (`IAS km/h`) |
+| `alt.png` | 28.1 KB | `bf109/Models/Instruments/alt-ger/alt-ger.png` | Dual-Hand Altimeter (`ALT m`) |
+| `compass.png` | 43.6 KB | `Spitfire/Models/compass-p11.png` | Rotating Magnetic Compass (`HDG°`) |
+| `attitude.png` | 34.2 KB | `bf109/Models/Instruments/att-ger/att-ger.png` | Artificial Horizon (`ATT` Pitch/Bank) |
+
+---
+
+## Aircraft Historical Spec Metadata (`*-set.xml`)
+
+Verified designations & engine metadata referenced from:
+- `bf109/bf109g-set.xml` (Detlef Faber, Marco Schüle)
+- `fw190/fw190a8-set.xml` (Detlef Faber)
+- `Ju-87/ju87-set.xml` (Emmanuel Baranger)
+- `DO-335/do335-set.xml` (Emmanuel Baranger)
+- `ME-262/me262-set.xml` (Emmanuel Baranger)

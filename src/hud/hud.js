@@ -9,6 +9,8 @@ import * as THREE from 'three';
 import { MISSION_TYPES, WORLD } from '../config.js';
 import { sampleTheaterHeight, THEATERS } from '../world/MapGenerator.js';
 
+const INST_BASE = `${import.meta.env.BASE_URL}textures/instruments/`;
+
 function bakeMinimapBase(theaterId = 'PACIFIC_ATOLL') {
   const size = 136;
   const off = document.createElement('canvas');
@@ -105,6 +107,7 @@ export class CombatHud {
     this.hitmarkerTimer = 0;
     this.hitCamTimer = 0;
     this.eventBannerTimer = 0;
+    this.instrumentsVisible = true;
     this.forceMobileControls = false;
 
     this._projVec = new THREE.Vector3();
@@ -130,8 +133,8 @@ export class CombatHud {
       missionType === MISSION_TYPES.DEPOT_RAID;
 
     const controlHint = isStrike
-      ? 'SHIFT/CTRL: Throttle · B: Brakes · WASD: Pitch/Roll · SPACE/RMB: Bomb · LMB: Guns · [H] Controls · [ESC] Pause'
-      : 'SHIFT/CTRL: Throttle · B: Brakes · WASD: Pitch/Roll · LMB/SPACE: Guns · [H] Controls · [ESC] Pause';
+      ? 'SHIFT/CTRL: Throttle · WASD: Flight · SPACE/RMB: Bomb · LMB: Guns · [I] Dials · [H] Help · [ESC] Pause'
+      : 'SHIFT/CTRL: Throttle · WASD: Flight · LMB/SPACE: Guns · [I] Dials · [H] Help · [ESC] Pause';
 
     this.root.innerHTML = `
       <div class="combat-hud">
@@ -227,6 +230,36 @@ export class CombatHud {
           <div class="wt-hull-num"><span>HULL</span><strong id="hud-hp-val">100</strong></div>
         </div>
 
+        <!-- 1940s Analog Cockpit Instrument Cluster ([I] Toggle) -->
+        <div class="wt-instruments ${this.instrumentsVisible ? '' : 'is-hidden'}" id="hud-instruments" aria-hidden="true">
+          <div class="wt-dial" title="Airspeed Indicator (km/h)">
+            <img class="wt-dial-face" src="${INST_BASE}asi.png" alt="ASI" />
+            <div class="wt-dial-needle" id="dial-asi-needle"></div>
+            <div class="wt-dial-cap"></div>
+            <span class="wt-dial-tag">IAS</span>
+          </div>
+          <div class="wt-dial" title="Altimeter (m)">
+            <img class="wt-dial-face" src="${INST_BASE}alt.png" alt="ALT" />
+            <div class="wt-dial-needle is-short" id="dial-alt-1000"></div>
+            <div class="wt-dial-needle" id="dial-alt-100"></div>
+            <div class="wt-dial-cap"></div>
+            <span class="wt-dial-tag">ALT</span>
+          </div>
+          <div class="wt-dial" title="Magnetic Heading Compass">
+            <img class="wt-dial-face" id="dial-hdg-card" src="${INST_BASE}compass.png" alt="HDG" />
+            <div class="wt-dial-lubber"></div>
+            <div class="wt-dial-cap"></div>
+            <span class="wt-dial-tag">HDG</span>
+          </div>
+          <div class="wt-dial" title="Artificial Horizon">
+            <div class="wt-dial-horizon-clip">
+              <img class="wt-dial-face is-horizon" id="dial-att-horizon" src="${INST_BASE}attitude.png" alt="ATT" />
+            </div>
+            <div class="wt-dial-att-bar"></div>
+            <span class="wt-dial-tag">ATT</span>
+          </div>
+        </div>
+
         <div class="hud-bottom-hint">${controlHint}</div>
 
         <!-- Compact Controls Quick Reference ([H] Toggle) -->
@@ -238,7 +271,7 @@ export class CombatHud {
           <div class="hud-help-row"><span>Q / E</span><strong>Rudder / Steer</strong></div>
           <div class="hud-help-row"><span>G / V / B</span><strong>Gear / Flaps / Brakes</strong></div>
           <div class="hud-help-row"><span>SPACE / LMB / RMB</span><strong>Fire / Bomb</strong></div>
-          <div class="hud-help-row"><span>ESC / H</span><strong>Pause / Hide Help</strong></div>
+          <div class="hud-help-row"><span>I / H / ESC</span><strong>Dials / Help / Pause</strong></div>
         </div>
 
         <!-- Mobile Multi-Touch Flight + Throttle Controls -->
@@ -281,6 +314,13 @@ export class CombatHud {
     const el = this.root.querySelector('#hud-controls-help');
     if (!el) return;
     el.style.display = el.style.display === 'none' ? 'block' : 'none';
+  }
+
+  toggleInstruments() {
+    this.instrumentsVisible = !this.instrumentsVisible;
+    const el = this.root.querySelector('#hud-instruments');
+    if (!el) return;
+    el.classList.toggle('is-hidden', !this.instrumentsVisible);
   }
 
   triggerHitmarker(isKill = false) {
@@ -634,6 +674,31 @@ export class CombatHud {
       const mm = String(Math.floor(sec / 60)).padStart(2, '0');
       const ss = String(sec % 60).padStart(2, '0');
       timerEl.textContent = `${mm}:${ss}`;
+    }
+
+    // Drive 1940s Analog Cockpit Dials (ASI, ALT, HDG, ATT)
+    const asiNeedle = this.root.querySelector('#dial-asi-needle');
+    const alt100 = this.root.querySelector('#dial-alt-100');
+    const alt1000 = this.root.querySelector('#dial-alt-1000');
+    const hdgCard = this.root.querySelector('#dial-hdg-card');
+    const attHorizon = this.root.querySelector('#dial-att-horizon');
+    if (asiNeedle) {
+      const iasDeg = -150 + THREE.MathUtils.clamp((aircraft.iasKmh || 0) / 750, 0, 1) * 300;
+      asiNeedle.style.transform = `translate(-50%, -100%) rotate(${iasDeg.toFixed(1)}deg)`;
+    }
+    if (alt100 && alt1000) {
+      const altM = Math.max(0, aircraft.root.position.y);
+      alt100.style.transform = `translate(-50%, -100%) rotate(${(((altM % 1000) / 1000) * 360).toFixed(1)}deg)`;
+      alt1000.style.transform = `translate(-50%, -100%) rotate(${(((altM % 10000) / 10000) * 360).toFixed(1)}deg)`;
+    }
+    if (hdgCard) {
+      const hdgDeg = aircraft.getHeadingDegrees();
+      hdgCard.style.transform = `rotate(${(-hdgDeg).toFixed(1)}deg)`;
+    }
+    if (attHorizon) {
+      const bankDeg = (-aircraft.bank * 180) / Math.PI;
+      const pitchPx = THREE.MathUtils.clamp(aircraft.pitch * 18, -12, 12);
+      attHorizon.style.transform = `rotate(${bankDeg.toFixed(1)}deg) translateY(${pitchPx.toFixed(1)}px)`;
     }
 
     // 2. Dual Mouse Aim Circle + Bore Crosshair Projection

@@ -122,6 +122,7 @@ let rpModalOpen = false;
 let rpModalTab = 'mods';
 let lowGraphics = false;
 let lastGearDown = true;
+let lastFlapsDown = false;
 
 function applyLobbyFogForWeather(w) {
   if (w === 'rainy') {
@@ -176,7 +177,8 @@ eventBus.on('hud:banner', (payload) => {
   hud.showEventBanner(payload);
 });
 eventBus.on('player:damaged', () => {
-  sound.playExplosion(0, false);
+  sound.playAirframeHit();
+  sound.playExplosion(120, false);
   cameraRig.addShake(0.55);
 });
 eventBus.on('player:crashed', ({ position }) => {
@@ -583,6 +585,7 @@ function enterCombat() {
   input.setEnabled(true);
 
   lastGearDown = playerAircraft.gearDown;
+  lastFlapsDown = playerAircraft.flapsDown;
   sound.setFlightMode(progression.getSelectedAircraft().id);
   missionManager.activateCombat();
   hud.update(0, {
@@ -599,6 +602,7 @@ function enterPause() {
   if (gameState !== GAME_STATES.PLAYING) return;
   gameState = GAME_STATES.PAUSED;
   input.setEnabled(false);
+  sound.playUiClick();
   sound.stopAllLoops();
 
   const showPause = () => {
@@ -736,6 +740,7 @@ function animate() {
       uiRoot.querySelector('#pause-modal')?.remove();
       gameState = GAME_STATES.PLAYING;
       input.setEnabled(true);
+      sound.playUiClick();
       sound.setFlightMode(progression.getSelectedAircraft().id);
     }
   } else if (gameState === GAME_STATES.PLAYING) {
@@ -744,6 +749,11 @@ function animate() {
     } else {
       if (input.consumeHelpToggle()) {
         hud.toggleControlsHelp();
+        sound.playUiClick();
+      }
+      if (input.consumeInstrumentsToggle()) {
+        hud.toggleInstruments();
+        sound.playUiClick();
       }
       const frameInput = input.getState(missionManager.missionType);
       missionManager.update(dt, elapsed, frameInput);
@@ -759,6 +769,10 @@ function animate() {
       if (playerAircraft.gearDown !== lastGearDown) {
         lastGearDown = playerAircraft.gearDown;
         sound.playGearToggle();
+      }
+      if (playerAircraft.flapsDown !== lastFlapsDown) {
+        lastFlapsDown = playerAircraft.flapsDown;
+        sound.playFlapsToggle();
       }
 
       if (missionManager.finishing && missionManager.finishVictory) {
