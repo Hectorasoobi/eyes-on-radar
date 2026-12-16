@@ -159,8 +159,8 @@ eventBus.on('target:destroyed', () => {
   cameraRig.addShake(0.65);
   progression.recordTargetDestroyed();
 });
-eventBus.on('hud:killFeed', (payload) => {
-  hud.showKillFeed(payload);
+eventBus.on('hud:banner', (payload) => {
+  hud.showEventBanner(payload);
 });
 eventBus.on('player:damaged', () => {
   sound.playExplosion(false);
@@ -175,10 +175,6 @@ eventBus.on('vfx:touchdown', ({ position }) => {
     color: 0xd6cfc2,
     scale: 0.9,
   });
-});
-eventBus.on('radio:say', ({ text }) => {
-  sound.playRadioSquelch();
-  hud.showRadioMessage(text);
 });
 
 // --- Raycaster & Orbit/Map Interaction ---

@@ -94,22 +94,6 @@ export class MissionManager {
 
   activateCombat() {
     this.active = true;
-    const msgMap = {
-      [MISSION_TYPES.AIRFIELD_DEFENSE]:
-        'Eagle Control: Air-raid sirens! Enemy attackers inbound from the North — hold [SHIFT] and scramble immediately!',
-      [MISSION_TYPES.NAVAL_STRIKE]:
-        'Eagle Control: Cleared for runway takeoff. Head North 5.7 km to the Pacific shipping lane and sink the enemy convoy.',
-      [MISSION_TYPES.CAS_GROUND]:
-        'Eagle Control: Cleared for takeoff. Armored column spotted 6.1 km North on the El Alamein supply highway.',
-      [MISSION_TYPES.AIR_INTERCEPT]:
-        'Eagle Control: Bombers & escorts at 1,650 m over the fjord. Take off and climb North to intercept.',
-      [MISSION_TYPES.DEPOT_RAID]:
-        'Eagle Control: Enemy valley radar complex 7.6 km NW. Strike all targets and return to runway for RTB bonus!',
-    };
-    eventBus.emit('radio:say', {
-      text: msgMap[this.missionType] || 'Eagle Control: Cleared for runway takeoff!',
-      priority: 'high',
-    });
   }
 
   abort() {
@@ -150,24 +134,10 @@ export class MissionManager {
     const killed = this._getTargetManager().damageTarget(target, amount);
     if (killed) {
       this.destroyedCount += 1;
-      eventBus.emit('hud:killFeed', {
+      eventBus.emit('hud:banner', {
         title: 'TARGET DESTROYED',
-        subtitle: target.name,
-        rpBonus: target.isBoss ? 50 : 35,
+        subtitle: `${target.name} · +${target.isBoss ? 50 : 35} RP`,
       });
-
-      const remaining = this.getAliveCount();
-      if (remaining === 1) {
-        eventBus.emit('radio:say', {
-          text: 'Eagle Control: Direct hit! One hostile remaining — finish the objective!',
-          priority: 'high',
-        });
-      } else if (remaining > 1) {
-        eventBus.emit('radio:say', {
-          text: `Eagle Control: ${target.name} destroyed! ${remaining} hostiles remaining.`,
-          priority: 'normal',
-        });
-      }
     }
   }
 
@@ -178,13 +148,13 @@ export class MissionManager {
     this.rtbBonusEarned = rtbBonus;
     this.finishTimer = victory ? 2.1 : 1.5;
 
-    eventBus.emit('radio:say', {
-      text: rtbBonus
-        ? 'Eagle Control: Touchdown confirmed on home strip! RTB Bonus awarded — mission complete.'
+    eventBus.emit('hud:banner', {
+      title: victory ? 'MISSION ACCOMPLISHED' : 'AIRCRAFT LOST',
+      subtitle: rtbBonus
+        ? 'SAFE LANDING BONUS AWARDED'
         : victory
-          ? 'Eagle Control: Objective cleared! Well flown.'
-          : 'Eagle Control: Critical failure! Return to hangar.',
-      priority: 'high',
+          ? 'OBJECTIVE CLEARED'
+          : 'SORTIE TERMINATED',
     });
   }
 
@@ -269,11 +239,11 @@ export class MissionManager {
           if (!this.rtbAvailable) {
             this.rtbAvailable = true;
             this.mapGenerator.setRtbGatesVisible(true);
-            eventBus.emit('radio:say', {
-              text: this.rtbMandatory
-                ? 'Eagle Control: All targets destroyed! RTB — Follow green approach gates and land on friendly runway!'
-                : 'Eagle Control: Area cleared! Land on friendly runway for RTB bonus or press [ENTER] to complete now.',
-              priority: 'high',
+            eventBus.emit('hud:banner', {
+              title: 'ALL TARGETS CLEARED — RTB',
+              subtitle: this.rtbMandatory
+                ? 'RETURN TO FRIENDLY RUNWAY'
+                : 'LAND ON RUNWAY OR PRESS [ENTER]',
             });
           }
           if (this.aircraft.isStoppedOnRunway) {

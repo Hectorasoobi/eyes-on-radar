@@ -1,6 +1,4 @@
-// Lightweight Web Audio API tactical SFX & dynamic 1940s engine synthesizer (MVP audio layer).
-// Strictly initializes only after a user gesture (course rule) and supports instant 1-click Mute.
-// Phase 3 will layer Colab-generated Turkish AM radio clips & Howler SFX cleanly on top.
+// Mechanical & combat SFX synthesizer (engine, gunfire, bombs, flak, explosions, siren).
 
 export class SoundEngine {
   constructor() {
@@ -65,32 +63,6 @@ export class SoundEngine {
     gain.connect(this.ctx.destination);
     osc.start(now);
     osc.stop(now + 0.2);
-  }
-
-  playRadioSquelch() {
-    if (this.muted || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    const bufferSize = Math.floor(this.ctx.sampleRate * 0.12);
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i += 1) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.45));
-    }
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = buffer;
-
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = 1650;
-    filter.Q.value = 2.4;
-
-    const gain = this.ctx.createGain();
-    gain.gain.value = 0.09;
-
-    noise.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.ctx.destination);
-    noise.start(now);
   }
 
   playGunShot() {

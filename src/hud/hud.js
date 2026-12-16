@@ -65,6 +65,30 @@ function bakeMinimapBase(theaterId = 'PACIFIC_ATOLL') {
   return off;
 }
 
+const CARDINALS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+
+function bearingToCardinal(dx, dz) {
+  const deg = ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
+  return CARDINALS[Math.round(deg / 45) % 8];
+}
+
+function objectiveLabelForMission(missionType) {
+  switch (missionType) {
+    case MISSION_TYPES.AIRFIELD_DEFENSE:
+      return 'INTERCEPT RAIDERS';
+    case MISSION_TYPES.NAVAL_STRIKE:
+      return 'NAVAL CONVOY';
+    case MISSION_TYPES.CAS_GROUND:
+      return 'ARMORED COLUMN';
+    case MISSION_TYPES.AIR_INTERCEPT:
+      return 'BOMBER WING';
+    case MISSION_TYPES.DEPOT_RAID:
+      return 'RADAR COMPLEX';
+    default:
+      return 'HOSTILE SECTOR';
+  }
+}
+
 export class CombatHud {
   constructor(rootEl, { onPause, onToggleMute }) {
     this.root = rootEl;
@@ -80,8 +104,7 @@ export class CombatHud {
 
     this.hitmarkerTimer = 0;
     this.hitCamTimer = 0;
-    this.radioTimer = 0;
-    this.killFeedTimer = 0;
+    this.eventBannerTimer = 0;
     this.forceMobileControls = false;
 
     this._projVec = new THREE.Vector3();
@@ -127,19 +150,27 @@ export class CombatHud {
           <div class="hitmarker" id="hud-hitmarker"></div>
         </div>
 
-        <!-- Top-Left War Thunder RB Crisp Telemetry (JetBrains Mono) -->
-        <div class="wt-telemetry">
-          <div class="wt-tel-row"><span>THR</span><strong id="hud-thr">0%</strong></div>
-          <div class="wt-wep-heat-track" id="hud-wep-wrap"><div class="wt-wep-heat-fill" id="hud-wep-heat" style="width:0%"></div></div>
-          <div class="wt-tel-row"><span>IAS</span><strong id="hud-ias">0 km/h</strong></div>
-          <div class="wt-tel-row"><span>ALT</span><strong id="hud-alt">0 m</strong></div>
-          <div class="wt-tel-row"><span>HDG</span><strong id="hud-hdg">000°</strong></div>
-          <div class="wt-tel-row"><span>${isStrike ? 'BOMB' : 'GUNS'}</span><strong id="hud-wpn">RDY</strong></div>
-          <div class="wt-wep-heat-track" id="hud-gun-wrap" title="Gun Barrel Heat"><div class="wt-wep-heat-fill" id="hud-gun-heat" style="width:0%"></div></div>
-          <div class="wt-status-badges" id="hud-status-badges">
-            <span class="wt-badge is-gear" id="badge-gear">GEAR</span>
-            <span class="wt-badge" id="badge-flaps">FLAPS</span>
-            <span class="wt-badge is-danger" id="badge-stall" style="display:none">STALL</span>
+        <!-- Top-Left War Thunder RB Crisp Telemetry + Minimal Objective Tracker -->
+        <div class="wt-topleft-stack">
+          <div class="wt-telemetry">
+            <div class="wt-tel-row"><span>THR</span><strong id="hud-thr">0%</strong></div>
+            <div class="wt-wep-heat-track" id="hud-wep-wrap"><div class="wt-wep-heat-fill" id="hud-wep-heat" style="width:0%"></div></div>
+            <div class="wt-tel-row"><span>IAS</span><strong id="hud-ias">0 km/h</strong></div>
+            <div class="wt-tel-row"><span>ALT</span><strong id="hud-alt">0 m</strong></div>
+            <div class="wt-tel-row"><span>HDG</span><strong id="hud-hdg">000°</strong></div>
+            <div class="wt-tel-row"><span>GUNS</span><strong id="hud-guns">LIVE</strong></div>
+            <div class="wt-wep-heat-track" id="hud-gun-wrap" title="Gun Barrel Heat"><div class="wt-wep-heat-fill" id="hud-gun-heat" style="width:0%"></div></div>
+            ${isStrike ? '<div class="wt-tel-row"><span>BOMB</span><strong id="hud-bomb">RDY</strong></div>' : ''}
+            <div class="wt-status-badges" id="hud-status-badges">
+              <span class="wt-badge is-gear" id="badge-gear">GEAR</span>
+              <span class="wt-badge" id="badge-flaps">FLAPS</span>
+              <span class="wt-badge is-danger" id="badge-stall" style="display:none">STALL</span>
+            </div>
+          </div>
+
+          <div class="wt-objective" id="hud-objective">
+            <span class="wt-obj-label" id="hud-obj-label">OBJECTIVE</span>
+            <span class="wt-obj-detail" id="hud-obj-detail">—</span>
           </div>
         </div>
 
@@ -174,18 +205,6 @@ export class CombatHud {
           <canvas class="wt-minimap" id="wt-minimap" width="136" height="136"></canvas>
         </div>
 
-        <!-- Eagle Control Radio Strip -->
-        <div class="hud-radio" id="hud-radio">
-          <img class="hud-radio-avatar" src="./images/radar-operator.jpg" alt="Eagle Control" />
-          <div class="hud-radio-body">
-            <div class="hud-radio-header">
-              <span class="radio-dot"></span>
-              <span>EAGLE CONTROL · AM RADIO</span>
-            </div>
-            <div class="hud-radio-text" id="hud-radio-text">Radio link active.</div>
-          </div>
-        </div>
-
         <!-- 1999 PS1 War Thunder Hit-Cam Damage Report PiP Box -->
         <div class="psx-hitcam" id="psx-hitcam" aria-hidden="true">
           <div class="psx-hitcam-head" id="psx-hitcam-head">HIT</div>
@@ -194,10 +213,10 @@ export class CombatHud {
           <div class="psx-hitcam-tgt" id="psx-hitcam-tgt">Target</div>
         </div>
 
-        <!-- War Thunder Golden Kill-Feed Banner -->
-        <div class="wt-killfeed" id="wt-killfeed">
-          <div class="wt-kill-title" id="kill-title">TARGET DESTROYED</div>
-          <div class="wt-kill-sub" id="kill-sub">+40 RP</div>
+        <!-- Borderless Center-Top Military Event Banner -->
+        <div class="wt-event-banner" id="hud-event-banner" aria-live="polite">
+          <div class="wt-event-title" id="event-banner-title"></div>
+          <div class="wt-event-sub" id="event-banner-sub"></div>
         </div>
 
         <!-- Bottom-Left Aircraft Damage Silhouette -->
@@ -303,24 +322,15 @@ export class CombatHud {
     this.hitCamTimer = 2.6;
   }
 
-  showKillFeed({ title, subtitle, rpBonus }) {
-    const box = this.root.querySelector('#wt-killfeed');
-    const tEl = this.root.querySelector('#kill-title');
-    const sEl = this.root.querySelector('#kill-sub');
+  showEventBanner({ title, subtitle = '' }) {
+    const box = this.root.querySelector('#hud-event-banner');
+    const tEl = this.root.querySelector('#event-banner-title');
+    const sEl = this.root.querySelector('#event-banner-sub');
     if (!box || !tEl || !sEl) return;
-    tEl.textContent = title;
-    sEl.textContent = `${subtitle} · +${rpBonus} RP`;
+    tEl.textContent = title || '';
+    sEl.textContent = subtitle || '';
     box.classList.add('is-visible');
-    this.killFeedTimer = 3.2;
-  }
-
-  showRadioMessage(text) {
-    const box = this.root.querySelector('#hud-radio');
-    const txt = this.root.querySelector('#hud-radio-text');
-    if (!box || !txt) return;
-    txt.textContent = text;
-    box.classList.add('is-visible');
-    this.radioTimer = 5.8;
+    this.eventBannerTimer = 2.5;
   }
 
   _drawMinimap(aircraft, allies, targets) {
@@ -413,7 +423,8 @@ export class CombatHud {
     const iasEl = this.root.querySelector('#hud-ias');
     const altEl = this.root.querySelector('#hud-alt');
     const hdgEl = this.root.querySelector('#hud-hdg');
-    const wpnEl = this.root.querySelector('#hud-wpn');
+    const gunsEl = this.root.querySelector('#hud-guns');
+    const bombEl = this.root.querySelector('#hud-bomb');
     const hpVal = this.root.querySelector('#hud-hp-val');
     const hullSvg = this.root.querySelector('#hull-svg-path');
     const tgtEl = this.root.querySelector('#hud-tgt-count');
@@ -471,7 +482,7 @@ export class CombatHud {
       } else if (aircraft.onGround) {
         runwayPrompt.style.display = 'block';
         if (aircraft.iasKmh >= 150) {
-          runwayPrompt.textContent = 'ROTATION SPEED REACHED — PULL UP [W / MOUSE UP] TO LIFT OFF!';
+          runwayPrompt.textContent = 'ROTATION SPEED REACHED — PULL UP [W / MOUSE UP] TO LIFT OFF';
           runwayPrompt.classList.add('is-ready');
         } else {
           runwayPrompt.textContent = 'HOLD [SHIFT] TO INCREASE THROTTLE — ROTATE AT 160 KM/H';
@@ -512,25 +523,69 @@ export class CombatHud {
           : '#ffd38c';
     }
 
-    const isStrike =
-      missionManager.missionType === MISSION_TYPES.NAVAL_STRIKE ||
-      missionManager.missionType === MISSION_TYPES.CAS_GROUND ||
-      missionManager.missionType === MISSION_TYPES.DEPOT_RAID;
-
-    if (wpnEl) {
+    if (gunsEl) {
       if (weapons.gunOverheated) {
-        wpnEl.textContent = 'OVERHEAT';
-        wpnEl.style.color = '#ff3b3b';
-      } else if (isStrike) {
-        wpnEl.textContent = weapons.bombCooldown <= 0.05 ? 'RDY' : `${weapons.bombCooldown.toFixed(1)}s`;
-        wpnEl.style.color = weapons.ccipLocked
-          ? '#ff4d4d'
-          : weapons.bombCooldown <= 0.05
-            ? '#8cff9e'
-            : '#ffb86c';
+        gunsEl.textContent = 'OVERHEAT';
+        gunsEl.style.color = '#ff4d4d';
+      } else if (weapons.gunHeat > 0.72) {
+        gunsEl.textContent = 'HOT';
+        gunsEl.style.color = '#ffb86c';
       } else {
-        wpnEl.textContent = weapons.gunHeat > 0.72 ? 'HOT' : 'LIVE';
-        wpnEl.style.color = weapons.gunHeat > 0.72 ? '#ffb86c' : '#8cff9e';
+        gunsEl.textContent = 'LIVE';
+        gunsEl.style.color = '#8cff9e';
+      }
+    }
+
+    if (bombEl) {
+      bombEl.textContent = weapons.bombCooldown <= 0.05 ? 'RDY' : `${weapons.bombCooldown.toFixed(1)}s`;
+      bombEl.style.color = weapons.ccipLocked
+        ? '#ff4d4d'
+        : weapons.bombCooldown <= 0.05
+          ? '#8cff9e'
+          : '#ffb86c';
+    }
+
+    // Minimal War Thunder Objective Tracker
+    const objWrap = this.root.querySelector('#hud-objective');
+    const objLabel = this.root.querySelector('#hud-obj-label');
+    const objDetail = this.root.querySelector('#hud-obj-detail');
+    if (objWrap && objLabel && objDetail) {
+      if (missionManager.rtbAvailable) {
+        const dx = WORLD.runwayPos.x - aircraft.root.position.x;
+        const dz = WORLD.runwayPos.z - aircraft.root.position.z;
+        const distTxt =
+          rwDistNow >= 1000 ? `${(rwDistNow / 1000).toFixed(1)} KM` : `${Math.round(rwDistNow)} M`;
+        objLabel.textContent = 'RTB';
+        objDetail.textContent = `RETURN TO RUNWAY — ${distTxt} ${bearingToCardinal(dx, dz)}`;
+        objWrap.classList.add('is-rtb');
+      } else {
+        let refPos = null;
+        let bestD = Infinity;
+        for (const t of missionManager.getActiveTargets()) {
+          if (!t.alive) continue;
+          const d = aircraft.root.position.distanceTo(t.position);
+          if (d < bestD) {
+            bestD = d;
+            refPos = t.position;
+          }
+        }
+        if (!refPos && missionManager.contact?.targetPos) {
+          refPos = missionManager.contact.targetPos;
+          bestD = Math.hypot(
+            refPos.x - aircraft.root.position.x,
+            refPos.z - aircraft.root.position.z
+          );
+        }
+        const dx = refPos ? refPos.x - aircraft.root.position.x : 0;
+        const dz = refPos ? refPos.z - aircraft.root.position.z : -1;
+        const distTxt = !Number.isFinite(bestD)
+          ? '0 M'
+          : bestD >= 1000
+            ? `${(bestD / 1000).toFixed(1)} KM`
+            : `${Math.round(bestD)} M`;
+        objLabel.textContent = 'OBJECTIVE';
+        objDetail.textContent = `${objectiveLabelForMission(missionManager.missionType)} — ${distTxt} ${bearingToCardinal(dx, dz)} [${missionManager.destroyedCount}/${missionManager.totalTargets}]`;
+        objWrap.classList.remove('is-rtb');
       }
     }
 
@@ -591,7 +646,7 @@ export class CombatHud {
       }
     }
 
-    // 3. Warnings, Hitmarker, KillFeed, Radio Timers
+    // 3. Warnings, Hitmarker, Event Banner Timers
     const warnBox = this.root.querySelector('#hud-warnings');
     if (warnBox) {
       const warns = [];
@@ -619,16 +674,10 @@ export class CombatHud {
         this.root.querySelector('#psx-hitcam')?.classList.remove('is-visible');
       }
     }
-    if (this.killFeedTimer > 0) {
-      this.killFeedTimer -= dt;
-      if (this.killFeedTimer <= 0) {
-        this.root.querySelector('#wt-killfeed')?.classList.remove('is-visible');
-      }
-    }
-    if (this.radioTimer > 0) {
-      this.radioTimer -= dt;
-      if (this.radioTimer <= 0) {
-        this.root.querySelector('#hud-radio')?.classList.remove('is-visible');
+    if (this.eventBannerTimer > 0) {
+      this.eventBannerTimer -= dt;
+      if (this.eventBannerTimer <= 0) {
+        this.root.querySelector('#hud-event-banner')?.classList.remove('is-visible');
       }
     }
 
