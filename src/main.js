@@ -26,6 +26,7 @@ import { GroundTargetManager } from './missions/GroundTargetManager.js';
 import { AlliedSquadronManager } from './mission/alliedSquadron.js';
 import { WeaponsSystem } from './mission/weapons.js';
 import { MissionManager } from './missions/MissionManager.js';
+import { resolveAssignedAircraft } from './missions/MissionCatalog.js';
 import { SoundEngine } from './audio/soundEngine.js';
 import { CombatHud } from './hud/hud.js';
 import {
@@ -190,8 +191,14 @@ eventBus.on('weapon:bombDropped', () => {
   sound.playBombDrop();
   cameraRig.addShake(0.18);
 });
+// Historical sortie lock: in combat the assigned mission aircraft (not the hangar plane) drives audio
+function sortieAircraftId() {
+  const hangarId = progression.getSelectedAircraft().id;
+  return missionManager.contact ? resolveAssignedAircraft(missionManager.contact, hangarId) : hangarId;
+}
+
 eventBus.on('weapon:gunFired', () => {
-  sound.playGunShot(progression.getSelectedAircraft().id);
+  sound.playGunShot(sortieAircraftId());
 });
 eventBus.on('weapon:hit', ({ isBomb, target, killed }) => {
   sound.playHitMarker();
@@ -520,7 +527,9 @@ const sharedUiHandlers = {
     }
     let contact = radarSystem.getSelectedContact();
     if (!contact) {
-      const first = radarSystem.getVisibleContacts()[0];
+      const hangarId = progression.getSelectedAircraft().id;
+      const visible = radarSystem.getVisibleContacts();
+      const first = visible.find((c) => c.aircraftPool?.includes(hangarId)) || visible[0];
       if (first) {
         radarSystem.selectContact(first.id);
         contact = first;
@@ -661,7 +670,7 @@ function enterCombat() {
 
   lastGearDown = playerAircraft.gearDown;
   lastFlapsDown = playerAircraft.flapsDown;
-  sound.setFlightMode(progression.getSelectedAircraft().id);
+  sound.setFlightMode(sortieAircraftId());
   sound.setWeatherAmbience(weather, 'combat');
   missionManager.activateCombat();
   hud.update(0, {
@@ -697,7 +706,7 @@ function enterPause() {
           uiRoot.querySelector('#pause-modal')?.remove();
           gameState = GAME_STATES.PLAYING;
           input.setEnabled(true);
-          sound.setFlightMode(progression.getSelectedAircraft().id);
+          sound.setFlightMode(sortieAircraftId());
         },
         onRestartMission: () => {
           uiRoot.querySelector('#pause-modal')?.remove();
@@ -773,6 +782,11 @@ function updateHangarTentTag() {
   const minTop = window.innerWidth <= 900 ? 136 : 82;
   const sx = Math.max(96, Math.min(window.innerWidth - 96, (tentProjVec.x * 0.5 + 0.5) * window.innerWidth));
   const sy = Math.max(minTop, Math.min(window.innerHeight - 130, (-tentProjVec.y * 0.5 + 0.5) * window.innerHeight));
+  // Hide while the label would sit on top of the left aircraft stat card
+  if (window.innerWidth > 900 && sx < 340 && lobbyTab === 'HANGAR') {
+    tag.style.display = 'none';
+    return;
+  }
   tag.style.display = 'inline-flex';
   tag.style.left = `${sx.toFixed(1)}px`;
   tag.style.top = `${sy.toFixed(1)}px`;
@@ -823,7 +837,7 @@ function animate() {
       gameState = GAME_STATES.PLAYING;
       input.setEnabled(true);
       sound.playUiClick();
-      sound.setFlightMode(progression.getSelectedAircraft().id);
+      sound.setFlightMode(sortieAircraftId());
       sound.setWeatherAmbience(weather, 'combat');
     }
   } else if (gameState === GAME_STATES.PLAYING) {

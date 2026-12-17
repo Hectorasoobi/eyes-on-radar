@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const FG = 'https://svn.code.sf.net/p/flightgear/fgaddon/trunk/Aircraft/';
 const ROOT = process.cwd();
@@ -20,7 +21,7 @@ fs.mkdirSync(OUT_LIVERIES, { recursive: true });
 fs.mkdirSync(OUT_MODELS, { recursive: true });
 fs.mkdirSync(TMP_DIR, { recursive: true });
 
-async function fetchBuffer(relPath) {
+export async function fetchBuffer(relPath) {
   const url = relPath.startsWith('http') ? relPath : `${FG}${relPath}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
@@ -50,7 +51,7 @@ function isValidWav(buf) {
   );
 }
 
-function isValidPng(buf) {
+export function isValidPng(buf) {
   return (
     buf &&
     buf.length > 10240 &&
@@ -61,7 +62,7 @@ function isValidPng(buf) {
   );
 }
 
-function resizePngBatch(jobs) {
+export function resizePngBatch(jobs) {
   if (jobs.length === 0) return;
   const psLines = [
     'Add-Type -AssemblyName System.Drawing',
@@ -114,7 +115,7 @@ function parseAcMaterial(line) {
   };
 }
 
-function parseAc3d(text) {
+export function parseAc3d(text) {
   const lines = text.split(/\r?\n/);
   let cursor = 0;
 
@@ -274,7 +275,7 @@ function parseAc3d(text) {
   return { materials: acMaterials, root };
 }
 
-function flattenObjects(node, out = []) {
+export function flattenObjects(node, out = []) {
   if (!node) return out;
   if (node.type === 'poly' && node.vertices.length > 0 && node.surfaces.length > 0) {
     out.push(node);
@@ -283,7 +284,7 @@ function flattenObjects(node, out = []) {
   return out;
 }
 
-function buildMeshPrimitives(
+export function buildMeshPrimitives(
   objects,
   acMaterials,
   mapCoord,
@@ -413,7 +414,7 @@ function buildMeshPrimitives(
   return { buckets: [...buckets.values()], pivotTranslation };
 }
 
-function packGlb({ groups, texBuffers }) {
+export function packGlb({ groups, texBuffers }) {
   const binChunks = [];
   let binByteOffset = 0;
   const bufferViews = [];
@@ -869,7 +870,11 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+if (isDirectRun) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

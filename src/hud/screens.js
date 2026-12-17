@@ -4,8 +4,50 @@
 // 3. Inside-Tent Single Missions Briefing Panel alongside the 3D Wooden Map Table
 // 4. GTA V 3-beat transition flash, Pause Menu, and Post-Mission Debrief with animated RP bar
 
-import { AIRCRAFT_CATALOG, AIRCRAFT_ORDER, MISSION_TYPES } from '../config.js';
+import {
+  AIRCRAFT_CATALOG,
+  AIRCRAFT_ORDER,
+  MISSION_TYPES,
+  NATIONS,
+  NATION_ORDER,
+  TECH_TREE_LAYOUT,
+  TREE_BRANCHES,
+} from '../config.js';
 import { progression } from '../core/progression.js';
+import { resolveAssignedAircraft } from '../missions/MissionCatalog.js';
+
+let treeNation = null;
+const RANK_LABELS = ['', 'Rank I', 'Rank II', 'Rank III', 'Rank IV'];
+const ROMAN = ['', 'I', 'II', 'III', 'IV'];
+const PLANE_ICON = `<svg viewBox="0 0 64 26" class="wt-tree-plane" aria-hidden="true"><path d="M32 2l3 8 24 5v3l-24-2-1 6 7 2v2H23v-2l7-2-1-6L5 18v-3l24-5 3-8Z" fill="currentColor"/></svg>`;
+
+export function renderModePill() {
+  return `
+    <div class="wt-mode-pill" role="group" aria-label="Game Mode">
+      <span class="wt-mode-opt is-active">HISTORICAL MISSIONS</span>
+      <span class="wt-mode-opt is-disabled" title="Free aircraft selection &amp; bot/multiplayer skirmishes coming in next update">CUSTOM / MULTIPLAYER (COMING SOON)</span>
+    </div>`;
+}
+
+// Historical lock line for briefing cards: ASSIGNED AIRCRAFT: [Flag] Plane Name · HISTORICAL LOCK
+export function renderAssignedAircraftLine(contact, hangarId) {
+  const id = resolveAssignedAircraft(contact, hangarId);
+  const c = AIRCRAFT_CATALOG[id] || AIRCRAFT_CATALOG[hangarId];
+  return `<span class="wt-assigned-line"><span class="wt-flag">${c.flag}</span> <strong>${c.name}</strong> · HISTORICAL LOCK</span>`;
+}
+
+
+function nodeStatus(node, freeRp) {
+  return node.unlocked
+    ? '✓ Researched'
+    : node.isActive
+      ? 'Researching'
+      : node.canResearch
+        ? freeRp > 0
+          ? 'Invest RP'
+          : 'Research'
+        : 'Locked';
+}
 
 function renderNodeCard(node, freeRp) {
   const pct = Math.round((node.currentRp / node.rpCost) * 100);
@@ -16,21 +58,12 @@ function renderNodeCard(node, freeRp) {
       : node.canResearch
         ? 'wt-mod-card'
         : 'wt-mod-card is-locked';
-  const status = node.unlocked
-    ? '✓ Researched'
-    : node.isActive
-      ? 'Researching'
-      : node.canResearch
-        ? freeRp > 0
-          ? 'Invest RP'
-          : 'Research'
-        : 'Locked';
 
   return `
     <button class="${cls}" data-rp-node="${node.id}" type="button" title="${node.summary}">
       <div class="wt-mod-top">
         <span class="wt-mod-code">${node.shortCode}</span>
-        <span class="wt-mod-status">${status}</span>
+        <span class="wt-mod-status">${nodeStatus(node, freeRp)}</span>
       </div>
       <div class="wt-mod-name">${node.name}</div>
       <div class="wt-mod-desc">${node.summary}</div>
@@ -45,76 +78,213 @@ function renderNodeCard(node, freeRp) {
   `;
 }
 
+// ---------- VISUAL AIRCRAFT TECH TREE (rank bands × branch columns, vertical arrows) ----------
+function renderTechTree(snap) {
+  const craft = snap.selectedAircraft;
+  if (!treeNation || !TECH_TREE_LAYOUT[treeNation]) treeNation = craft.nation;
+  const layout = TECH_TREE_LAYOUT[treeNation] || [];
+
+  const nationTabs = NATION_ORDER.map(
+    (n) => `<button class="wt-nation-tab ${n === treeNation ? 'is-active' : ''}" data-tree-nation="${n}" type="button">
+      <span class="wt-flag">${NATIONS[n].flag}</span> ${NATIONS[n].label}</button>`
+  ).join('');
+
+  const ranks = [1, 2, 3, 4];
+  const rows = ranks
+    .map((rank) => {
+      const cells = TREE_BRANCHES.map((_, col) => {
+        const entry = layout.find((e) => e.rank === rank && e.col === col);
+        if (!entry) return '<div class="wt-tree-cell is-empty"></div>';
+        const c = AIRCRAFT_CATALOG[entry.id];
+        const owned = progression.isAircraftUnlocked(entry.id);
+        const node = c.researchId ? snap.nodes.find((n) => n.id === c.researchId) : null;
+        const prevOwned = entry.prev ? progression.isAircraftUnlocked(entry.prev) : true;
+        const selected = craft.id === entry.id;
+        const pct = node ? Math.round((node.currentRp / node.rpCost) * 100) : 100;
+        let state = 'is-owned';
+        let foot = 'OWNED';
+        if (!owned) {
+          if (!prevOwned) {
+            state = 'is-locked';
+            foot = '🔒 ' + AIRCRAFT_CATALOG[entry.prev].name;
+          } else if (node && node.isActive) {
+            state = 'is-researching';
+            foot = `${node.currentRp}/${node.rpCost} RP`;
+          } else {
+            state = 'is-available';
+            foot = `${node ? node.rpCost : 0} RP`;
+          }
+        }
+        const arrow = entry.prev
+          ? `<div class="wt-tree-arrow ${prevOwned ? 'is-lit' : ''}" aria-hidden="true">↓</div>`
+          : '';
+        return `
+          <div class="wt-tree-cell">
+            ${arrow}
+            <button class="wt-tree-card ${state} ${selected ? 'is-selected' : ''}" data-tree-craft="${entry.id}" type="button"
+              title="${c.designation} · ${c.armament}">
+              <div class="wt-tree-top"><span class="wt-flag">${c.flag}</span><span class="wt-tree-br">${c.br}</span></div>
+              ${PLANE_ICON}
+              <div class="wt-tree-name">${c.name}</div>
+              <div class="wt-tree-year">${c.year} · ${c.role}</div>
+              ${!owned && node ? `<div class="wt-rp-track wt-rp-track--sm"><div class="wt-rp-fill" style="width:${pct}%"></div></div>` : ''}
+              <div class="wt-tree-foot">${foot}</div>
+            </button>
+          </div>`;
+      }).join('');
+      return `
+        <div class="wt-tree-band">
+          <div class="wt-tree-rank">${RANK_LABELS[rank]}</div>
+          <div class="wt-tree-row">${cells}</div>
+        </div>`;
+    })
+    .join('');
+
+  return `
+    <div class="wt-nation-tabs">${nationTabs}</div>
+    <div class="wt-tree-head">
+      <div class="wt-tree-rank-spacer"></div>
+      <div class="wt-tree-row">${TREE_BRANCHES.map((b) => `<div class="wt-tree-colhead">${b}</div>`).join('')}</div>
+    </div>
+    <div class="wt-tree-grid">${rows}</div>
+  `;
+}
+
+// ---------- VISUAL PER-AIRCRAFT MODIFICATIONS MATRIX ----------
+function renderModMatrix(snap) {
+  const craft = snap.selectedAircraft;
+  const mods = snap.nodes.filter((n) => ['flight', 'survivability', 'weaponry'].includes(n.category));
+  const groups = [
+    { label: 'Flight performance', cols: [0, 1] },
+    { label: 'Survivability', cols: [2, 3] },
+    { label: 'Weaponry', cols: [4, 5] },
+  ];
+
+  const strip = `
+    <div class="wt-mx-strip">
+      <div class="wt-mx-craft">
+        <span class="wt-flag">${craft.flag}</span>
+        ${PLANE_ICON}
+        <div>
+          <div class="wt-mx-craft-name">${craft.name}</div>
+          <div class="wt-mx-craft-br">BR ${craft.br} · ${craft.year}</div>
+        </div>
+      </div>
+      <div class="wt-mx-arm"><span>Offensive Armament</span><strong>${craft.offensive || craft.armament}</strong></div>
+      <div class="wt-mx-arm"><span>Secondary Weapons</span><strong>${craft.secondary || 'None'}</strong></div>
+      <div class="wt-mx-arm"><span>Ammo belt</span><strong>${craft.belt || 'Default'}</strong></div>
+    </div>`;
+
+  const heads = groups
+    .map((g) => `<div class="wt-mx-grouphead" style="grid-column: span ${g.cols.length}">${g.label}</div>`)
+    .join('');
+
+  const rows = [1, 2, 3, 4]
+    .map((tier) => {
+      const tierNodes = mods.filter((n) => n.tier === tier);
+      const done = tierNodes.filter((n) => n.unlocked).length;
+      const cells = [0, 1, 2, 3, 4, 5]
+        .map((col) => {
+          const n = mods.find((m) => m.tier === tier && m.col === col);
+          if (!n) return '<div class="wt-mx-cell is-empty"></div>';
+          const parent = n.requires ? mods.find((m) => m.id === n.requires) : null;
+          const arrow = parent
+            ? `<div class="wt-tree-arrow ${parent.unlocked ? 'is-lit' : ''}" aria-hidden="true">↓</div>`
+            : '';
+          const pct = Math.round((n.currentRp / n.rpCost) * 100);
+          const state = n.unlocked
+            ? 'is-done'
+            : n.isActive
+              ? 'is-active'
+              : n.canResearch
+                ? 'is-available'
+                : 'is-locked';
+          return `
+            <div class="wt-mx-cell">
+              ${arrow}
+              <button class="wt-mx-node ${state}" data-rp-node="${n.id}" type="button" title="${n.summary}">
+                <div class="wt-mx-name">${n.name}</div>
+                <div class="wt-mx-code">${n.shortCode}</div>
+                <div class="wt-rp-track wt-rp-track--sm"><div class="wt-rp-fill" style="width:${pct}%"></div></div>
+                <div class="wt-mx-foot">${n.unlocked ? '✓ INSTALLED' : `${n.currentRp}/${n.rpCost} RP`}</div>
+              </button>
+            </div>`;
+        })
+        .join('');
+      return `
+        <div class="wt-mx-tier">
+          <div class="wt-mx-tierlabel"><strong>${ROMAN[tier]}</strong><span>${done}/${tierNodes.length}</span></div>
+          ${cells}
+        </div>`;
+    })
+    .join('');
+
+  return `
+    ${strip}
+    <div class="wt-mx-grid">
+      <div class="wt-mx-tier wt-mx-heads"><div class="wt-mx-tierlabel"></div>${heads}</div>
+      ${rows}
+    </div>
+  `;
+}
+
 export function renderResearchModal(activeTab = 'mods') {
   const snap = progression.getSnapshot();
   const craft = snap.selectedAircraft;
-
-  const flightNodes = snap.nodes.filter((n) => n.category === 'flight');
-  const weaponNodes = snap.nodes.filter((n) => n.category === 'weaponry');
   const radarNodes = snap.nodes.filter((n) => n.category === 'radar');
-  const aircraftNodes = snap.nodes.filter((n) => n.category === 'aircraft');
+
+  const isRadar = activeTab === 'radar';
+  const title = isRadar
+    ? 'Radar Station Research'
+    : activeTab === 'tree'
+      ? 'Aircraft Tech Tree'
+      : `${craft.name} — Modifications`;
+  const sub = isRadar ? 'Command Tent radar array upgrades' : activeTab === 'tree' ? 'Research aircraft by nation & rank' : craft.designation;
 
   return `
     <div class="wt-backdrop" id="rp-modal">
-      <div class="wt-window wt-window--wide">
+      <div class="wt-window wt-window--wide wt-window--schematic">
         <div class="wt-window-head">
           <div class="wt-window-title-group">
             <span class="wt-flag">${craft.flag}</span>
             <div>
-              <h2 class="wt-window-title">${craft.name} — Modifications &amp; Research</h2>
-              <div class="wt-window-sub">${craft.armament}</div>
+              <h2 class="wt-window-title">${title}</h2>
+              <div class="wt-window-sub">${sub}</div>
             </div>
           </div>
           <div class="wt-window-actions">
             <div class="wt-pill">Free RP: <strong>${snap.freeRp}</strong></div>
-            <div class="wt-tab-group">
+            ${
+              isRadar
+                ? ''
+                : `<div class="wt-tab-group">
+              <button class="wt-btn wt-btn--sm ${activeTab === 'tree' ? 'is-selected' : ''}" data-rp-tab="tree" type="button">Tech Tree</button>
               <button class="wt-btn wt-btn--sm ${activeTab === 'mods' ? 'is-selected' : ''}" data-rp-tab="mods" type="button">Modifications</button>
-              <button class="wt-btn wt-btn--sm ${activeTab === 'radar' ? 'is-selected' : ''}" data-rp-tab="radar" type="button">Radar &amp; 1944–45 Aircraft</button>
-            </div>
+            </div>`
+            }
             <button class="wt-btn wt-btn--sm" id="btn-close-rp" type="button">✕</button>
           </div>
         </div>
 
         <div class="wt-window-body">
           ${
-            activeTab === 'mods'
-              ? `
-                <div class="wt-mods-columns">
-                  <div class="wt-mods-col">
-                    <div class="wt-col-head">Flight performance (Tiers I–III)</div>
-                    <div class="wt-mods-list">
-                      ${flightNodes.map((n) => renderNodeCard(n, snap.freeRp)).join('')}
-                    </div>
-                  </div>
-                  <div class="wt-mods-col">
-                    <div class="wt-col-head">Weaponry (Tiers I–II)</div>
-                    <div class="wt-mods-list">
-                      ${weaponNodes.map((n) => renderNodeCard(n, snap.freeRp)).join('')}
-                    </div>
-                  </div>
-                </div>
-              `
-              : `
-                <div class="wt-mods-columns">
-                  <div class="wt-mods-col">
-                    <div class="wt-col-head">Command Tent Radar Station</div>
-                    <div class="wt-mods-list">
-                      ${radarNodes.map((n) => renderNodeCard(n, snap.freeRp)).join('')}
-                    </div>
-                  </div>
-                  <div class="wt-mods-col">
-                    <div class="wt-col-head">1944–1945 Luftwaffe Tech Tree</div>
-                    <div class="wt-mods-list">
-                      ${aircraftNodes.map((n) => renderNodeCard(n, snap.freeRp)).join('')}
-                    </div>
-                  </div>
-                </div>
-              `
+            isRadar
+              ? `<div class="wt-mods-columns"><div class="wt-mods-col">
+                  <div class="wt-col-head">Command Tent Radar Station</div>
+                  <div class="wt-mods-list">${radarNodes.map((n) => renderNodeCard(n, snap.freeRp)).join('')}</div>
+                </div></div>`
+              : activeTab === 'tree'
+                ? renderTechTree(snap)
+                : renderModMatrix(snap)
           }
         </div>
 
         <div class="wt-window-foot">
-          <span class="wt-foot-note">Click any card to set Active Research (mission RP flows automatically; Free RP invests immediately).</span>
+          <span class="wt-foot-note">${
+            activeTab === 'tree'
+              ? 'Click a researched aircraft to park it in the Hangar · click an unresearched one to invest Free RP / set active research.'
+              : 'Click a module to set Active Research (mission RP flows automatically; Free RP invests immediately).'
+          }</span>
           <button class="wt-btn wt-btn--sm" id="btn-reset-progress" type="button">Reset Progress</button>
         </div>
       </div>
@@ -298,7 +468,8 @@ export function renderRadarRoomScreen(
           </button>
         </div>
 
-        <div class="wt-tent-banner">COMMAND TENT · TACTICAL MAP TABLE (CLICK ICON ON MAP OR LIST)</div>
+        <div class="wt-tent-banner">COMMAND TENT · TACTICAL MAP TABLE</div>
+        ${renderModePill()}
 
         <div class="wt-top-right">
           <div class="wt-pill">Free RP: <strong>${snap.freeRp}</strong></div>
@@ -347,7 +518,7 @@ export function renderRadarRoomScreen(
               ? `
                 <div class="wt-mission-body">
                   <div class="wt-mission-title-row">
-                    <span class="wt-flag">${craft.flag}</span>
+                    <span class="wt-flag">${AIRCRAFT_CATALOG[resolveAssignedAircraft(selected, craft.id)].flag}</span>
                     <div>
                       <div class="wt-mission-name">${bonuses.iffIntel ? selected.codename : selected.unknownLabel}</div>
                       <div class="wt-mission-date">${selected.date}</div>
@@ -358,7 +529,7 @@ export function renderRadarRoomScreen(
                     <strong>Conditions:</strong> ${selected.conditions}
                   </div>
                   <div class="wt-mission-field">
-                    <strong>Vehicle:</strong> ${craft.name} (${craft.armament})
+                    <strong>ASSIGNED AIRCRAFT:</strong> ${renderAssignedAircraftLine(selected, craft.id)}
                   </div>
                   <div class="wt-mission-field">
                     <strong>Targets:</strong> ${bonuses.iffIntel ? selected.detail : 'Research IFF Mk.II in Radar tree for full fleet intel.'}
@@ -412,6 +583,28 @@ export function bindRpModalEvents(uiRoot, handlers) {
   uiRoot.querySelector('#btn-close-rp')?.addEventListener('click', () => handlers.onToggleRpModal(false));
   uiRoot.querySelector('#rp-modal')?.addEventListener('click', (e) => {
     if (e.target.id === 'rp-modal') handlers.onToggleRpModal(false);
+  });
+
+  uiRoot.querySelectorAll('[data-tree-nation]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      treeNation = btn.dataset.treeNation;
+      handlers.onToggleRpModal(true, 'tree');
+    });
+  });
+
+  uiRoot.querySelectorAll('[data-tree-craft]').forEach((card) => {
+    card.addEventListener('click', () => {
+      const id = card.dataset.treeCraft;
+      if (progression.isAircraftUnlocked(id)) {
+        handlers.onSelectAircraft(id);
+        return;
+      }
+      const spec = AIRCRAFT_CATALOG[id];
+      if (!spec?.researchId || !progression.canResearch(spec.researchId)) return;
+      if (progression.state.freeRp > 0) progression.investFreeRp(spec.researchId);
+      else progression.setActiveResearch(spec.researchId);
+      handlers.onProgressionChanged();
+    });
   });
 
   uiRoot.querySelectorAll('[data-rp-tab]').forEach((btn) => {

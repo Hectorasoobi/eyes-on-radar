@@ -7,9 +7,15 @@
 // - Bottom Strip: Scrollable Crew Lineup (5 Luftwaffe aircraft + 2 Tier V "IN RESEARCH" silhouettes)
 //   and prominent SCRAMBLE / TAKEOFF launch CTA.
 
-import { AIRCRAFT_CATALOG, AIRCRAFT_ORDER, MISSION_TYPES } from '../config.js';
+import { AIRCRAFT_CATALOG, AIRCRAFT_ORDER, MISSION_TYPES, NATIONS, NATION_ORDER } from '../config.js';
+import { resolveAssignedAircraft } from '../missions/MissionCatalog.js';
 import { progression } from '../core/progression.js';
-import { bindRpModalEvents, renderResearchModal } from '../hud/screens.js';
+import {
+  bindRpModalEvents,
+  renderResearchModal,
+  renderModePill,
+  renderAssignedAircraftLine,
+} from '../hud/screens.js';
 import { THEATERS } from '../world/MapGenerator.js';
 import { PAINT_SCHEMES } from './LobbyAssets.js';
 
@@ -96,7 +102,7 @@ function renderSpecCard(snap, mobilePanelOpen) {
 
       <aside class="lobby-card lobby-spec-card">
         <div class="lobby-card-head">
-          <span class="wt-flag">${craft.flag} · LUFTWAFFE</span>
+          <span class="wt-flag">${craft.flag} · ${NATIONS[craft.nation]?.air || 'AIR FORCE'}</span>
           <span class="lobby-br-tag">BR ${craft.br}</span>
         </div>
 
@@ -217,6 +223,7 @@ function renderRadarOpsCard(snap, radarSystem, mobilePanelOpen) {
           </button>
         </div>
 
+        ${renderModePill()}
         <div class="lobby-craft-title">16km RB Theater Ops</div>
         <div class="lobby-radar-meta">
           <span>Range: <strong>${(radarSystem.getActiveRange() / 1000).toFixed(1)} km</strong></span>
@@ -253,7 +260,7 @@ function renderRadarOpsCard(snap, radarSystem, mobilePanelOpen) {
               <div class="lobby-brief-box">
                 <div class="lobby-brief-name">${selected.codename}</div>
                 <div class="lobby-brief-meta">${selTheater?.name || ''} · ${(selected.dist / 1000).toFixed(1)} km · Target Alt ${selected.targetAltM} m</div>
-                <div class="lobby-brief-row"><strong>Sortie Craft:</strong> ${craft.name} (Runway Takeoff)</div>
+                <div class="lobby-brief-row"><strong>ASSIGNED AIRCRAFT:</strong> ${renderAssignedAircraftLine(selected, craft.id)}</div>
                 <div class="lobby-brief-row"><strong>Hostiles:</strong> ${selected.detail}</div>
                 <div class="lobby-brief-row"><strong>Reward:</strong> <span class="wt-rp-reward">+${Math.round(selected.baseRp * bonuses.rpBonusMult)} RP</span>${selected.rtbOptional ? ' (+120 RTB)' : ''}</div>
                 <div class="lobby-brief-row"><strong>Orders:</strong> ${selected.objective}</div>
@@ -320,9 +327,13 @@ export function renderLobbyScreen(
   const completedOrders = objectives.filter((o) => o.done).length;
   const selectedContact = radarSystem?.getSelectedContact();
 
+  const sortieCraft = selectedContact
+    ? AIRCRAFT_CATALOG[resolveAssignedAircraft(selectedContact, craft.id)] || craft
+    : craft;
   const scrambleSub = selectedContact
-    ? `${selectedContact.tag} · ${THEATERS[selectedContact.theaterId]?.shortName || 'THEATER'} · ${craft.name}`
+    ? `${selectedContact.tag} · ${THEATERS[selectedContact.theaterId]?.shortName || 'THEATER'} · HISTORICAL: ${sortieCraft.name}`
     : `RUNWAY LAUNCH · ${craft.name}`;
+  const activeNation = craft.nation;
 
   uiRoot.innerHTML = `
     <div class="lobby-ui">
@@ -402,8 +413,15 @@ export function renderLobbyScreen(
 
       <!-- Bottom Crew Aircraft Strip + Prominent SCRAMBLE / TAKEOFF CTA -->
       <footer class="lobby-bottom-bar">
+        <div class="lobby-crew-col">
+        <div class="lobby-nation-bar" role="group" aria-label="Nation">
+          ${NATION_ORDER.map(
+            (n) => `<button class="lobby-nation-btn ${n === activeNation ? 'is-active' : ''}" data-select-nation="${n}" type="button">
+              <span class="wt-flag">${NATIONS[n].flag}</span><span>${NATIONS[n].label}</span></button>`
+          ).join('')}
+        </div>
         <div class="lobby-crew-strip">
-          ${AIRCRAFT_ORDER.map((id, idx) => {
+          ${AIRCRAFT_ORDER.filter((id) => AIRCRAFT_CATALOG[id].nation === activeNation).map((id, idx) => {
             const c = AIRCRAFT_CATALOG[id];
             const unlocked = progression.isAircraftUnlocked(id);
             const selected = craft.id === id;
@@ -430,7 +448,7 @@ export function renderLobbyScreen(
             `;
           }).join('')}
 
-          ${LOCKED_TEASER_SLOTS.map(
+          ${(activeNation === 'Germany' ? LOCKED_TEASER_SLOTS : []).map(
             (ts) => `
               <div class="lobby-slot is-teaser" title="Next-Tier Aircraft In Development">
                 <div class="lobby-slot-top">
@@ -444,10 +462,11 @@ export function renderLobbyScreen(
             `
           ).join('')}
         </div>
+        </div>
 
         <button class="lobby-scramble-btn" id="btn-scramble-launch" type="button">
           <span class="lobby-scramble-main">SCRAMBLE / TAKEOFF</span>
-          <span class="lobby-scramble-sub">${scrambleSub} · ${craft.name}</span>
+          <span class="lobby-scramble-sub">${scrambleSub}</span>
         </button>
       </footer>
 
@@ -481,7 +500,7 @@ export function renderLobbyScreen(
     handlers.onToggleRpModal(true, 'mods')
   );
   uiRoot.querySelector('#btn-open-research')?.addEventListener('click', () =>
-    handlers.onToggleRpModal(true, 'radar')
+    handlers.onToggleRpModal(true, 'tree')
   );
 
   // Bind Customize Paint & Markings
@@ -516,6 +535,18 @@ export function renderLobbyScreen(
     handlers.onToggleRpModal(true, 'radar')
   );
 
+  // Nation selector: switch to that nation's first available aircraft
+  uiRoot.querySelectorAll('[data-select-nation]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nation = btn.dataset.selectNation;
+      if (nation === progression.getSelectedAircraft().nation) return;
+      const first = AIRCRAFT_ORDER.find(
+        (id) => AIRCRAFT_CATALOG[id].nation === nation && progression.isAircraftUnlocked(id)
+      );
+      if (first) handlers.onSelectAircraft(first);
+    });
+  });
+
   // Bind Bottom Aircraft Slots & Scramble Launch
   uiRoot.querySelectorAll('[data-select-craft]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -525,7 +556,7 @@ export function renderLobbyScreen(
       } else {
         const spec = AIRCRAFT_CATALOG[id];
         if (spec?.researchId) progression.setActiveResearch(spec.researchId);
-        handlers.onToggleRpModal(true, 'radar');
+        handlers.onToggleRpModal(true, 'tree');
       }
     });
   });

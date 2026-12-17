@@ -67,6 +67,81 @@ const MODEL_SPECS = {
     category: 'aircraft',
     texMaxDim: 256,
   },
+  f4u_corsair: {
+    url: './models/f4u-corsair.glb',
+    targetSpan: 12.2,
+    rotY: 0,
+    isJet: false,
+    fixedGear: false,
+    autoPitch: true,
+    category: 'aircraft',
+    texMaxDim: 256,
+    lazy: true,
+    fallbackKey: 'fw190_a8',
+  },
+  p47_thunderbolt: {
+    url: './models/p47-thunderbolt.glb',
+    targetSpan: 12.4,
+    rotY: 0,
+    isJet: false,
+    fixedGear: false,
+    autoPitch: true,
+    category: 'aircraft',
+    texMaxDim: 256,
+    lazy: true,
+    fallbackKey: 'fw190_a8',
+  },
+  hurricane_mk2: {
+    url: './models/hurricane-mk2.glb',
+    targetSpan: 12.2,
+    rotY: 0,
+    isJet: false,
+    fixedGear: false,
+    autoPitch: true,
+    category: 'aircraft',
+    texMaxDim: 256,
+    lazy: true,
+    fallbackKey: 'bf109_g14',
+  },
+  spitfire_mk9: {
+    url: './models/spitfire-mk9.glb',
+    targetSpan: 11.2,
+    rotY: 0,
+    isJet: false,
+    fixedGear: false,
+    paramGear: { halfTrack: 0.254, mainZ: 0.4, tireR: 0.33, strut: 0.95 },
+    taildraggerPitch: 0.19,
+    category: 'aircraft',
+    texMaxDim: 256,
+    lazy: true,
+    fallbackKey: 'bf109_g14',
+  },
+  a6m2_zero: {
+    url: './models/a6m2-zero.glb',
+    targetSpan: 11.8,
+    rotY: 0,
+    isJet: false,
+    fixedGear: false,
+    paramGear: { halfTrack: 0.15, mainZ: 0.37, tireR: 0.3, strut: 0.85 },
+    taildraggerPitch: 0.19,
+    category: 'aircraft',
+    texMaxDim: 256,
+    lazy: true,
+    fallbackKey: 'bf109_g14',
+  },
+  ki84_hayate: {
+    url: './models/ki84-hayate.glb',
+    targetSpan: 11.0,
+    rotY: 0,
+    isJet: false,
+    fixedGear: false,
+    paramGear: { halfTrack: 0.19, mainZ: 0.38, tireR: 0.32, strut: 0.9 },
+    taildraggerPitch: 0.19,
+    category: 'aircraft',
+    texMaxDim: 256,
+    lazy: true,
+    fallbackKey: 'fw190_a8',
+  },
   ww2_bomber: {
     url: './models/ww2-bomber.glb',
     targetSpan: 24.0,
@@ -398,6 +473,164 @@ function buildExtendedTaildraggerGear(kind) {
   return g;
 }
 
+// ---- Precise visible-vertex helpers (no inflated bounding-box corners) ----
+const _hv = new THREE.Vector3();
+function isShownInTree(obj, root) {
+  for (let o = obj; o; o = o.parent) {
+    if (!o.visible) return false;
+    if (o === root) break;
+  }
+  return true;
+}
+function forEachVisibleVertex(root, cb, skipFn = null) {
+  root.updateMatrixWorld(true);
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry || !isShownInTree(obj, root)) return;
+    if (/shadow|helper|bbox|hitbox|_lobbyMarkings/i.test(obj.name || '')) return;
+    const m = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+    if (m && (m.visible === false || (m.transparent && m.opacity <= 0.02))) return;
+    if (skipFn && skipFn(obj)) return;
+    const pos = obj.geometry.attributes.position;
+    if (!pos) return;
+    for (let i = 0; i < pos.count; i += 1) {
+      _hv.fromBufferAttribute(pos, i).applyMatrix4(obj.matrixWorld);
+      cb(_hv);
+    }
+  });
+}
+
+// Shifts aircraftRoot.position.y so the lowest VISIBLE mesh vertex (tire bottoms) sits exactly on targetY.
+export function groundAircraftToY(aircraftRoot, targetY) {
+  if (!aircraftRoot) return null;
+  let minY = Infinity;
+  forEachVisibleVertex(aircraftRoot, (v) => {
+    if (v.y < minY) minY = v.y;
+  });
+  if (!Number.isFinite(minY)) return null;
+  aircraftRoot.position.y += targetY - minY;
+  aircraftRoot.updateMatrixWorld(true);
+  return minY;
+}
+
+// World-space visible vertices lower than maxY (used to find the real wheel contact patches for chocks).
+export function collectLowVertices(root, maxY) {
+  const pts = [];
+  forEachVisibleVertex(root, (v) => {
+    if (v.y <= maxY) pts.push(v.clone());
+  });
+  return pts;
+}
+
+function isUnder(obj, node) {
+  for (let o = obj; o; o = o.parent) if (o === node) return true;
+  return false;
+}
+
+function computeBodyBounds(clone, gearNode) {
+  const box = new THREE.Box3();
+  forEachVisibleVertex(
+    clone,
+    (v) => box.expandByPoint(v),
+    (obj) => {
+      if (gearNode && isUnder(obj, gearNode)) return true;
+      return /^(propeller|prop)$/i.test(obj.parent?.name || '') || /^(propeller|prop)$/i.test(obj.name || '');
+    }
+  );
+  return box;
+}
+
+// Procedural extended taildragger gear scaled to the model's real size (for GLBs whose gear is modelled retracted).
+function buildParametricTaildraggerGear(box, { halfTrack, mainZ, tireR, strut }) {
+  const g = new THREE.Group();
+  g.name = 'procedural_gear';
+  const span = box.max.x - box.min.x;
+  const len = box.max.z - box.min.z;
+  const strutMat = applyPsxMaterial(new THREE.MeshStandardMaterial({ color: 0x5c6659, roughness: 0.65, metalness: 0.32 }));
+  const darkMat = applyPsxMaterial(new THREE.MeshStandardMaterial({ color: 0x363b40, roughness: 0.55, metalness: 0.55 }));
+  const tireMat = applyPsxMaterial(new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.94, metalness: 0.04 }));
+
+  const belly = box.min.y;
+  const footX = halfTrack * span;
+  const rootX = footX * 0.6;
+  const zMain = box.min.z + mainZ * len;
+  const topY = belly + 0.35;
+  const wheelY = topY - strut;
+  const tailZ = box.max.z - 0.07 * len;
+  const tailR = 0.16;
+  const mainBottom = wheelY - tireR;
+  const tailBottom = mainBottom + (tailZ - zMain) * Math.tan(0.19);
+  const tailY = tailBottom + tailR;
+
+  for (const side of [-1, 1]) {
+    const start = new THREE.Vector3(side * rootX, topY, zMain);
+    const end = new THREE.Vector3(side * footX, wheelY, zMain - 0.05);
+    const dir = end.clone().sub(start);
+    const oleo = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, dir.length(), 7), strutMat);
+    oleo.position.copy(start).addScaledVector(dir, 0.5);
+    oleo.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    g.add(oleo);
+    const fairing = new THREE.Mesh(new THREE.BoxGeometry(0.05, dir.length() * 0.7, 0.22), strutMat);
+    fairing.position.copy(start).addScaledVector(dir, 0.42);
+    fairing.quaternion.copy(oleo.quaternion);
+    g.add(fairing);
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(tireR, tireR, 0.17, 12), tireMat);
+    tire.rotation.z = Math.PI / 2;
+    tire.position.copy(end).add(new THREE.Vector3(side * 0.07, 0, 0));
+    g.add(tire);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(tireR * 0.52, tireR * 0.52, 0.19, 10), darkMat);
+    hub.rotation.z = Math.PI / 2;
+    hub.position.copy(tire.position);
+    g.add(hub);
+  }
+  const tailStrut = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.03, 0.42, 6), darkMat);
+  tailStrut.position.set(0, tailY + 0.2, tailZ - 0.05);
+  g.add(tailStrut);
+  const tailTire = new THREE.Mesh(new THREE.CylinderGeometry(tailR, tailR, 0.1, 10), tireMat);
+  tailTire.rotation.z = Math.PI / 2;
+  tailTire.position.set(0, tailY, tailZ);
+  g.add(tailTire);
+  g.traverse((ch) => {
+    if (ch.isMesh) {
+      ch.castShadow = true;
+      ch.receiveShadow = true;
+    }
+  });
+  return g;
+}
+
+// Derives the exact nose-up ground stance of a taildragger from its main-wheel & tailwheel bottoms.
+function computeAutoTaildraggerPitch(clone, gearNode) {
+  if (!gearNode) return 0.19;
+  let zMin = Infinity;
+  let zMax = -Infinity;
+  const pts = [];
+  clone.updateMatrixWorld(true);
+  gearNode.traverse((m) => {
+    if (!m.isMesh || !m.geometry) return;
+    const pos = m.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i += 1) {
+      const v = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+      pts.push(v);
+      if (v.z < zMin) zMin = v.z;
+      if (v.z > zMax) zMax = v.z;
+    }
+  });
+  if (!pts.length) return 0.19;
+  const split = zMin + 0.62 * (zMax - zMin);
+  let front = null;
+  let rear = null;
+  for (const v of pts) {
+    if (v.z < split) {
+      if (!front || v.y < front.y) front = v;
+    } else if (!rear || v.y < rear.y) {
+      rear = v;
+    }
+  }
+  if (!front || !rear || rear.z - front.z < 1) return 0.19;
+  const th = Math.atan((rear.y - front.y) / (rear.z - front.z));
+  return Math.min(0.32, Math.max(0.05, th));
+}
+
 export async function createHistoricalModel(key, { inFlight = false, liveryUrl = null } = {}) {
   let activeKey = key;
   let spec = MODEL_SPECS[activeKey];
@@ -450,6 +683,18 @@ export async function createHistoricalModel(key, { inFlight = false, liveryUrl =
     }
   });
 
+  let resolvedPitch = spec.taildraggerPitch || 0;
+  if (spec.paramGear) {
+    if (gearNode) gearNode.visible = false;
+    const bodyBox = computeBodyBounds(clone, gearNode);
+    const pg = buildParametricTaildraggerGear(bodyBox, spec.paramGear);
+    pg.visible = !inFlight;
+    clone.add(pg);
+    gearNode = pg;
+  } else if (spec.autoPitch && gearNode) {
+    resolvedPitch = computeAutoTaildraggerPitch(clone, gearNode);
+  }
+
   if (spec.proceduralGear) {
     const procGear = buildExtendedTaildraggerGear(spec.proceduralGear);
     if (inFlight && !spec.isShip) {
@@ -462,8 +707,8 @@ export async function createHistoricalModel(key, { inFlight = false, liveryUrl =
   }
 
   // Authentic nose-up taildragger ground stance when parked in the Hangar
-  if (!inFlight && !spec.isShip && spec.taildraggerPitch) {
-    clone.rotation.x = spec.taildraggerPitch;
+  if (!inFlight && !spec.isShip && resolvedPitch) {
+    clone.rotation.x = resolvedPitch;
     clone.updateMatrixWorld(true);
     const pitchedBox = new THREE.Box3().setFromObject(clone);
     clone.position.y -= pitchedBox.min.y;
@@ -492,7 +737,7 @@ export async function createHistoricalModel(key, { inFlight = false, liveryUrl =
   clone.userData.propellerRear = propRearNode;
   clone.userData.gear = gearNode;
   clone.userData.fixedGear = Boolean(spec.fixedGear);
-  clone.userData.taildraggerPitch = spec.taildraggerPitch || 0;
+  clone.userData.taildraggerPitch = resolvedPitch;
   clone.userData.afterburner = afterburner;
   clone.userData.isJet = Boolean(spec.isJet);
   return clone;

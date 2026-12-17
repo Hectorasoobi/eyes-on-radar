@@ -36,3 +36,17 @@
 - **Howler.js** (`howler` ^2.2.4) — **MIT Licence**
 - **Google Fonts** (`Barlow Condensed`, `Inter`, `JetBrains Mono`, `Silkscreen`) — **SIL Open Font License 1.1**
 - **Custom Artwork (`public/images/`)**: `hangar-poster.jpg`, `share-card.jpg`, `squadron-emblem.jpg`, `victory-medal.jpg` (custom AI/project-generated artwork created specifically for EYES ON RADAR).
+
+## Multi-Nation Aircraft (FlightGear FGAddon — GNU GPL v2+)
+Converted from AC3D (`.ac`) via `scripts/harvest-nations.mjs` (source: https://svn.code.sf.net/p/flightgear/fgaddon/trunk/Aircraft/). Textures downscaled to 256px.
+
+| Aircraft | Nation | FGAddon source | Licence |
+|---|---|---|---|
+| F4U-1D Corsair | USA | `F4U/Models/f4u.ac`, `lwing.ac`, `rwing.ac` | GNU GPL v2+ |
+| P-47D Thunderbolt | USA | `P47/Models/p47d-30.ac` | GNU GPL v2+ |
+| Hurricane Mk IIb | Great Britain | `Hurricane/Models/hurricane-ver-27.ac` | GNU GPL v2+ |
+| Spitfire Mk IX | Great Britain | `spitfireIX/Models/spitfire9.ac` + `Propeller/propeller.ac` | GNU GPL v2+ |
+| A6M2 Zero | Japan | `A6M2/Models/a6m2.ac` | GNU GPL v2+ |
+| Ki-84 Hayate | Japan | `Ki-84/Models/ki-84.ac` | GNU GPL v2+ |
+
+Audio: `engine_merlin.mp3` ← `spitfireIX/Sounds/merlin_rpm2.wav` (GNU GPL v2+). The P-51D Mustang was attempted but its converted mesh (~6 MB) exceeded the web budget, so it was skipped.

@@ -6,6 +6,7 @@ import { THEATERS } from '../world/MapGenerator.js';
 export const MISSION_CATALOG = [
   {
     id: 'airfield_scramble',
+    aircraftPool: ['f4u_corsair', 'a6m2_zero', 'ki84_hayate', 'p47_thunderbolt'],
     theaterId: 'PACIFIC_ATOLL',
     missionType: MISSION_TYPES.AIRFIELD_DEFENSE,
     tag: 'DEFENSE',
@@ -31,6 +32,7 @@ export const MISSION_CATALOG = [
   },
   {
     id: 'naval_convoy_strike',
+    aircraftPool: ['f4u_corsair', 'a6m2_zero', 'p47_thunderbolt'],
     theaterId: 'PACIFIC_ATOLL',
     missionType: MISSION_TYPES.NAVAL_STRIKE,
     tag: 'NAVAL',
@@ -56,6 +58,7 @@ export const MISSION_CATALOG = [
   },
   {
     id: 'armored_column_cas',
+    aircraftPool: ['ju87_stuka', 'hurricane_mk2'],
     theaterId: 'EL_ALAMEIN',
     missionType: MISSION_TYPES.CAS_GROUND,
     tag: 'CAS',
@@ -80,6 +83,7 @@ export const MISSION_CATALOG = [
   },
   {
     id: 'fjord_bomber_intercept',
+    aircraftPool: ['bf109_g14', 'fw190_a8', 'spitfire_mk9'],
     theaterId: 'NORWEGIAN_FJORD',
     missionType: MISSION_TYPES.AIR_INTERCEPT,
     tag: 'INTERCEPT',
@@ -105,6 +109,7 @@ export const MISSION_CATALOG = [
   },
   {
     id: 'fjord_radar_raid',
+    aircraftPool: ['fw190_a8', 'bf109_g14', 'spitfire_mk9'],
     theaterId: 'NORWEGIAN_FJORD',
     missionType: MISSION_TYPES.DEPOT_RAID,
     tag: 'STRIKE',
@@ -130,6 +135,7 @@ export const MISSION_CATALOG = [
   },
   {
     id: 'bosphorus_air_raid',
+    aircraftPool: ['me262_schwalbe', 'do335_pfeil'],
     theaterId: 'BOSPHORUS_CITY',
     missionType: MISSION_TYPES.AIRFIELD_DEFENSE,
     tag: 'DEFENSE',
@@ -155,6 +161,7 @@ export const MISSION_CATALOG = [
   },
   {
     id: 'bosphorus_dockyard_strike',
+    aircraftPool: ['do335_pfeil', 'me262_schwalbe'],
     theaterId: 'BOSPHORUS_CITY',
     missionType: MISSION_TYPES.DEPOT_RAID,
     layout: 'dockyard',
@@ -187,4 +194,12 @@ export function getMissionById(id) {
 
 export function getMissionTheater(mission) {
   return THEATERS[mission?.theaterId] || THEATERS.PACIFIC_ATOLL;
+}
+
+// Historical mission lock: the sortie deploys the player's hangar aircraft only when it is historically
+// valid for this mission; otherwise the mission's primary historical aircraft is loaned automatically.
+export function resolveAssignedAircraft(mission, selectedId) {
+  const pool = mission?.aircraftPool;
+  if (!pool || !pool.length) return selectedId;
+  return pool.includes(selectedId) ? selectedId : pool[0];
 }

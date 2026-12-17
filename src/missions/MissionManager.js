@@ -2,7 +2,8 @@
 // Always starts player stationary on the friendly 1,200m runway threshold (engine idle, gear down).
 
 import * as THREE from 'three';
-import { MISSION_TYPES } from '../config.js';
+import { MISSION_TYPES, AIRCRAFT_CATALOG } from '../config.js';
+import { resolveAssignedAircraft } from './MissionCatalog.js';
 import { progression } from '../core/progression.js';
 import { eventBus } from '../core/eventBus.js';
 
@@ -74,7 +75,10 @@ export class MissionManager {
 
     const runwayInfo = await this.mapGenerator.loadTheater(contact.theaterId);
 
-    const selectedCraft = progression.getSelectedAircraft();
+    const hangarCraft = progression.getSelectedAircraft();
+    const assignedId = resolveAssignedAircraft(contact, hangarCraft.id);
+    const selectedCraft = AIRCRAFT_CATALOG[assignedId] || hangarCraft;
+    this.sortieAircraftId = selectedCraft.id;
     const effectiveStats = progression.getEffectiveAircraftStats(selectedCraft.id);
 
     let targetPromise;

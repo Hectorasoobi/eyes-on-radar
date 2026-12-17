@@ -269,84 +269,252 @@ export const AIRCRAFT_CATALOG = {
   },
 };
 
+// --- Playable WW2 Nations ---
+export const NATIONS = {
+  USA: { id: 'USA', label: 'USA', flag: 'US', air: 'USAAF / US NAVY' },
+  Germany: { id: 'Germany', label: 'Germany', flag: 'DE', air: 'LUFTWAFFE' },
+  'Great Britain': { id: 'Great Britain', label: 'Great Britain', flag: 'GB', air: 'ROYAL AIR FORCE' },
+  Japan: { id: 'Japan', label: 'Japan', flag: 'JP', air: 'IJN / IJA AIR SERVICE' },
+};
+export const NATION_ORDER = ['USA', 'Germany', 'Great Britain', 'Japan'];
+
+// Compact factory: derives arcade stats from historical numbers (same scale as the German roster).
+function mkCraft(c) {
+  const k = 0.1317;
+  const maxSpeed = Math.round(c.histMaxKmh * k);
+  return {
+    id: c.id,
+    name: c.name,
+    designation: c.designation,
+    engine: c.engine,
+    histMaxKmh: c.histMaxKmh,
+    histClimbMs: c.histClimbMs,
+    histManeuver: c.histManeuver,
+    histFirepower: c.histFirepower,
+    nation: c.nation,
+    flag: NATIONS[c.nation].flag,
+    year: c.year,
+    br: c.br,
+    role: c.role,
+    type: 'prop',
+    unlockedByDefault: Boolean(c.unlocked),
+    researchId: c.unlocked ? null : c.id,
+    modelKey: c.id,
+    armament: c.armament,
+    offensive: c.offensive,
+    secondary: c.secondary,
+    belt: c.belt,
+    description: c.description,
+    stats: {
+      cruiseSpeed: Math.round(maxSpeed * 0.62),
+      minSpeed: Math.round(maxSpeed * 0.33),
+      maxSpeed,
+      boostSpeed: Math.round(maxSpeed * 0.83),
+      rollRate: c.roll,
+      pitchRate: c.pitch,
+      maxHp: c.hp,
+      bombCooldown: c.bombCd || 1.5,
+      gunDamage: c.dmg,
+      gunFireRate: c.rate,
+    },
+    realistic: {
+      massKg: c.mass,
+      cruiseKmh: c.cruise,
+      maxLevelKmh: c.maxLevel,
+      wepKmh: c.maxLevel + 40,
+      stallKmh: c.stall,
+      rotateKmh: c.stall + 20,
+      rollRate: c.rollR,
+      pitchRate: c.pitchR,
+    },
+  };
+}
+
+const NEW_CRAFT = [
+  {
+    id: 'hurricane_mk2', name: 'Hurricane Mk IIb', designation: 'Hawker Hurricane Mk IIb',
+    engine: 'Rolls-Royce Merlin XX V12 (1,185 hp)', nation: 'Great Britain', year: 1941, br: '2.3',
+    role: 'Rugged Fabric-Wing Fighter', unlocked: true,
+    histMaxKmh: 550, histClimbMs: 13.0, histManeuver: 80, histFirepower: 78,
+    armament: '12x 7.7mm Browning Mk II', offensive: '12× 7.7mm Browning Mk II', secondary: 'No secondary load', belt: 'Ball / AP-Incendiary',
+    description: 'Battle of Britain workhorse with a sturdy tube-and-fabric airframe and a massed battery of twelve rifle-calibre Brownings.',
+    roll: 2.0, pitch: 1.5, hp: 120, dmg: 12, rate: 0.075, mass: 3400, cruise: 300, maxLevel: 440, stall: 130, rollR: 1.55, pitchR: 0.82,
+  },
+  {
+    id: 'spitfire_mk9', name: 'Spitfire Mk IX', designation: 'Supermarine Spitfire Mk IX',
+    engine: 'Rolls-Royce Merlin 61 V12 (1,565 hp)', nation: 'Great Britain', year: 1943, br: '4.3',
+    role: 'High-Altitude Interceptor',
+    histMaxKmh: 657, histClimbMs: 16.5, histManeuver: 88, histFirepower: 74,
+    armament: '2x 20mm Hispano Mk II, 4x 7.7mm Browning', offensive: '2× 20mm Hispano + 4× 7.7mm Browning', secondary: '1× 500 lb Bomb', belt: 'HE / AP-I mixed',
+    description: 'Elliptical-wing Merlin 61 interceptor combining superb turn rate with a two-stage supercharged climb.',
+    roll: 2.6, pitch: 1.6, hp: 105, dmg: 22, rate: 0.09, mass: 3400, cruise: 340, maxLevel: 480, stall: 135, rollR: 1.9, pitchR: 0.9,
+  },
+  {
+    id: 'f4u_corsair', name: 'F4U-1D Corsair', designation: 'Vought F4U-1D Corsair',
+    engine: 'Pratt & Whitney R-2800-8W Double Wasp (2,250 hp)', nation: 'USA', year: 1944, br: '3.7',
+    role: 'Inverted Gull-Wing Carrier Fighter', unlocked: true,
+    histMaxKmh: 718, histClimbMs: 15.0, histManeuver: 76, histFirepower: 88,
+    armament: '6x 12.7mm M2 Browning', offensive: '6× 12.7mm M2 Browning', secondary: '2× 1,000 lb Bombs', belt: 'AP / API / Tracer',
+    description: 'Gull-winged Pacific carrier brawler: big R-2800, heavy .50 cal punch and excellent dive speed.',
+    roll: 2.5, pitch: 1.45, hp: 128, dmg: 20, rate: 0.085, mass: 5300, cruise: 350, maxLevel: 500, stall: 150, rollR: 1.8, pitchR: 0.8,
+  },
+  {
+    id: 'p47_thunderbolt', name: 'P-47D Thunderbolt', designation: 'Republic P-47D-30 Thunderbolt',
+    engine: 'Pratt & Whitney R-2800-59 Double Wasp (2,300 hp)', nation: 'USA', year: 1944, br: '4.7',
+    role: 'Heavy Turbo-Radial Fighter-Bomber',
+    histMaxKmh: 690, histClimbMs: 13.5, histManeuver: 66, histFirepower: 92,
+    armament: '8x 12.7mm M2 Browning', offensive: '8× 12.7mm M2 Browning', secondary: '2× 1,000 lb Bombs + 10 HVAR', belt: 'API / Tracer',
+    description: 'The Jug: eight wing-mounted .50 cals, a turbo-charged R-2800 and legendary ruggedness for ground attack.',
+    roll: 2.2, pitch: 1.35, hp: 150, dmg: 20, rate: 0.08, bombCd: 1.4, mass: 7800, cruise: 360, maxLevel: 505, stall: 160, rollR: 1.5, pitchR: 0.72,
+  },
+  {
+    id: 'a6m2_zero', name: 'A6M2 Zero', designation: 'Mitsubishi A6M2 Type 0 Model 21',
+    engine: 'Nakajima Sakae 12 14-Cyl Radial (950 hp)', nation: 'Japan', year: 1941, br: '3.3',
+    role: 'Light Carrier Fighter', unlocked: true,
+    histMaxKmh: 534, histClimbMs: 15.7, histManeuver: 96, histFirepower: 60,
+    armament: '2x 20mm Type 99, 2x 7.7mm Type 97', offensive: '2× 20mm Type 99 + 2× 7.7mm Type 97', secondary: '2× 60 kg Bombs', belt: 'HE / Tracer',
+    description: 'Feather-light long-range carrier fighter with unmatched low-speed turning and light structure.',
+    roll: 2.9, pitch: 1.7, hp: 90, dmg: 18, rate: 0.095, bombCd: 1.6, mass: 2400, cruise: 300, maxLevel: 430, stall: 110, rollR: 2.3, pitchR: 1.0,
+  },
+  {
+    id: 'ki84_hayate', name: 'Ki-84 Hayate', designation: 'Nakajima Ki-84-Ia Hayate "Frank"',
+    engine: 'Nakajima Ha-45 Homare 18-Cyl Radial (1,900 hp)', nation: 'Japan', year: 1944, br: '4.7',
+    role: 'Late-War Army Fighter',
+    histMaxKmh: 624, histClimbMs: 19.0, histManeuver: 84, histFirepower: 74,
+    armament: '2x 20mm Ho-5, 2x 12.7mm Ho-103', offensive: '2× 20mm Ho-5 + 2× 12.7mm Ho-103', secondary: '2× 250 kg Bombs', belt: 'HE / AP-I',
+    description: "Japan's best army fighter of the war: strong radial, hard-hitting cannons and a real climb advantage.",
+    roll: 2.6, pitch: 1.55, hp: 108, dmg: 22, rate: 0.09, bombCd: 1.5, mass: 3700, cruise: 340, maxLevel: 480, stall: 140, rollR: 1.9, pitchR: 0.88,
+  },
+];
+for (const c of NEW_CRAFT) AIRCRAFT_CATALOG[c.id] = mkCraft(c);
+
+// Offensive / secondary / belt labels for the original German roster (Modifications strip)
+Object.assign(AIRCRAFT_CATALOG.bf109_g14, { offensive: '1× 20mm MG 151/20 + 2× 13mm MG 131', secondary: '1× SC 250 Bomb', belt: 'Minengeschoss / AP-I' });
+Object.assign(AIRCRAFT_CATALOG.fw190_a8, { offensive: '4× 20mm MG 151/20 + 2× 13mm MG 131', secondary: '1× SC 500 Bomb', belt: 'Minengeschoss / AP-I' });
+Object.assign(AIRCRAFT_CATALOG.ju87_stuka, { offensive: '2× 7.92mm MG 17', secondary: '1× SC 500 + 2× SC 50 Bombs', belt: 'Ball / Tracer' });
+Object.assign(AIRCRAFT_CATALOG.do335_pfeil, { offensive: '1× 30mm MK 103 + 2× 20mm MG 151', secondary: '2× SC 250 Bombs', belt: 'HE / AP-T' });
+Object.assign(AIRCRAFT_CATALOG.me262_schwalbe, { offensive: '4× 30mm MK 108', secondary: '2× SC 250 Bombs', belt: 'Minengeschoss HE' });
+
 export const AIRCRAFT_ORDER = [
+  'f4u_corsair',
+  'p47_thunderbolt',
   'bf109_g14',
   'fw190_a8',
   'ju87_stuka',
   'do335_pfeil',
   'me262_schwalbe',
+  'hurricane_mk2',
+  'spitfire_mk9',
+  'a6m2_zero',
+  'ki84_hayate',
 ];
+
+// Visual Tech Tree layout (rank band, branch column, prerequisite aircraft for the vertical arrow)
+export const TREE_BRANCHES = ['Fighters', 'Heavy / Strike Fighters', 'Dive Bombers & Jets'];
+export const TECH_TREE_LAYOUT = {
+  USA: [
+    { id: 'f4u_corsair', rank: 1, col: 0, prev: null },
+    { id: 'p47_thunderbolt', rank: 2, col: 0, prev: 'f4u_corsair' },
+  ],
+  Germany: [
+    { id: 'ju87_stuka', rank: 1, col: 2, prev: null },
+    { id: 'bf109_g14', rank: 2, col: 0, prev: null },
+    { id: 'fw190_a8', rank: 3, col: 0, prev: 'bf109_g14' },
+    { id: 'do335_pfeil', rank: 3, col: 1, prev: null },
+    { id: 'me262_schwalbe', rank: 4, col: 1, prev: 'do335_pfeil' },
+  ],
+  'Great Britain': [
+    { id: 'hurricane_mk2', rank: 1, col: 0, prev: null },
+    { id: 'spitfire_mk9', rank: 2, col: 0, prev: 'hurricane_mk2' },
+  ],
+  Japan: [
+    { id: 'a6m2_zero', rank: 1, col: 0, prev: null },
+    { id: 'ki84_hayate', rank: 2, col: 0, prev: 'a6m2_zero' },
+  ],
+};
 
 // War Thunder-style discrete RP Modifications & 1940s Luftwaffe Research Tree
 export const RESEARCH_TREE = [
-  // --- FLIGHT PERFORMANCE MODIFICATIONS (Tiers I-III) ---
+  // --- MODIFICATIONS MATRIX (col 0-1 Flight performance, 2-3 Survivability, 4-5 Weaponry; Tiers I-IV) ---
   {
-    id: 'fuselage_repair',
-    category: 'flight',
-    tier: 1,
-    name: 'Fuselage Repair',
-    shortCode: 'FUS-I',
-    rpCost: 110,
-    requires: null,
-    summary: 'Restores riveted skin smoothness and structural integrity (+15 Hull HP).',
+    id: 'fuselage_repair', category: 'flight', tier: 1, col: 0, name: 'Fuselage repair', shortCode: 'FUS-I', rpCost: 110, requires: null,
+    summary: 'Restores riveted skin integrity (+15 Hull HP).',
     effects: { bonusHp: 15 },
   },
   {
-    id: 'radiator',
-    category: 'flight',
-    tier: 1,
-    name: 'Radiator',
-    shortCode: 'RAD-I',
-    rpCost: 120,
-    requires: null,
-    summary: 'Improves engine cooling for sustained climb and cruise speed (+8% Speed).',
+    id: 'airframe', category: 'flight', tier: 2, col: 0, name: 'Airframe', shortCode: 'AIR-II', rpCost: 140, requires: 'fuselage_repair',
+    summary: 'Cleaner airframe lines and stiffer spars (+3% handling).',
+    effects: { maneuverMult: 1.03 },
+  },
+  {
+    id: 'wings_repair', category: 'flight', tier: 3, col: 0, name: 'Wings repair', shortCode: 'WNG-III', rpCost: 170, requires: 'airframe',
+    summary: 'Re-skinned wing panels (+10 Hull HP).',
+    effects: { bonusHp: 10 },
+  },
+  {
+    id: 'cover', category: 'flight', tier: 4, col: 0, name: 'Cover', shortCode: 'CVR-IV', rpCost: 200, requires: 'wings_repair',
+    summary: 'Smoothed fabric/panel cover (+6 Hull HP).',
+    effects: { bonusHp: 6 },
+  },
+  {
+    id: 'radiator', category: 'flight', tier: 1, col: 1, name: 'Radiator', shortCode: 'RAD-I', rpCost: 120, requires: null,
+    summary: 'Improves engine cooling for sustained cruise (+8% Speed).',
     effects: { speedMult: 1.08 },
   },
   {
-    id: 'compressor',
-    category: 'flight',
-    tier: 2,
-    name: 'MW-50 Compressor',
-    shortCode: 'MW-50',
-    rpCost: 160,
-    requires: 'radiator',
-    summary: 'Supercharger boost for high-altitude turn & climb authority (+10% Pitch & Roll).',
+    id: 'compressor', category: 'flight', tier: 2, col: 1, name: 'Compressor', shortCode: 'COMP-II', rpCost: 160, requires: 'radiator',
+    summary: 'Supercharger boost for climb & turn authority (+10% Pitch & Roll).',
     effects: { maneuverMult: 1.1 },
   },
   {
-    id: 'engine_injection',
-    category: 'flight',
-    tier: 3,
-    name: 'Engine Injection',
-    shortCode: 'INJ-III',
-    rpCost: 210,
-    requires: 'compressor',
-    summary: 'C3 / B4 high-octane water-methanol injection (+12% WEP Speed & Climb).',
-    effects: { speedMult: 1.12 },
+    id: 'engine_mod', category: 'flight', tier: 3, col: 1, name: 'Engine', shortCode: 'ENG-III', rpCost: 190, requires: 'compressor',
+    summary: 'Tuned power plant (+3% Speed).',
+    effects: { speedMult: 1.03 },
   },
-
-  // --- WEAPONRY MODIFICATIONS ---
   {
-    id: 'offensive_belts',
-    category: 'weaponry',
-    tier: 1,
-    name: 'Offensive 20 mm MG 151',
-    shortCode: 'MINENG',
-    rpCost: 130,
-    requires: null,
-    summary: 'Minengeschoss HEI + AP-I tracer cannon belts (+25% Cannon Damage).',
+    id: 'engine_injection', category: 'flight', tier: 4, col: 1, name: 'Engine injection', shortCode: 'INJ-IV', rpCost: 230, requires: 'engine_mod',
+    summary: 'Water-methanol / boost injection (+8% WEP Speed).',
+    effects: { speedMult: 1.08 },
+  },
+  {
+    id: 'armor_plating', category: 'survivability', tier: 1, col: 2, name: 'Airframe armor', shortCode: 'ARM-I', rpCost: 120, requires: null,
+    summary: 'Armour plating behind the cockpit (+10 Hull HP).',
+    effects: { bonusHp: 10 },
+  },
+  {
+    id: 'pilot_armor', category: 'survivability', tier: 2, col: 2, name: 'Cockpit armor', shortCode: 'ARM-II', rpCost: 150, requires: 'armor_plating',
+    summary: 'Thicker windscreen & head armour (+8 Hull HP).',
+    effects: { bonusHp: 8 },
+  },
+  {
+    id: 'sealed_tanks', category: 'survivability', tier: 2, col: 3, name: 'Self-sealing fuel tanks', shortCode: 'TNK-II', rpCost: 150, requires: null,
+    summary: 'Rubber-lined tanks resist fire (+8 Hull HP).',
+    effects: { bonusHp: 8 },
+  },
+  {
+    id: 'fire_suppress', category: 'survivability', tier: 3, col: 3, name: 'Fire suppression', shortCode: 'FIR-III', rpCost: 180, requires: 'sealed_tanks',
+    summary: 'Engine bay extinguisher (+6 Hull HP).',
+    effects: { bonusHp: 6 },
+  },
+  {
+    id: 'offensive_belts', category: 'weaponry', tier: 1, col: 4, name: 'Offensive belts', shortCode: 'BELT-I', rpCost: 130, requires: null,
+    summary: 'HE / AP-I tracer belts (+25% Gun Damage).',
     effects: { gunDamageMult: 1.25 },
   },
   {
-    id: 'sc_500_rack',
-    category: 'weaponry',
-    tier: 2,
-    name: 'ETC 500 / SC 250 Rack',
-    shortCode: 'SC-500',
-    rpCost: 170,
-    requires: 'offensive_belts',
-    summary: 'Streamlined bomb shackles (-22% Bomb Reload) and wider coastal blast radius.',
+    id: 'new_guns', category: 'weaponry', tier: 2, col: 4, name: 'New cannons / MGs', shortCode: 'GUN-II', rpCost: 170, requires: 'offensive_belts',
+    summary: 'Improved barrels and feed (+12% Gun Damage).',
+    effects: { gunDamageMult: 1.12 },
+  },
+  {
+    id: 'sc_500_rack', category: 'weaponry', tier: 1, col: 5, name: 'Bomb rack', shortCode: 'RACK-I', rpCost: 140, requires: null,
+    summary: 'Streamlined shackles (-22% Bomb Reload) and a wider blast aid.',
     effects: { bombCooldownMult: 0.78, reticleAssistMult: 1.18 },
+  },
+  {
+    id: 'heavy_ordnance', category: 'weaponry', tier: 2, col: 5, name: 'Heavy ordnance', shortCode: 'ORD-II', rpCost: 180, requires: 'sc_500_rack',
+    summary: 'Heavier bombs, faster arming (-10% Bomb Reload).',
+    effects: { bombCooldownMult: 0.9 },
   },
 
   // --- RADAR TENT RESEARCH ---
@@ -384,28 +552,31 @@ export const RESEARCH_TREE = [
     effects: { iffIntel: true, rpBonusMult: 1.2, reticleAssistMult: 1.15 },
   },
 
-  // --- 1940s GERMAN AIRCRAFT RESEARCH ---
+  // --- MULTI-NATION AIRCRAFT RESEARCH ---
   {
-    id: 'do335_pfeil',
-    category: 'aircraft',
-    tier: 3,
-    name: 'Do 335 A-0 Pfeil (1945)',
-    shortCode: 'DO-335',
-    rpCost: 320,
-    requires: null,
-    summary: 'Unlocks the tandem push-pull Do 335 Pfeil heavy fighter in the Hangar.',
+    id: 'do335_pfeil', category: 'aircraft', tier: 3, name: 'Do 335 A-0 Pfeil (1945)', shortCode: 'DO-335', rpCost: 320, requires: null,
+    summary: 'Unlocks the push-pull Do 335 Pfeil heavy fighter.',
     effects: { unlocksAircraft: 'do335_pfeil' },
   },
   {
-    id: 'me262_schwalbe',
-    category: 'aircraft',
-    tier: 4,
-    name: 'Me 262 A-1a Schwalbe (1944)',
-    shortCode: 'ME-262',
-    rpCost: 460,
-    requires: 'do335_pfeil',
-    summary: 'Unlocks the twin-jet Me 262 Schwalbe interceptor with four 30mm cannons.',
+    id: 'me262_schwalbe', category: 'aircraft', tier: 3, name: 'Me 262 A-1a Schwalbe (1944)', shortCode: 'ME-262', rpCost: 460, requires: 'do335_pfeil',
+    summary: 'Unlocks the twin-jet Me 262 interceptor.',
     effects: { unlocksAircraft: 'me262_schwalbe' },
+  },
+  {
+    id: 'spitfire_mk9', category: 'aircraft', tier: 3, name: 'Spitfire Mk IX (1943)', shortCode: 'SPIT-IX', rpCost: 260, requires: null,
+    summary: 'Unlocks the Merlin 61 Spitfire Mk IX.',
+    effects: { unlocksAircraft: 'spitfire_mk9' },
+  },
+  {
+    id: 'p47_thunderbolt', category: 'aircraft', tier: 3, name: 'P-47D Thunderbolt (1944)', shortCode: 'P-47D', rpCost: 300, requires: null,
+    summary: 'Unlocks the eight-gun P-47D Thunderbolt.',
+    effects: { unlocksAircraft: 'p47_thunderbolt' },
+  },
+  {
+    id: 'ki84_hayate', category: 'aircraft', tier: 3, name: 'Ki-84 Hayate (1944)', shortCode: 'KI-84', rpCost: 300, requires: null,
+    summary: 'Unlocks the Ki-84 Hayate army fighter.',
+    effects: { unlocksAircraft: 'ki84_hayate' },
   },
 ];
 

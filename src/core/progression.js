@@ -1,7 +1,7 @@
 // War Thunder-style Research Point (RP) progression manager persisted in localStorage.
 // Tracks selected aircraft, active research target, unlocked modifications/aircraft, and Free RP.
 
-import { AIRCRAFT_CATALOG, RESEARCH_TREE } from '../config.js';
+import { AIRCRAFT_CATALOG, RESEARCH_TREE, TECH_TREE_LAYOUT } from '../config.js';
 import { eventBus } from './eventBus.js';
 
 const STORAGE_KEY = 'eyes_on_radar_save_v4';
@@ -87,7 +87,18 @@ export class ProgressionManager {
     const node = this.getNode(id);
     if (!node || this.isUnlocked(id)) return false;
     if (node.requires && !this.isUnlocked(node.requires)) return false;
+    const prevAircraft = this.getPrevAircraftId(node.unlocksAircraftId || id);
+    if (prevAircraft && !this.isAircraftUnlocked(prevAircraft)) return false;
     return true;
+  }
+
+  // Tech-tree prerequisite aircraft (drives the vertical arrow + lock state)
+  getPrevAircraftId(aircraftId) {
+    for (const list of Object.values(TECH_TREE_LAYOUT)) {
+      const hit = list.find((e) => e.id === aircraftId);
+      if (hit) return hit.prev || null;
+    }
+    return null;
   }
 
   setActiveResearch(id) {

@@ -10,7 +10,12 @@
 
 import * as THREE from 'three';
 import { AIRCRAFT_CATALOG, COLORS } from '../config.js';
-import { createHistoricalModel, loadPropModel } from '../core/assets.js';
+import {
+  createHistoricalModel,
+  loadPropModel,
+  groundAircraftToY,
+  collectLowVertices,
+} from '../core/assets.js';
 import { progression } from '../core/progression.js';
 import { applyPsxMaterial } from '../vfx/psxPipeline.js';
 import { getPsxTextures } from '../vfx/psxTextures.js';
@@ -62,23 +67,9 @@ function makeOilStainTexture() {
 const APRON_TOP_Y = 0.26;
 const STEEL_PAD_TOP_Y = 0.28;
 
+// Runs AFTER model load / scale / gear / taildragger rotation: puts the lowest visible tire vertex flush on the slab.
 function groundAircraftToSurface(aircraftMesh, surfaceTopY) {
-  if (!aircraftMesh) return;
-  aircraftMesh.position.y = 0;
-  aircraftMesh.updateMatrixWorld(true);
-  const box = new THREE.Box3();
-  const tmpBox = new THREE.Box3();
-  aircraftMesh.traverse((obj) => {
-    if (!obj.isMesh || !obj.visible || !obj.geometry) return;
-    if (obj.parent?.name === '_lobbyMarkings') return;
-    if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
-    tmpBox.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
-    box.union(tmpBox);
-  });
-  if (!box.isEmpty() && Number.isFinite(box.min.y)) {
-    aircraftMesh.position.y += surfaceTopY - box.min.y;
-    aircraftMesh.updateMatrixWorld(true);
-  }
+  groundAircraftToY(aircraftMesh, surfaceTopY);
 }
 
 function makeScaledTex(baseTex, rx, ry) {
@@ -483,30 +474,40 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas 
       navGlowGroup.add(halo);
     }
 
-    // Place wheel chocks flush on STEEL_PAD_TOP_Y snugged against main gear track
+    // Wheel chocks: snug against the REAL grounded main-wheel contact patches (visible tire vertices)
     if (wheelChockTemplate) {
-      let trackX = Math.max(1.05, size.x * 0.13);
-      let gearZ = center.z - size.z * 0.14;
-      const gNode = mesh.userData?.gear;
-      if (gNode && gNode.visible) {
-        mesh.updateMatrixWorld(true);
-        const inv = new THREE.Matrix4().copy(aircraftAnchor.matrixWorld).invert();
-        const gb = new THREE.Box3();
-        const tb = new THREE.Box3();
-        gNode.traverse((c) => {
-          if (!c.isMesh || !c.geometry) return;
-          if (!c.geometry.boundingBox) c.geometry.computeBoundingBox();
-          tb.copy(c.geometry.boundingBox).applyMatrix4(c.matrixWorld).applyMatrix4(inv);
-          gb.union(tb);
-        });
-        if (!gb.isEmpty()) {
-          trackX = Math.max(0.95, (gb.max.x - gb.min.x) * 0.44);
-          gearZ = gb.min.z + (gb.max.z - gb.min.z) * 0.18;
-        }
-      }
+      aircraftAnchor.updateMatrixWorld(true);
+      mesh.updateMatrixWorld(true);
+      const inv = new THREE.Matrix4().copy(aircraftAnchor.matrixWorld).invert();
+      const low = collectLowVertices(mesh, STEEL_PAD_TOP_Y + 0.32).map((v) => v.applyMatrix4(inv));
+      const contacts = [];
       for (const side of [-1, 1]) {
+        const buckets = new Map();
+        for (const v of low) {
+          if (v.x * side < 0.5) continue;
+          const k = Math.round(v.z / 0.9);
+          let bk = buckets.get(k);
+          if (!bk) {
+            bk = { n: 0, x: 0, z: 0 };
+            buckets.set(k, bk);
+          }
+          bk.n += 1;
+          bk.x += v.x;
+          bk.z += v.z;
+        }
+        let best = null;
+        for (const bk of buckets.values()) if (!best || bk.n > best.n) best = bk;
+        if (best) contacts.push({ x: best.x / best.n, z: best.z / best.n });
+      }
+      if (contacts.length < 2) {
+        const tx = Math.max(1.05, size.x * 0.13);
+        const gz = center.z - size.z * 0.14;
+        contacts.length = 0;
+        contacts.push({ x: -tx, z: gz }, { x: tx, z: gz });
+      }
+      for (const cp of contacts) {
         const ch = wheelChockTemplate.clone(true);
-        ch.position.set(side * trackX, STEEL_PAD_TOP_Y, gearZ - 0.34);
+        ch.position.set(cp.x, STEEL_PAD_TOP_Y, cp.z - 0.42);
         ch.rotation.y = Math.PI / 2;
         chocksGroup.add(ch);
       }
