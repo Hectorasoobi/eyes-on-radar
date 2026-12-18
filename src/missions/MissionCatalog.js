@@ -196,9 +196,20 @@ export function getMissionTheater(mission) {
   return THEATERS[mission?.theaterId] || THEATERS.PACIFIC_ATOLL;
 }
 
-// Historical mission lock: the sortie deploys the player's hangar aircraft only when it is historically
-// valid for this mission; otherwise the mission's primary historical aircraft is loaned automatically.
+let freeAircraftMode = true;
+
+export function isFreeAircraftMode() {
+  return freeAircraftMode;
+}
+
+export function setFreeAircraftMode(enabled) {
+  freeAircraftMode = Boolean(enabled);
+}
+
+// Historical mission lock (when freeAircraftMode === false): deploys the player's hangar aircraft
+// only if it belongs to this mission's historical pool; otherwise loans pool[0].
 export function resolveAssignedAircraft(mission, selectedId) {
+  if (freeAircraftMode) return selectedId;
   const pool = mission?.aircraftPool;
   if (!pool || !pool.length) return selectedId;
   return pool.includes(selectedId) ? selectedId : pool[0];

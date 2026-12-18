@@ -2903,11 +2903,24 @@ body {
 .lobby-nation-btn.is-active { border-color: var(--wt-gold); background: rgba(70, 58, 22, 0.8); color: #ffd98a; }
 
 .wt-mode-pill { pointer-events: auto; display: inline-flex; border: 1px solid var(--wt-border); font-family: var(--font-mono); font-size: 0.6rem; margin: 4px 0 6px; }
-.wt-mode-opt { padding: 3px 8px; color: var(--wt-muted); }
-.wt-mode-opt.is-active { background: rgba(217, 163, 89, 0.22); color: #ffd98a; }
-.wt-mode-opt.is-disabled { cursor: not-allowed; opacity: 0.55; border-left: 1px solid var(--wt-border); }
+.wt-mode-opt { cursor: pointer; background: transparent; border: none; font: inherit; padding: 3px 8px; color: var(--wt-muted); transition: background 0.12s ease, color 0.12s ease; }
+.wt-mode-opt + .wt-mode-opt { border-left: 1px solid var(--wt-border); }
+.wt-mode-opt:hover { color: var(--wt-text); background: rgba(255, 255, 255, 0.06); }
+.wt-mode-opt.is-active { background: rgba(217, 163, 89, 0.22); color: #ffd98a; font-weight: 700; }
 .wt-assigned-line { color: #ffd98a; font-family: var(--font-mono); font-size: 0.72rem; }
 .wt-assigned-line strong { color: #fff; }
+.wt-craft-select {
+  pointer-events: auto;
+  background: #131a22;
+  color: #ffd98a;
+  border: 1px solid rgba(212, 163, 89, 0.65);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  padding: 2px 6px;
+  max-width: 100%;
+  cursor: pointer;
+}
+.wt-craft-select:focus { outline: 1px solid var(--wt-gold); }
 
 /* Compact radar table briefing card: keeps the knife-switch & analog gauges visible */
 .wt-tent-ui .wt-mission-card { width: min(285px, 100%); align-self: flex-start; margin-top: 54px; font-size: 0.92em; }

@@ -14,7 +14,7 @@ import {
   TREE_BRANCHES,
 } from '../config.js';
 import { progression } from '../core/progression.js';
-import { resolveAssignedAircraft } from '../missions/MissionCatalog.js';
+import { isFreeAircraftMode, resolveAssignedAircraft } from '../missions/MissionCatalog.js';
 
 let treeNation = null;
 const RANK_LABELS = ['', 'Rank I', 'Rank II', 'Rank III', 'Rank IV'];
@@ -22,15 +22,27 @@ const ROMAN = ['', 'I', 'II', 'III', 'IV'];
 const PLANE_ICON = `<svg viewBox="0 0 64 26" class="wt-tree-plane" aria-hidden="true"><path d="M32 2l3 8 24 5v3l-24-2-1 6 7 2v2H23v-2l7-2-1-6L5 18v-3l24-5 3-8Z" fill="currentColor"/></svg>`;
 
 export function renderModePill() {
+  const free = isFreeAircraftMode();
   return `
-    <div class="wt-mode-pill" role="group" aria-label="Game Mode">
-      <span class="wt-mode-opt is-active">HISTORICAL MISSIONS</span>
-      <span class="wt-mode-opt is-disabled" title="Free aircraft selection &amp; bot/multiplayer skirmishes coming in next update">CUSTOM / MULTIPLAYER (COMING SOON)</span>
+    <div class="wt-mode-pill" role="group" aria-label="Aircraft Mode">
+      <button class="wt-mode-opt ${free ? 'is-active' : ''}" data-sortie-mode="free" type="button" title="Fly any unlocked hangar aircraft on any sortie">FREE AIRCRAFT</button>
+      <button class="wt-mode-opt ${!free ? 'is-active' : ''}" data-sortie-mode="historical" type="button" title="Restrict sorties to their 1940s historical squadron aircraft">HISTORICAL LOCK</button>
     </div>`;
 }
 
-// Historical lock line for briefing cards: ASSIGNED AIRCRAFT: [Flag] Plane Name · HISTORICAL LOCK
+// Sortie aircraft line: inline aircraft selector in Free Aircraft mode, or Historical Lock badge.
 export function renderAssignedAircraftLine(contact, hangarId) {
+  if (isFreeAircraftMode()) {
+    const unlockedIds = AIRCRAFT_ORDER.filter((id) => progression.isAircraftUnlocked(id));
+    return `<select class="wt-craft-select" data-mission-craft-select aria-label="Select Sortie Aircraft">
+      ${unlockedIds
+        .map((id) => {
+          const c = AIRCRAFT_CATALOG[id];
+          return `<option value="${id}" ${id === hangarId ? 'selected' : ''}>[${c.flag}] ${c.name} (BR ${c.br})</option>`;
+        })
+        .join('')}
+    </select>`;
+  }
   const id = resolveAssignedAircraft(contact, hangarId);
   const c = AIRCRAFT_CATALOG[id] || AIRCRAFT_CATALOG[hangarId];
   return `<span class="wt-assigned-line"><span class="wt-flag">${c.flag}</span> <strong>${c.name}</strong> · HISTORICAL LOCK</span>`;
@@ -529,7 +541,7 @@ export function renderRadarRoomScreen(
                     <strong>Conditions:</strong> ${selected.conditions}
                   </div>
                   <div class="wt-mission-field">
-                    <strong>ASSIGNED AIRCRAFT:</strong> ${renderAssignedAircraftLine(selected, craft.id)}
+                    <strong>${isFreeAircraftMode() ? 'SORTIE AIRCRAFT:' : 'ASSIGNED AIRCRAFT:'}</strong> ${renderAssignedAircraftLine(selected, craft.id)}
                   </div>
                   <div class="wt-mission-field">
                     <strong>Targets:</strong> ${bonuses.iffIntel ? selected.detail : 'Research IFF Mk.II in Radar tree for full fleet intel.'}
@@ -574,6 +586,16 @@ export function renderRadarRoomScreen(
       radarSystem.selectContact(btn.dataset.contactId);
       handlers.onSelectContact(radarSystem.getSelectedContact());
     });
+  });
+
+  uiRoot.querySelectorAll('[data-sortie-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      handlers.onSetSortieMode?.(btn.dataset.sortieMode === 'free');
+    });
+  });
+
+  uiRoot.querySelector('[data-mission-craft-select]')?.addEventListener('change', (e) => {
+    handlers.onSelectAircraft?.(e.target.value);
   });
 
   bindRpModalEvents(uiRoot, handlers);

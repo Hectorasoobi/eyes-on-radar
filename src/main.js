@@ -26,7 +26,7 @@ import { GroundTargetManager } from './missions/GroundTargetManager.js';
 import { AlliedSquadronManager } from './mission/alliedSquadron.js';
 import { WeaponsSystem } from './mission/weapons.js';
 import { MissionManager } from './missions/MissionManager.js';
-import { resolveAssignedAircraft } from './missions/MissionCatalog.js';
+import { resolveAssignedAircraft, setFreeAircraftMode } from './missions/MissionCatalog.js';
 import { SoundEngine } from './audio/soundEngine.js';
 import { CombatHud } from './hud/hud.js';
 import {
@@ -512,6 +512,11 @@ const sharedUiHandlers = {
   onSelectContact: () => {
     sound.unlock();
     sound.playRadarPing();
+    refreshCurrentScreen();
+  },
+  onSetSortieMode: (isFree) => {
+    sound.unlock();
+    setFreeAircraftMode(isFree);
     refreshCurrentScreen();
   },
   onLaunchMission: (contact) => {

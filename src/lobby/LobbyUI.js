@@ -8,7 +8,7 @@
 //   and prominent SCRAMBLE / TAKEOFF launch CTA.
 
 import { AIRCRAFT_CATALOG, AIRCRAFT_ORDER, MISSION_TYPES, NATIONS, NATION_ORDER } from '../config.js';
-import { resolveAssignedAircraft } from '../missions/MissionCatalog.js';
+import { isFreeAircraftMode, resolveAssignedAircraft } from '../missions/MissionCatalog.js';
 import { progression } from '../core/progression.js';
 import {
   bindRpModalEvents,
@@ -260,7 +260,7 @@ function renderRadarOpsCard(snap, radarSystem, mobilePanelOpen) {
               <div class="lobby-brief-box">
                 <div class="lobby-brief-name">${selected.codename}</div>
                 <div class="lobby-brief-meta">${selTheater?.name || ''} · ${(selected.dist / 1000).toFixed(1)} km · Target Alt ${selected.targetAltM} m</div>
-                <div class="lobby-brief-row"><strong>ASSIGNED AIRCRAFT:</strong> ${renderAssignedAircraftLine(selected, craft.id)}</div>
+                <div class="lobby-brief-row"><strong>${isFreeAircraftMode() ? 'SORTIE AIRCRAFT:' : 'ASSIGNED AIRCRAFT:'}</strong> ${renderAssignedAircraftLine(selected, craft.id)}</div>
                 <div class="lobby-brief-row"><strong>Hostiles:</strong> ${selected.detail}</div>
                 <div class="lobby-brief-row"><strong>Reward:</strong> <span class="wt-rp-reward">+${Math.round(selected.baseRp * bonuses.rpBonusMult)} RP</span>${selected.rtbOptional ? ' (+120 RTB)' : ''}</div>
                 <div class="lobby-brief-row"><strong>Orders:</strong> ${selected.objective}</div>
@@ -331,7 +331,7 @@ export function renderLobbyScreen(
     ? AIRCRAFT_CATALOG[resolveAssignedAircraft(selectedContact, craft.id)] || craft
     : craft;
   const scrambleSub = selectedContact
-    ? `${selectedContact.tag} · ${THEATERS[selectedContact.theaterId]?.shortName || 'THEATER'} · HISTORICAL: ${sortieCraft.name}`
+    ? `${selectedContact.tag} · ${THEATERS[selectedContact.theaterId]?.shortName || 'THEATER'} · ${isFreeAircraftMode() ? sortieCraft.name : `HISTORICAL: ${sortieCraft.name}`}`
     : `RUNWAY LAUNCH · ${craft.name}`;
   const activeNation = craft.nation;
 
@@ -534,6 +534,14 @@ export function renderLobbyScreen(
   uiRoot.querySelector('#btn-open-radar-rp')?.addEventListener('click', () =>
     handlers.onToggleRpModal(true, 'radar')
   );
+  uiRoot.querySelectorAll('[data-sortie-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      handlers.onSetSortieMode?.(btn.dataset.sortieMode === 'free');
+    });
+  });
+  uiRoot.querySelector('[data-mission-craft-select]')?.addEventListener('change', (e) => {
+    handlers.onSelectAircraft?.(e.target.value);
+  });
 
   // Nation selector: switch to that nation's first available aircraft
   uiRoot.querySelectorAll('[data-select-nation]').forEach((btn) => {
