@@ -973,24 +973,44 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
   tentHoverRing.position.set(0, 0.1, 0.8);
   tentAnchor.add(tentHoverRing);
 
-  // Spinning Radar Array Pivot (populated with FlightGear #8924 LIRS military radar)
+  // Fixed Concrete/Steel Radar Pedestal + Spinning 1940s Radar Dish (replaces clipping LIRS radome!)
+  const radarPedestal = new THREE.Group();
+  radarPedestal.position.set(24.8, 0.0, -18.5);
+  const pedBase = new THREE.Mesh(
+    new THREE.BoxGeometry(3.6, 0.55, 3.6),
+    psxMat(0x5b5d58, fgSlabTex, { roughness: 0.92, snap: false })
+  );
+  pedBase.position.y = 0.275;
+  pedBase.castShadow = true;
+  pedBase.receiveShadow = true;
+  radarPedestal.add(pedBase);
+  const pedTower = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.15, 1.55, 3.7, 8),
+    psxMat(0x4b4e49, fgApronTex, { roughness: 0.9, snap: false })
+  );
+  pedTower.position.y = 2.35;
+  pedTower.castShadow = true;
+  pedTower.receiveShadow = true;
+  radarPedestal.add(pedTower);
+  root.add(radarPedestal);
+
   const dishPivot = new THREE.Group();
-  dishPivot.position.set(24.8, 0.0, -19.2);
+  dishPivot.position.set(24.8, 4.2, -18.5);
   root.add(dishPivot);
 
   const dishBeacon = new THREE.Mesh(
-    new THREE.SphereGeometry(0.2, 6, 6),
+    new THREE.SphereGeometry(0.18, 6, 6),
     new THREE.MeshBasicMaterial({
       color: new THREE.Color(1.0, 0.62, 0.22).multiplyScalar(2.4),
       toneMapped: false,
     })
   );
-  dishBeacon.position.set(0, 11.4, 0);
+  dishBeacon.position.set(0, 5.75, 0);
   dishPivot.add(dishBeacon);
 
   // Control Tower Anchor (right-midground beside tent & runway — FlightGear #1496)
   const towerAnchor = new THREE.Group();
-  towerAnchor.position.set(29.5, 0.08, -26.5);
+  towerAnchor.position.set(31.5, 0.08, -26.5);
   towerAnchor.rotation.y = -0.52;
   root.add(towerAnchor);
 
@@ -1283,7 +1303,7 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
       loadLobbyAsset('fg_open_hangar', { targetHeight: 7.6 }),
       loadLobbyAsset('command_tent', { targetHeight: 5.6 }),
       loadLobbyAsset('fg_control_tower', { targetHeight: 11.5 }),
-      loadLobbyAsset('fg_radar_lirs', { targetHeight: 11.0 }),
+      loadLobbyAsset('radar_dish', { targetHeight: 5.6 }),
       loadLobbyAsset('fg_atc_antenna', { targetHeight: 7.5 }),
       loadLobbyAsset('fg_beacon_tower', { targetHeight: 1.55 }),
       loadLobbyAsset('fg_tow_tractor', { targetHeight: 1.75 }),
@@ -1322,7 +1342,7 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     fgAtcAntenna.position.set(15.2, APRON_TOP_Y, -14.8);
     root.add(fgAtcAntenna);
 
-    // FlightGear Control Tower, spinning LIRS Military Radar & Beacon Head
+    // FlightGear Control Tower, spinning 1940s Radar Dish & Beacon Head
     towerAnchor.add(fgControlTower);
     dishPivot.add(fgRadarLirs);
     fgBeaconHead.position.y = 10.6;
