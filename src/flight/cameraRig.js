@@ -53,9 +53,9 @@ export class CameraRig {
       onDone: null,
     };
 
-    // Inside-Tent Tactical Console view (left ~75% shows full map bay + right knife-switch & dials clearly)
-    this.tentCamPos = new THREE.Vector3(TENT_ORIGIN.x + 3.15, TENT_ORIGIN.y + 14.2, TENT_ORIGIN.z + 6.9);
-    this.tentLookAt = new THREE.Vector3(TENT_ORIGIN.x + 3.15, TENT_ORIGIN.y + 0.25, TENT_ORIGIN.z - 0.15);
+    // Inside-Tent Tactical Console view (shifted right cleanly while keeping switches & dials clear of sidebar)
+    this.tentCamPos = new THREE.Vector3(TENT_ORIGIN.x + 2.05, TENT_ORIGIN.y + 15.5, TENT_ORIGIN.z + 7.2);
+    this.tentLookAt = new THREE.Vector3(TENT_ORIGIN.x + 2.05, TENT_ORIGIN.y + 0.25, TENT_ORIGIN.z - 0.15);
     this.tentMouseParallax = { x: 0, y: 0 };
 
     // GTA V 3-step transition state

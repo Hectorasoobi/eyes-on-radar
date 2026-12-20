@@ -341,8 +341,8 @@ export function renderLobbyScreen(
         lobbyTab === 'HANGAR'
           ? `
             <button class="tent-3d-tag" id="tent-3d-tag" type="button">
-              <span class="radio-dot"></span>
-              <span>Radar Command Tent</span>
+              <span class="tent-callout-diamond" aria-hidden="true"></span>
+              <span class="tent-callout-text">RADAR OPS · COMMAND TENT</span>
             </button>
           `
           : ''

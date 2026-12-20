@@ -3,11 +3,15 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { applyPsxMaterial } from '../vfx/psxPipeline.js';
 import { getPsxTextures, pixelateExistingTexture } from '../vfx/psxTextures.js';
 import { repairZeroNormals } from '../core/assets.js';
 
+const dracoLoader = new DRACOLoader();
+dracoLoader.setDecoderPath(`${import.meta.env.BASE_URL}draco/`);
 const gltfLoader = new GLTFLoader();
+gltfLoader.setDRACOLoader(dracoLoader);
 const fgTexLoader = new THREE.TextureLoader();
 const templateCache = new Map();
 const pendingLoads = new Map();
@@ -617,9 +621,90 @@ export const LOBBY_ASSET_MANIFEST = {
     defaultScale: 1,
     buildFallback: () => fallbackCrate(6, 2.5, 0x4e5952),
   },
+  fg_control_tower: {
+    url: './models/lobby/fg-control-tower.glb',
+    category: 'building',
+    defaultScale: 1,
+    buildFallback: fallbackControlTower,
+  },
+  fg_radar_lirs: {
+    url: './models/lobby/fg-radar-lirs.glb',
+    category: 'prop',
+    defaultScale: 1,
+    buildFallback: fallbackRadarDish,
+  },
+  fg_atc_antenna: {
+    url: './models/lobby/fg-atc-antenna.glb',
+    category: 'prop',
+    defaultScale: 1,
+    buildFallback: fallbackRadarDish,
+  },
+  fg_fuel_depot: {
+    url: './models/lobby/fg-fuel-depot.glb',
+    category: 'building',
+    defaultScale: 1,
+    buildFallback: fallbackFuelDrum,
+  },
+  fg_mil_truck: {
+    url: './models/lobby/fg-mil-truck.glb',
+    category: 'vehicle',
+    defaultScale: 1,
+    buildFallback: fallbackCargoTruck,
+  },
+  fg_humvee_util: {
+    url: './models/lobby/fg-humvee-util.glb',
+    category: 'vehicle',
+    defaultScale: 1,
+    buildFallback: fallbackJeep,
+  },
+  fg_revetment: {
+    url: './models/lobby/fg-revetment.glb',
+    category: 'building',
+    defaultScale: 1,
+    buildFallback: fallbackSandbagWall,
+  },
+  fg_escort_psc9: {
+    url: './models/lobby/fg-escort-psc9.glb',
+    category: 'ship',
+    defaultScale: 1,
+    buildFallback: () => fallbackCrate(10, 3.2, 0x4d5963),
+  },
 };
 
 const lobbyTexCache = new Map();
+
+export function loadLobbyAlphaTexture(filename, fallbackTex = null) {
+  const key = `alpha:${filename}`;
+  if (lobbyTexCache.has(key)) return lobbyTexCache.get(key);
+  const url = `${import.meta.env.BASE_URL}textures/lobby/${filename}`;
+  const tex = fgTexLoader.load(
+    url,
+    (loaded) => {
+      loaded.wrapS = THREE.ClampToEdgeWrapping;
+      loaded.wrapT = THREE.ClampToEdgeWrapping;
+      loaded.minFilter = THREE.NearestFilter;
+      loaded.magFilter = THREE.NearestFilter;
+      loaded.generateMipmaps = false;
+      loaded.colorSpace = THREE.SRGBColorSpace;
+      loaded.needsUpdate = true;
+    },
+    undefined,
+    () => {
+      if (fallbackTex?.image) {
+        tex.image = fallbackTex.image;
+        tex.needsUpdate = true;
+      }
+    }
+  );
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  lobbyTexCache.set(key, tex);
+  return tex;
+}
 
 export function loadLobbyTexture(filename, repeatX = 1, repeatY = 1, fallbackTex = null) {
   const key = `${filename}:${repeatX}:${repeatY}`;

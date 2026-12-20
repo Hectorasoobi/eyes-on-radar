@@ -147,7 +147,7 @@ export function createTentMapScene(scene, radarCanvas) {
 
   const rafterMat = psxMat(0x2b241d, tex.woodPlanks, { roughness: 0.92, metalness: 0.05 });
   const ridgeBeam = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.5, 26), rafterMat);
-  ridgeBeam.position.set(0, 10.2, 0);
+  ridgeBeam.position.set(0, 14.5, -10.5);
   root.add(ridgeBeam);
 
   // --- 2. Heavy Riveted Olive-Drab Steel Tactical Console (snap: false for sharp 450p industrial lines) ---
@@ -441,31 +441,31 @@ export function createTentMapScene(scene, radarCanvas) {
     root.add(crate);
   }
 
-  // --- 6. Moody Overhead Bunker Spotlight Illuminating the Console ---
+  // --- 6. Moody Overhead Bunker Spotlight Illuminating the Console (pushed back clear of camera!) ---
   const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 4.6, 6), darkIronMat);
-  cord.position.set(-0.6, 8.8, 0);
+  cord.position.set(-2.2, 11.5, -9.6);
   root.add(cord);
 
   const shade = new THREE.Mesh(
     new THREE.ConeGeometry(1.5, 1.05, 12, 1, true),
     psxMat(0x28352e, tex.militaryProp, { side: THREE.DoubleSide })
   );
-  shade.position.set(-0.6, 6.4, 0);
+  shade.position.set(-2.2, 9.2, -9.6);
   root.add(shade);
 
   const bulb = new THREE.Mesh(
     new THREE.SphereGeometry(0.28, 8, 8),
     new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.86, 0.58).multiplyScalar(2.4), toneMapped: false })
   );
-  bulb.position.set(-0.6, 6.05, 0);
+  bulb.position.set(-2.2, 8.85, -9.6);
   root.add(bulb);
 
   const spotTarget = new THREE.Object3D();
   spotTarget.position.set(-0.5, 0.2, 0);
   root.add(spotTarget);
 
-  const spotLight = new THREE.SpotLight(0xffcf88, 105, 36, 0.72, 0.62, 1.3);
-  spotLight.position.set(-0.6, 5.9, 0.4);
+  const spotLight = new THREE.SpotLight(0xffcf88, 115, 36, 0.72, 0.62, 1.3);
+  spotLight.position.set(-1.0, 8.8, -1.2);
   spotLight.target = spotTarget;
   root.add(spotLight);
 

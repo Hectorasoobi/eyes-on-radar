@@ -238,7 +238,7 @@ body {
   flex-wrap: wrap;
 }
 
-/* Floating Tag above 3D Command Tent */
+/* Floating 1940s Tactical Callout above 3D Command Tent */
 .tent-3d-tag {
   pointer-events: auto;
   cursor: pointer;
@@ -247,24 +247,52 @@ body {
   transform: translate(-50%, -100%);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
-  border-radius: 2px;
-  background: rgba(18, 25, 32, 0.88);
-  border: 1px solid var(--wt-green);
-  color: var(--wt-green);
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
+  gap: 8px;
+  padding: 5px 11px;
+  border-radius: 1px;
+  background: rgba(22, 26, 22, 0.90);
+  border: 1px solid rgba(212, 163, 89, 0.72);
+  border-left: 3px solid #d4a359;
+  color: #e6d5b8;
+  font-family: var(--font-display);
+  font-size: 0.76rem;
   font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
   z-index: 12;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.radio-dot {
+.tent-3d-tag::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 6px solid rgba(212, 163, 89, 0.85);
+}
+
+.tent-3d-tag:hover {
+  background: rgba(36, 38, 28, 0.95);
+  border-color: #f0c678;
+  color: #fff2d6;
+}
+
+.tent-callout-diamond {
   width: 7px;
   height: 7px;
-  border-radius: 50%;
-  background: var(--wt-green);
-  box-shadow: 0 0 6px var(--wt-green);
+  flex: 0 0 7px;
+  background: #d4a359;
+  transform: rotate(45deg);
+}
+
+.tent-callout-text {
+  line-height: 1;
 }
 
 /* Right Compact Spec Card in Hangar */

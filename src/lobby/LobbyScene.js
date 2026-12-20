@@ -9,8 +9,8 @@
 //   FlightGear RAF Control Tower, rotating dual-beam military beacon, spinning radar array, fuel tanks & crash tender.
 // - Coastal Cliff & Sea: Sculpted cliff headland dropping into live reflective Water.js ocean,
 //   FlightGear coastal jetty, offshore WW2 Fletcher-class Destroyer (USS Kidd DD-661) & patrolling LCM-6 boat.
-// - Ambient Life: 3-5 plane WWII V-formation flybys (with Doppler flyby audio), walking ground crew & soldiers,
-//   dense instanced perimeter forest, patrolling Tiger tank & field jeep, and distant Flak 88 ridge bursts.
+// - Ambient Life: 3-5 plane WWII V-formation flybys (nose-first with Doppler audio),
+//   crossed-plane FlightGear pine/coastal forest, patrolling Tiger tank & field jeep, and distant Flak 88 ridge bursts.
 
 import * as THREE from 'three';
 import { AIRCRAFT_CATALOG, COLORS } from '../config.js';
@@ -28,11 +28,11 @@ import {
   computeLocalBounds,
   loadLobbyAsset,
   loadLobbyTexture,
+  loadLobbyAlphaTexture,
 } from './LobbyAssets.js';
-import { createLobbyCrew } from './LobbyCrew.js';
 
 const APRON_TOP_Y = 0.26;
-const STEEL_PAD_TOP_Y = 0.28;
+const STEEL_PAD_TOP_Y = 0.275;
 const SEA_LEVEL_Y = -6.5;
 
 // Back-left FlightGear open military hangar (#904 has open door along -X)
@@ -355,99 +355,139 @@ function buildDistantIslands(tex) {
   return { group, islandMat };
 }
 
-// Dense instanced perimeter forest framing landward south, west & east sides (only 3 draw calls!)
-function buildInstancedForest(parent, tex) {
+// Authentic PS1/FlightGear crossed-plane alpha-textured pine & coastal forest (4 draw calls!)
+function makeCrossedTreeGeo(u0, u1, v0, v1) {
   const positions = [];
-  let seed = 194401;
+  const normals = [];
+  const uvs = [];
+  const indices = [];
+  const angles = [0, Math.PI / 3, (Math.PI * 2) / 3];
+  for (let i = 0; i < angles.length; i += 1) {
+    const a = angles[i];
+    const hx = Math.cos(a) * 0.5;
+    const hz = Math.sin(a) * 0.5;
+    const nx = -Math.sin(a);
+    const nz = Math.cos(a);
+    const base = i * 4;
+    positions.push(
+      -hx, 0, -hz,
+      hx, 0, hz,
+      hx, 1, hz,
+      -hx, 1, -hz
+    );
+    for (let k = 0; k < 4; k += 1) normals.push(nx, 0.25, nz);
+    uvs.push(u0, v0, u1, v0, u1, v1, u0, v1);
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildInstancedForest(parent, coniferTex, mixedTex) {
+  const buckets = [[], [], [], []];
+  let seed = 194409;
   const rng = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
 
-  const clusters = [
-    { cx: -62, cz: -26, r: 16, n: 18 },
-    { cx: -64, cz: 10, r: 22, n: 24 },
-    { cx: -52, cz: 46, r: 22, n: 22 },
-    { cx: -8, cz: 58, r: 24, n: 22 },
-    { cx: 38, cz: 46, r: 22, n: 20 },
-    { cx: 64, cz: 16, r: 18, n: 18 },
-    { cx: 56, cz: -14, r: 14, n: 12 },
+  // Organic coastal copses & scattered outliers (no uniform fence-row)
+  const groves = [
+    { cx: -66, cz: -32, rx: 14, rz: 10, n: 18 },
+    { cx: -54, cz: -10, rx: 10, rz: 14, n: 16 },
+    { cx: -72, cz: 18, rx: 20, rz: 18, n: 26 },
+    { cx: -46, cz: 48, rx: 24, rz: 14, n: 24 },
+    { cx: -8, cz: 62, rx: 26, rz: 14, n: 20 },
+    { cx: 34, cz: 46, rx: 22, rz: 14, n: 22 },
+    { cx: 66, cz: 20, rx: 16, rz: 16, n: 18 },
+    { cx: 56, cz: -18, rx: 10, rz: 10, n: 10 },
   ];
 
-  for (const cl of clusters) {
-    for (let i = 0; i < cl.n; i += 1) {
+  for (const g of groves) {
+    for (let i = 0; i < g.n; i += 1) {
       const a = rng() * Math.PI * 2;
-      const d = Math.sqrt(rng()) * cl.r;
-      const tx = cl.cx + Math.cos(a) * d;
-      const tz = cl.cz + Math.sin(a) * d;
-      if (tx > -44 && tx < 38 && tz > -56 && tz < 30) continue;
-      if (tz < -56) continue;
+      const r = Math.pow(rng(), 0.72);
+      const tx = g.cx + Math.cos(a) * r * g.rx;
+      const tz = g.cz + Math.sin(a) * r * g.rz;
+      if (tx > -44 && tx < 42 && tz > -56 && tz < 30) continue;
+      if (tz < -55) continue;
       let ty = -0.06;
       if (tz > 42) ty += THREE.MathUtils.smoothstep(tz, 42, 128) * (4.5 + Math.sin(tx * 0.05) * 2.2);
       if (tx < -82 && tz > -50) ty += THREE.MathUtils.smoothstep(-tx, 82, 145) * (5.5 + Math.cos(tz * 0.06) * 2.0);
-      positions.push({
+      const h = 5.8 + rng() * 9.5;
+      const w = h * (0.58 + rng() * 0.34);
+      const variant = rng() < 0.24 ? 3 : Math.floor(rng() * 3);
+      buckets[variant].push({
         x: tx,
-        y: ty - 0.15,
+        y: ty - 0.12,
         z: tz,
-        scale: 0.72 + rng() * 0.68,
+        sx: w,
+        sy: h,
         rot: rng() * Math.PI * 2,
-        autumn: rng() < 0.24,
+        ochre: variant === 3 && rng() < 0.38,
       });
     }
   }
 
-  const count = positions.length;
-  const trunkMat = psxMat(0x4b3626, tex.woodPlanks, { roughness: 0.94, snap: false });
-  const foliageMat = psxMat(0xffffff, tex.foliagePixel, { roughness: 0.92, snap: false });
+  const variants = [
+    { tex: coniferTex, u0: 0.004, u1: 0.121, v0: 0.506, v1: 0.994 },
+    { tex: coniferTex, u0: 0.254, u1: 0.371, v0: 0.506, v1: 0.994 },
+    { tex: coniferTex, u0: 0.629, u1: 0.746, v0: 0.006, v1: 0.494 },
+    { tex: mixedTex, u0: 0.008, u1: 0.242, v0: 0.508, v1: 0.992 },
+  ];
 
-  const trunkGeo = new THREE.CylinderGeometry(0.28, 0.42, 3.2, 5);
-  trunkGeo.translate(0, 1.6, 0);
-  const coneLowGeo = new THREE.ConeGeometry(2.6, 5.2, 6);
-  coneLowGeo.translate(0, 4.4, 0);
-  const coneTopGeo = new THREE.ConeGeometry(1.9, 4.6, 6);
-  coneTopGeo.translate(0, 7.2, 0);
-
-  const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
-  const lowInst = new THREE.InstancedMesh(coneLowGeo, foliageMat, count);
-  const topInst = new THREE.InstancedMesh(coneTopGeo, foliageMat, count);
-  trunkInst.receiveShadow = true;
-  lowInst.receiveShadow = true;
-  topInst.receiveShadow = true;
-
+  const mats = [];
   const dummy = new THREE.Object3D();
-  const baseCol = new THREE.Color();
-  for (let i = 0; i < count; i += 1) {
-    const p = positions[i];
-    dummy.position.set(p.x, p.y, p.z);
-    dummy.scale.setScalar(p.scale);
-    dummy.rotation.set(0, p.rot, 0);
-    dummy.updateMatrix();
-    trunkInst.setMatrixAt(i, dummy.matrix);
-    lowInst.setMatrixAt(i, dummy.matrix);
-    topInst.setMatrixAt(i, dummy.matrix);
-    baseCol.setHex(p.autumn ? 0xa36434 : 0x3b5835);
-    lowInst.setColorAt(i, baseCol);
-    baseCol.setHex(p.autumn ? 0xc07c3c : 0x486940);
-    topInst.setColorAt(i, baseCol);
-  }
-  trunkInst.instanceMatrix.needsUpdate = true;
-  lowInst.instanceMatrix.needsUpdate = true;
-  topInst.instanceMatrix.needsUpdate = true;
-  if (lowInst.instanceColor) lowInst.instanceColor.needsUpdate = true;
-  if (topInst.instanceColor) topInst.instanceColor.needsUpdate = true;
+  const col = new THREE.Color();
+  const palette = [0x6b7762, 0x5a6853, 0x767c66];
 
-  parent.add(trunkInst, lowInst, topInst);
+  for (let v = 0; v < variants.length; v += 1) {
+    const list = buckets[v];
+    if (list.length === 0) continue;
+    const spec = variants[v];
+    const geo = makeCrossedTreeGeo(spec.u0, spec.u1, spec.v0, spec.v1);
+    const mat = applyPsxMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: spec.tex,
+        alphaTest: 0.45,
+        side: THREE.DoubleSide,
+        roughness: 0.96,
+        metalness: 0.0,
+      }),
+      { snap: false }
+    );
+    mats.push(mat);
+    const inst = new THREE.InstancedMesh(geo, mat, list.length);
+    inst.receiveShadow = true;
+    for (let i = 0; i < list.length; i += 1) {
+      const p = list[i];
+      dummy.position.set(p.x, p.y, p.z);
+      dummy.scale.set(p.sx, p.sy, p.sx);
+      dummy.rotation.set(0, p.rot, 0);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+      if (p.ochre) col.setHex(0x8c7450);
+      else col.setHex(palette[(i + v) % palette.length]);
+      inst.setColorAt(i, col);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    parent.add(inst);
+  }
 
   return {
     setWeatherTint(w) {
-      if (w === 'snowy') {
-        foliageMat.color.setHex(0xc8d8e6);
-      } else if (w === 'rainy') {
-        foliageMat.color.setHex(0x6e7d74);
-      } else if (w === 'foggy') {
-        foliageMat.color.setHex(0x9aa8a2);
-      } else {
-        foliageMat.color.setHex(0xffffff);
+      for (const mat of mats) {
+        if (w === 'snowy') mat.color.setHex(0xb8cad8);
+        else if (w === 'rainy') mat.color.setHex(0x69766f);
+        else if (w === 'foggy') mat.color.setHex(0x939e99);
+        else mat.color.setHex(0xd8dcd0);
       }
     },
   };
@@ -460,13 +500,16 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
   const glowTex = makeGlowSpriteTexture();
   const softParticleTex = makeSoftParticleTexture();
   const wakeTex = makeWakeTexture();
-  const beamTex = makeBeamFadeTexture();
 
-  // FlightGear FGData Ground & Runway Textures (graceful procedural fallback)
+  // FlightGear FGData Ground, Pad, Runway & Alpha Tree Textures (graceful procedural fallback)
   const fgApronTex = loadLobbyTexture('fg_apron_concrete.jpg', 9, 8, tex.concreteApron);
+  const fgSlabTex = loadLobbyTexture('fg_concrete_slab.jpg', 8, 6, fgApronTex);
+  const fgHeroPadTex = loadLobbyTexture('fg_hero_pad.jpg', 3, 3, fgApronTex);
   const fgRunwayTex = loadLobbyTexture('fg_runway_tarmac.jpg', 18, 2, tex.concreteApron);
   const fgGrassTex = loadLobbyTexture('fg_airfield_grass.jpg', 24, 24, tex.terrainDetail);
   const fgCliffTex = loadLobbyTexture('fg_cliff_rock.jpg', 8, 4, tex.terrainDetail);
+  const fgConiferTex = loadLobbyAlphaTexture('fg_trees_conifer.png', tex.foliagePixel);
+  const fgMixedTex = loadLobbyAlphaTexture('fg_trees_mixed.png', tex.foliagePixel);
 
   let currentWeather = 'sunny';
 
@@ -479,7 +522,7 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
   const islands = buildDistantIslands(tex);
   root.add(islands.group);
 
-  const forest = buildInstancedForest(root, tex);
+  const forest = buildInstancedForest(root, fgConiferTex, fgMixedTex);
 
   // Raised gravel mounds for the two distant coastal Flak 88 positions
   const ridgePadMat = psxMat(0x4b5342, makeScaledTex(tex.terrainDetail, 4, 4), { roughness: 0.95 });
@@ -492,15 +535,16 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     root.add(mound);
   }
 
-  // --- 2. Concrete Hero Apron, Hangar Spur, Steel Pad, Active Runway & Perimeter Road ---
-  const apronMat = psxMat(0x90959a, fgApronTex, {
-    roughness: 0.9,
-    metalness: 0.04,
+  // --- 2. Concrete Hero Apron, Hangar Spur, Weathered Concrete Hero Pad, Active Runway & Perimeter Road ---
+  const apronMat = psxMat(0x8d8b84, fgSlabTex, {
+    roughness: 0.92,
+    metalness: 0.03,
     snap: false,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -2,
   });
+  apronMat.envMapIntensity = 0.6;
   const apron = new THREE.Mesh(new THREE.BoxGeometry(74, 0.36, 56), apronMat);
   apron.position.set(0, 0.08, -2); // top strictly at APRON_TOP_Y = 0.26
   apron.receiveShadow = true;
@@ -512,17 +556,18 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
   hangarPad.receiveShadow = true;
   root.add(hangarPad);
 
-  // Weathered steel-plate pad directly beneath hero aircraft
-  const steelPadMat = psxMat(0x4c545c, makeScaledTex(tex.aircraftMetal, 6, 5), {
-    roughness: 0.78,
-    metalness: 0.22,
+  // Weathered concrete/tarmac tie-down pad directly beneath hero aircraft (matches tarmac, zero blue sheen!)
+  const steelPadMat = psxMat(0x7c7972, fgHeroPadTex, {
+    roughness: 0.92,
+    metalness: 0.04,
     snap: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -4,
   });
-  const steelPad = new THREE.Mesh(new THREE.BoxGeometry(15, 0.38, 13), steelPadMat);
-  steelPad.position.set(0, 0.09, 0); // top strictly at STEEL_PAD_TOP_Y = 0.28
+  steelPadMat.envMapIntensity = 0.55;
+  const steelPad = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.37, 13.2), steelPadMat);
+  steelPad.position.set(0, 0.09, 0); // top strictly at STEEL_PAD_TOP_Y = 0.275
   steelPad.receiveShadow = true;
   root.add(steelPad);
 
@@ -853,13 +898,37 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
   tentAnchor.rotation.y = -0.78;
   root.add(tentAnchor);
 
-  const crtLight = new THREE.PointLight(COLORS.hex.phosphorGreen, 5.5, 16);
+  const crtLight = new THREE.PointLight(COLORS.hex.phosphorGreen, 4.0, 14);
   crtLight.position.set(0, 2.2, 2.8);
   tentAnchor.add(crtLight);
 
-  const warmLight = new THREE.PointLight(COLORS.hex.amberGold, 9.0, 22);
-  warmLight.position.set(0, 3.8, 1.2);
+  const warmLight = new THREE.PointLight(0xffaa4c, 15.0, 26, 1.3);
+  warmLight.position.set(0, 3.6, 2.4);
   tentAnchor.add(warmLight);
+
+  // Visible warm amber entrance lantern so players spot the interactive Command Tent immediately
+  const tentLanternBulb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.18, 6, 6),
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(1.0, 0.74, 0.32).multiplyScalar(2.6),
+      toneMapped: false,
+    })
+  );
+  tentLanternBulb.position.set(0, 3.1, 4.6);
+  tentAnchor.add(tentLanternBulb);
+  const tentLanternHalo = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: glowTex,
+      color: 0xffb24c,
+      transparent: true,
+      opacity: 0.68,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  tentLanternHalo.position.set(0, 3.1, 4.6);
+  tentLanternHalo.scale.set(2.8, 2.8, 1);
+  tentAnchor.add(tentLanternHalo);
 
   const liveRadarTex = new THREE.CanvasTexture(radarCanvas);
   liveRadarTex.colorSpace = THREE.SRGBColorSpace;
@@ -891,11 +960,11 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
   tentAnchor.add(tentHitbox);
 
   const tentHoverRing = new THREE.Mesh(
-    new THREE.RingGeometry(4.6, 5.2, 24),
+    new THREE.RingGeometry(4.6, 5.15, 28),
     new THREE.MeshBasicMaterial({
-      color: COLORS.hex.phosphorGreen,
+      color: 0xd4a359,
       transparent: true,
-      opacity: 0.24,
+      opacity: 0.22,
       side: THREE.DoubleSide,
       depthWrite: false,
     })
@@ -904,22 +973,22 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
   tentHoverRing.position.set(0, 0.1, 0.8);
   tentAnchor.add(tentHoverRing);
 
-  // Spinning Radar Array Pivot (populated with FlightGear #8828 MASS Radar)
+  // Spinning Radar Array Pivot (populated with FlightGear #8924 LIRS military radar)
   const dishPivot = new THREE.Group();
-  dishPivot.position.set(24.2, 0.0, -18.5);
+  dishPivot.position.set(24.8, 0.0, -19.2);
   root.add(dishPivot);
 
   const dishBeacon = new THREE.Mesh(
-    new THREE.SphereGeometry(0.22, 6, 6),
+    new THREE.SphereGeometry(0.2, 6, 6),
     new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0.25, 1.0, 0.55).multiplyScalar(2.4),
+      color: new THREE.Color(1.0, 0.62, 0.22).multiplyScalar(2.4),
       toneMapped: false,
     })
   );
-  dishBeacon.position.set(0, 12.6, 0);
+  dishBeacon.position.set(0, 11.4, 0);
   dishPivot.add(dishBeacon);
 
-  // RAF Control Tower Anchor (right-midground beside tent & runway)
+  // Control Tower Anchor (right-midground beside tent & runway — FlightGear #1496)
   const towerAnchor = new THREE.Group();
   towerAnchor.position.set(29.5, 0.08, -26.5);
   towerAnchor.rotation.y = -0.52;
@@ -929,8 +998,8 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     color: new THREE.Color(1.0, 0.16, 0.1).multiplyScalar(2.8),
     toneMapped: false,
   });
-  const atcBeaconMesh = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), atcBeaconMat);
-  atcBeaconMesh.position.set(0, 12.1, 0);
+  const atcBeaconMesh = new THREE.Mesh(new THREE.SphereGeometry(0.26, 8, 8), atcBeaconMat);
+  atcBeaconMesh.position.set(0, 11.9, 0);
   towerAnchor.add(atcBeaconMesh);
 
   const atcBeaconHalo = new THREE.Sprite(
@@ -943,57 +1012,48 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
       depthWrite: false,
     })
   );
-  atcBeaconHalo.position.set(0, 12.1, 0);
-  atcBeaconHalo.scale.set(3.2, 3.2, 1);
+  atcBeaconHalo.position.set(0, 11.9, 0);
+  atcBeaconHalo.scale.set(3.0, 3.0, 1);
   towerAnchor.add(atcBeaconHalo);
 
   const atcBeaconLight = new THREE.PointLight(0xff3322, 6, 26);
-  atcBeaconLight.position.set(0, 12.3, 0);
+  atcBeaconLight.position.set(0, 12.1, 0);
   towerAnchor.add(atcBeaconLight);
 
-  // Rotating Dual-Beam Military Aviation Beacon mounted atop FlightGear #217 beacon head
+  // Subtle Military Aviation Beacon Mast (plain white funnel cone beams removed!)
   const beaconTowerGroup = new THREE.Group();
-  beaconTowerGroup.position.set(35.0, 0.0, -24.5);
+  beaconTowerGroup.position.set(36.5, 0.0, -25.5);
   root.add(beaconTowerGroup);
-  const beaconMast = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.65, 11.5, 6), steelMat);
-  beaconMast.position.y = 5.75;
+  const beaconMast = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.45, 10.6, 6), steelMat);
+  beaconMast.position.y = 5.3;
   beaconMast.castShadow = true;
   beaconTowerGroup.add(beaconMast);
 
   const beaconRotatePivot = new THREE.Group();
-  beaconRotatePivot.position.y = 12.2;
+  beaconRotatePivot.position.y = 11.3;
   beaconTowerGroup.add(beaconRotatePivot);
-
-  const beamGeo = new THREE.ConeGeometry(1.9, 24, 10, 1, true);
-  beamGeo.translate(0, -12, 0);
-  beamGeo.rotateX(Math.PI / 2);
-  const greenBeam = new THREE.Mesh(
-    beamGeo,
+  const beaconAmberBulb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.18, 6, 6),
     new THREE.MeshBasicMaterial({
-      color: 0x45ff8b,
-      map: beamTex,
+      color: new THREE.Color(1.0, 0.72, 0.25).multiplyScalar(2.6),
+      toneMapped: false,
+    })
+  );
+  beaconAmberBulb.position.set(0.32, 0, 0);
+  beaconRotatePivot.add(beaconAmberBulb);
+  const beaconAmberHalo = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: glowTex,
+      color: 0xffc055,
       transparent: true,
-      opacity: 0.14,
-      side: THREE.DoubleSide,
+      opacity: 0.65,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     })
   );
-  beaconRotatePivot.add(greenBeam);
-  const amberBeam = new THREE.Mesh(
-    beamGeo,
-    new THREE.MeshBasicMaterial({
-      color: 0xffd27a,
-      map: beamTex,
-      transparent: true,
-      opacity: 0.16,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
-  amberBeam.rotation.y = Math.PI;
-  beaconRotatePivot.add(amberBeam);
+  beaconAmberHalo.position.set(0.32, 0, 0);
+  beaconAmberHalo.scale.set(2.2, 2.2, 1);
+  beaconRotatePivot.add(beaconAmberHalo);
 
   // Animated Swaying Windsock
   const windsockAnchor = new THREE.Group();
@@ -1076,9 +1136,24 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
   patrolBoatGroup.add(boatWake);
   let boatPhase = 0;
 
-  // --- 7. Ambient Life State: 3-5 Plane V-Formation, Walking Ground Crew, Tank, Jeep, Flak 88 ---
-  const crew = createLobbyCrew(root, APRON_TOP_Y);
+  const escortShipGroup = new THREE.Group();
+  escortShipGroup.position.set(-48, SEA_LEVEL_Y, -155);
+  escortShipGroup.rotation.y = 0.28;
+  root.add(escortShipGroup);
+  const escortWake = new THREE.Mesh(
+    new THREE.PlaneGeometry(12, 38),
+    new THREE.MeshBasicMaterial({
+      map: wakeTex,
+      transparent: true,
+      opacity: 0.48,
+      depthWrite: false,
+    })
+  );
+  escortWake.rotation.x = -Math.PI / 2;
+  escortWake.position.set(0, 0.17, 26);
+  escortShipGroup.add(escortWake);
 
+  // --- 7. Ambient Life State: 3-5 Plane V-Formation, Tank, Jeep, Flak 88 ---
   const patrolGroup = new THREE.Group();
   patrolGroup.visible = false;
   root.add(patrolGroup);
@@ -1087,8 +1162,9 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
   let patrolActive = false;
   let patrolProgress = 0;
   let patrolFlybySfxPlayed = false;
-  let patrolStart = new THREE.Vector3(-190, 18, -56);
-  let patrolEnd = new THREE.Vector3(190, 19, -76);
+  const patrolStart = new THREE.Vector3(-190, 18, -56);
+  const patrolEnd = new THREE.Vector3(190, 19, -76);
+  const patrolNextPos = new THREE.Vector3();
 
   let tankGroup = null;
   let tankTurret = null;
@@ -1186,8 +1262,9 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
       chocks,
       fgOpenHangar,
       tentModel,
-      fgRafTower,
-      fgRadarArray,
+      fgControlTower,
+      fgRadarLirs,
+      fgAtcAntenna,
       fgBeaconHead,
       fgTowTractor,
       fgGpuCart,
@@ -1205,9 +1282,10 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
       loadLobbyAsset('wheel_chocks', { scale: 1.0 }),
       loadLobbyAsset('fg_open_hangar', { targetHeight: 7.6 }),
       loadLobbyAsset('command_tent', { targetHeight: 5.6 }),
-      loadLobbyAsset('fg_raf_tower', { targetHeight: 8.6 }),
-      loadLobbyAsset('fg_radar_array', { targetHeight: 11.4 }),
-      loadLobbyAsset('fg_beacon_tower', { targetHeight: 1.65 }),
+      loadLobbyAsset('fg_control_tower', { targetHeight: 11.5 }),
+      loadLobbyAsset('fg_radar_lirs', { targetHeight: 11.0 }),
+      loadLobbyAsset('fg_atc_antenna', { targetHeight: 7.5 }),
+      loadLobbyAsset('fg_beacon_tower', { targetHeight: 1.55 }),
       loadLobbyAsset('fg_tow_tractor', { targetHeight: 1.75 }),
       loadLobbyAsset('fg_gpu_cart', { targetHeight: 1.45 }),
       loadLobbyAsset('windsock', { targetHeight: 5.6 }),
@@ -1234,17 +1312,20 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     });
     openHangarAnchor.add(fgOpenHangar);
 
-    // Command Tent + live green radar table + field radio
+    // Command Tent + live green radar table + field radio + comms mast right beside it
     tentAnchor.add(tentModel);
     mapTableGroup.add(foldTable);
     fieldRadio.position.set(-1.1, 1.32, 0.3);
     fieldRadio.rotation.y = 0.45;
     mapTableGroup.add(fieldRadio);
 
-    // FlightGear RAF Control Tower, spinning Radar Array & Rotating Beacon Head
-    towerAnchor.add(fgRafTower);
-    dishPivot.add(fgRadarArray);
-    fgBeaconHead.position.y = 11.4;
+    fgAtcAntenna.position.set(15.2, APRON_TOP_Y, -14.8);
+    root.add(fgAtcAntenna);
+
+    // FlightGear Control Tower, spinning LIRS Military Radar & Beacon Head
+    towerAnchor.add(fgControlTower);
+    dishPivot.add(fgRadarLirs);
+    fgBeaconHead.position.y = 10.6;
     beaconTowerGroup.add(fgBeaconHead);
     windsockAnchor.add(windsockModel);
 
@@ -1268,11 +1349,11 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     fgGpuCart.rotation.y = 2.4;
     root.add(fgGpuCart);
 
-    // Hero Apron Dressing (sandbags, fuel drums, supply/ammo crates, SC250 bomb trolleys)
+    // Hero Apron Dressing (kept clear of Command Tent front entrance!)
     for (const [sx, sz, sr] of [
       [-10.8, -5.8, 0.42],
       [-12.6, -2.5, 1.15],
-      [13.0, -7.8, -0.55],
+      [23.8, -6.2, -0.55],
     ]) {
       const sb = sandbag.clone(true);
       sb.position.set(sx, APRON_TOP_Y, sz);
@@ -1281,9 +1362,9 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     }
 
     for (const [dx, dz] of [
-      [11.2, -4.4],
-      [12.3, -4.9],
-      [11.8, -5.8],
+      [24.4, -7.8],
+      [25.5, -8.3],
+      [24.9, -9.2],
       [-17.2, -23.0],
       [-18.3, -23.6],
       [-28.5, -13.0],
@@ -1294,8 +1375,8 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     }
 
     for (const [cx, cz, cr] of [
-      [10.2, -3.2, 0.2],
-      [13.4, -3.8, -0.35],
+      [23.2, -4.6, 0.2],
+      [25.8, -5.2, -0.35],
       [-27.5, -18.5, 0.7],
       [-19.5, -24.5, 0.25],
     ]) {
@@ -1304,7 +1385,7 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
       c.rotation.y = cr;
       root.add(c);
     }
-    ammoCrate.position.set(8.6, APRON_TOP_Y, -5.6);
+    ammoCrate.position.set(22.6, APRON_TOP_Y, -6.8);
     ammoCrate.rotation.y = 0.72;
     root.add(ammoCrate);
 
@@ -1413,30 +1494,30 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
       root.add(pole);
     }
 
-    // 5-Slot Overhead WWII V-Formation (3, 4, or 5 planes activated per flyby)
+    // 5-Slot Overhead WWII V-Formation (nose strictly -Z forward, trailing contrails along +Z)
     const vOffsets = [
       [0, 0, 0],
-      [-10.5, 1.2, -9.0],
-      [-10.5, 1.2, 9.0],
-      [-21.0, 2.5, -18.0],
-      [-21.0, 2.5, 18.0],
+      [-9.5, 1.0, 10.5],
+      [9.5, 1.0, 10.5],
+      [-19.0, 2.1, 21.0],
+      [19.0, 2.1, 21.0],
     ];
     for (const [ox, oy, oz] of vOffsets) {
       const p = patrolTpl.clone(true);
       p.position.set(ox, oy, oz);
-      p.rotation.y = -Math.PI / 2;
-      const trailGeo = new THREE.PlaneGeometry(18, 0.36);
+      p.rotation.y = 0; // native nose is -Z (Propeller at z=-4.046)
+      const trailGeo = new THREE.PlaneGeometry(0.32, 18);
       trailGeo.rotateX(-Math.PI / 2);
       const trailMat = new THREE.MeshBasicMaterial({
         color: 0xeef5fc,
         transparent: true,
-        opacity: 0.28,
+        opacity: 0.24,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
       for (const side of [-4.2, 4.2]) {
         const tr = new THREE.Mesh(trailGeo, trailMat);
-        tr.position.set(side, 0.0, 12.2);
+        tr.position.set(side, 0.9, 10.5);
         p.add(tr);
       }
       patrolGroup.add(p);
@@ -1446,38 +1527,49 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     // TIER 2: Lazy-loaded Background FlightGear Airbase Structures, Vehicles, Flak & Maritime Ships
     const [
       fgDestroyer,
+      fgEscortPsc9,
       fgLcm6,
       fgCtypeHangar,
       fgAmmoBunker,
       fgGuardroom,
       fgCrashTender,
       fgFuelTanks,
+      fgFuelDepot,
+      fgRevetment,
       fgFence,
       fgPier,
       flakModel,
       tiger,
       jeep,
-      cargoTruck,
+      fgMilTruck,
+      fgHumvee,
     ] = await Promise.all([
       loadLobbyAsset('fg_destroyer_kidd', { targetHeight: 13.5 }),
+      loadLobbyAsset('fg_escort_psc9', { targetHeight: 11.0 }),
       loadLobbyAsset('fg_patrol_lcm6', { targetHeight: 6.2 }),
       loadLobbyAsset('fg_ctype_hangar', { targetHeight: 11.2 }),
       loadLobbyAsset('fg_ammo_bunker', { targetHeight: 4.8 }),
       loadLobbyAsset('fg_guardroom', { targetHeight: 4.2 }),
       loadLobbyAsset('fg_crashtender', { targetHeight: 3.1 }),
       loadLobbyAsset('fg_fuel_tanks', { targetHeight: 4.4 }),
+      loadLobbyAsset('fg_fuel_depot', { targetHeight: 2.6 }),
+      loadLobbyAsset('fg_revetment', { targetHeight: 3.2 }),
       loadLobbyAsset('fg_fence', { targetHeight: 2.3 }),
       loadLobbyAsset('fg_coastal_pier', { targetHeight: 4.2 }),
       loadLobbyAsset('flak88', { targetHeight: 4.5 }),
       loadLobbyAsset('tank_tiger', { targetHeight: 3.1 }),
       loadLobbyAsset('jeep_german', { targetHeight: 1.85 }),
-      loadLobbyAsset('cargo_truck', { targetHeight: 2.85 }),
+      loadLobbyAsset('fg_mil_truck', { targetHeight: 3.1 }),
+      loadLobbyAsset('fg_humvee_util', { targetHeight: 1.95 }),
     ]);
 
-    // Offshore coastal destroyer & smaller boat cleanly visible past northern headland
+    // Offshore coastal destroyer, escort cutter & smaller LCM-6 patrol boat
     if (patrolBoatGroup) patrolBoatGroup.position.set(-6, SEA_LEVEL_Y, -96);
     fgDestroyer.position.y = -0.8;
     destroyerGroup.add(fgDestroyer);
+
+    fgEscortPsc9.position.y = -0.6;
+    escortShipGroup.add(fgEscortPsc9);
 
     fgLcm6.position.y = -0.35;
     patrolBoatGroup.add(fgLcm6);
@@ -1487,7 +1579,7 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     fgPier.rotation.y = 0.25;
     root.add(fgPier);
 
-    // Distant base depth structures (classic RAF C-Type hangar, ammo bunker, guardroom, fuel depot, fences)
+    // Distant base depth structures (classic RAF C-Type hangar, ammo bunker, guardroom, fuel depot, revetments, fences)
     fgCtypeHangar.position.set(-64, 0.0, -14);
     fgCtypeHangar.rotation.y = 1.48;
     root.add(fgCtypeHangar);
@@ -1503,6 +1595,20 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     fgFuelTanks.position.set(42, 0.0, -21);
     fgFuelTanks.rotation.y = 0.35;
     root.add(fgFuelTanks);
+
+    fgFuelDepot.position.set(58, 0.0, 2);
+    fgFuelDepot.rotation.y = 1.15;
+    root.add(fgFuelDepot);
+
+    for (const [rx, rz, rrot] of [
+      [-34, -6, Math.PI / 2],
+      [36, -8, -Math.PI / 2],
+    ]) {
+      const rv = fgRevetment.clone(true);
+      rv.position.set(rx, 0, rz);
+      rv.rotation.y = rrot;
+      root.add(rv);
+    }
 
     // Repaint bright-yellow civilian crash tender to weathered 1940s military olive drab
     fgCrashTender.traverse((ch) => {
@@ -1520,9 +1626,13 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     fgCrashTender.rotation.y = 0.25;
     root.add(fgCrashTender);
 
-    cargoTruck.position.set(-30, APRON_TOP_Y, -25.5);
-    cargoTruck.rotation.y = 0.65;
-    root.add(cargoTruck);
+    fgMilTruck.position.set(-28, APRON_TOP_Y, -25.5);
+    fgMilTruck.rotation.y = 0.65;
+    root.add(fgMilTruck);
+
+    fgHumvee.position.set(13.8, APRON_TOP_Y, -19.5);
+    fgHumvee.rotation.y = -0.58;
+    root.add(fgHumvee);
 
     // Military perimeter fences framing east & west flanks
     for (const [fx, fz, frot] of [
@@ -1602,17 +1712,17 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     const lampBoost = currentWeather === 'rainy' ? 1.55 : currentWeather === 'foggy' ? 1.35 : currentWeather === 'snowy' ? 1.25 : 1.0;
     hangarInteriorLight.intensity = 28 * lampBoost;
     hangarThresholdLight.intensity = 16 * lampBoost;
-    warmLight.intensity = (isTentHovered ? 12 : 9) * lampBoost;
+    warmLight.intensity = (isTentHovered ? 22 : 15) * lampBoost;
 
     if (currentWeather === 'rainy') {
-      apronMat.color.setHex(0x4b535c);
-      apronMat.roughness = 0.08;
-      apronMat.metalness = 0.44;
-      apronMat.envMapIntensity = 2.8;
-      steelPadMat.color.setHex(0x282f37);
-      steelPadMat.roughness = 0.06;
-      steelPadMat.metalness = 0.62;
-      steelPadMat.envMapIntensity = 3.0;
+      apronMat.color.setHex(0x4b4e4e);
+      apronMat.roughness = 0.1;
+      apronMat.metalness = 0.26;
+      apronMat.envMapIntensity = 2.0;
+      steelPadMat.color.setHex(0x3a3e40);
+      steelPadMat.roughness = 0.14;
+      steelPadMat.metalness = 0.22;
+      steelPadMat.envMapIntensity = 1.6;
       runwayMat.color.setHex(0x2c3239);
       runwayMat.roughness = 0.1;
       runwayMat.metalness = 0.36;
@@ -1620,14 +1730,14 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
       headland.headlandMat.color.setHex(0x707870);
       islands.islandMat.color.setHex(0x354035);
     } else if (currentWeather === 'foggy') {
-      apronMat.color.setHex(0x7e858c);
-      apronMat.roughness = 0.84;
-      apronMat.metalness = 0.06;
-      apronMat.envMapIntensity = 0.85;
-      steelPadMat.color.setHex(0x464e56);
-      steelPadMat.roughness = 0.72;
-      steelPadMat.metalness = 0.2;
-      steelPadMat.envMapIntensity = 0.9;
+      apronMat.color.setHex(0x7b7d79);
+      apronMat.roughness = 0.88;
+      apronMat.metalness = 0.04;
+      apronMat.envMapIntensity = 0.65;
+      steelPadMat.color.setHex(0x6c6d6a);
+      steelPadMat.roughness = 0.88;
+      steelPadMat.metalness = 0.04;
+      steelPadMat.envMapIntensity = 0.6;
       runwayMat.color.setHex(0x4e545b);
       runwayMat.roughness = 0.86;
       runwayMat.metalness = 0.06;
@@ -1635,14 +1745,14 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
       headland.headlandMat.color.setHex(0x889088);
       islands.islandMat.color.setHex(0x525d56);
     } else if (currentWeather === 'snowy') {
-      apronMat.color.setHex(0xc4d0dc);
-      apronMat.roughness = 0.56;
-      apronMat.metalness = 0.06;
-      apronMat.envMapIntensity = 1.25;
-      steelPadMat.color.setHex(0x748290);
-      steelPadMat.roughness = 0.52;
-      steelPadMat.metalness = 0.18;
-      steelPadMat.envMapIntensity = 1.25;
+      apronMat.color.setHex(0xc2c8ce);
+      apronMat.roughness = 0.68;
+      apronMat.metalness = 0.04;
+      apronMat.envMapIntensity = 0.9;
+      steelPadMat.color.setHex(0xaeb4ba);
+      steelPadMat.roughness = 0.72;
+      steelPadMat.metalness = 0.04;
+      steelPadMat.envMapIntensity = 0.85;
       runwayMat.color.setHex(0x909ba6);
       runwayMat.roughness = 0.6;
       runwayMat.metalness = 0.06;
@@ -1650,14 +1760,14 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
       headland.headlandMat.color.setHex(0xdce6f0);
       islands.islandMat.color.setHex(0xb4c4d4);
     } else {
-      apronMat.color.setHex(0x90959a);
-      apronMat.roughness = 0.9;
-      apronMat.metalness = 0.04;
-      apronMat.envMapIntensity = 1.0;
-      steelPadMat.color.setHex(0x4c545c);
-      steelPadMat.roughness = 0.78;
-      steelPadMat.metalness = 0.22;
-      steelPadMat.envMapIntensity = 1.0;
+      apronMat.color.setHex(0x8d8b84);
+      apronMat.roughness = 0.92;
+      apronMat.metalness = 0.03;
+      apronMat.envMapIntensity = 0.6;
+      steelPadMat.color.setHex(0x7c7972);
+      steelPadMat.roughness = 0.92;
+      steelPadMat.metalness = 0.04;
+      steelPadMat.envMapIntensity = 0.55;
       runwayMat.color.setHex(0x52575e);
       runwayMat.roughness = 0.9;
       runwayMat.metalness = 0.05;
@@ -1671,9 +1781,11 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
 
   function setTentHover(hovered) {
     isTentHovered = hovered;
-    tentHoverRing.material.opacity = hovered ? 0.85 : 0.24;
-    crtLight.intensity = hovered ? 8.5 : 5.5;
-    warmLight.intensity = hovered ? 12.0 : 9.0;
+    const lampBoost = currentWeather === 'rainy' ? 1.55 : currentWeather === 'foggy' ? 1.35 : currentWeather === 'snowy' ? 1.25 : 1.0;
+    tentHoverRing.material.opacity = hovered ? 0.78 : 0.22;
+    crtLight.intensity = hovered ? 6.5 : 4.0;
+    warmLight.intensity = (hovered ? 22 : 15) * lampBoost;
+    tentLanternHalo.material.opacity = hovered ? 0.92 : 0.68;
   }
 
   function setVisible(visible) {
@@ -1738,11 +1850,14 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
       sockSegments[i].rotation.y = Math.cos(elapsed * windSpeed * 0.8 - i * 0.7) * 0.11;
     }
 
-    // Offshore Destroyer bobbing + funnel smoke & LCM-6 coastal patrol
+    // Offshore Destroyer, Escort Cutter & LCM-6 coastal patrol bobbing
     const chop = currentWeather === 'rainy' ? 2.1 : currentWeather === 'foggy' ? 0.6 : 1.0;
     destroyerGroup.position.y = SEA_LEVEL_Y + Math.sin(elapsed * 0.85) * 0.22 * chop;
     destroyerGroup.rotation.z = Math.sin(elapsed * 0.72) * 0.018 * chop;
     destroyerGroup.rotation.x = Math.cos(elapsed * 0.54) * 0.008 * chop;
+    escortShipGroup.position.y = SEA_LEVEL_Y + Math.sin(elapsed * 1.05 + 1.4) * 0.2 * chop;
+    escortShipGroup.rotation.z = Math.sin(elapsed * 0.88 + 0.9) * 0.022 * chop;
+    escortShipGroup.rotation.x = Math.cos(elapsed * 0.65 + 0.4) * 0.01 * chop;
     for (const sp of shipSmokePool) {
       sp.age += dt;
       if (sp.age >= sp.life) sp.age = 0;
@@ -1763,10 +1878,7 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     patrolBoatGroup.rotation.y = Math.atan2(-vx, -vz);
     patrolBoatGroup.rotation.z = Math.sin(elapsed * 1.65) * 0.03 * chop;
 
-    // Walking ground crew & hangar mechanics
-    crew.update(dt, elapsed);
-
-    // 3-to-5 Plane Overhead WWII V-Formation Flybys (every 15-25s)
+    // 3-to-5 Plane Overhead WWII V-Formation Flybys (nose strictly forward along velocity vector!)
     if (!patrolActive) {
       patrolTimer -= dt;
       if (patrolTimer <= 0 && patrolPlanes.length >= 3) {
@@ -1782,19 +1894,29 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
         patrolStart.set(ltr ? -195 : 195, alt, -56 + (Math.random() - 0.5) * 18);
         patrolEnd.set(ltr ? 195 : -195, alt + 1.5, -74 + (Math.random() - 0.5) * 18);
         patrolGroup.position.copy(patrolStart);
-        patrolGroup.lookAt(patrolEnd);
-        patrolGroup.rotateY(Math.PI);
+        patrolNextPos.lerpVectors(patrolStart, patrolEnd, 0.01);
+        patrolNextPos.y += Math.sin(0.01 * Math.PI) * 3.0;
+        patrolGroup.lookAt(patrolNextPos);
+        patrolGroup.rotateY(Math.PI); // align native -Z nose with velocity direction
         patrolGroup.visible = true;
         patrolTimer = 15 + Math.random() * 10;
       }
     } else {
       patrolProgress += dt / 9.0;
-      patrolGroup.position.lerpVectors(patrolStart, patrolEnd, patrolProgress);
-      patrolGroup.position.y += Math.sin(patrolProgress * Math.PI) * 3.0;
-      for (const pp of patrolPlanes) {
+      const tNow = Math.min(1, patrolProgress);
+      const tNext = Math.min(1.01, patrolProgress + 0.01);
+      patrolGroup.position.lerpVectors(patrolStart, patrolEnd, tNow);
+      patrolGroup.position.y += Math.sin(tNow * Math.PI) * 3.0;
+      patrolNextPos.lerpVectors(patrolStart, patrolEnd, tNext);
+      patrolNextPos.y += Math.sin(Math.min(1, tNext) * Math.PI) * 3.0;
+      patrolGroup.lookAt(patrolNextPos);
+      patrolGroup.rotateY(Math.PI);
+      const bankBias = Math.cos(tNow * Math.PI) * 0.06;
+      for (let i = 0; i < patrolPlanes.length; i += 1) {
+        const pp = patrolPlanes[i];
         if (!pp.root.visible) continue;
         if (pp.prop) pp.prop.rotation.z += dt * 34;
-        pp.root.rotation.z = Math.sin(elapsed * 1.15) * 0.08;
+        pp.root.rotation.z = bankBias + Math.sin(elapsed * 1.15 + i * 0.7) * 0.08;
       }
       if (!patrolFlybySfxPlayed && patrolProgress > 0.35) {
         patrolFlybySfxPlayed = true;

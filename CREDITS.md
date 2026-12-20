@@ -75,3 +75,15 @@ Converted from `.ac` via `scripts/harvest-lobby-fg.mjs` (sources: `https://scene
 | Runway Tarmac Texture | `public/textures/lobby/fg_runway_tarmac.jpg` | FGData `Textures/Runway/pa_taxiway.png` | GNU GPL v2+ |
 | Airfield Grass Texture | `public/textures/lobby/fg_airfield_grass.jpg` | FGData `Textures/Terrain/airport-grass-summer.png` | GNU GPL v2+ |
 | Coastal Cliff Rock Texture | `public/textures/lobby/fg_cliff_rock.jpg` | FGData `Textures/Terrain/california-rock.png` | GNU GPL v2+ |
+| Ferihegy Control Tower | `public/models/lobby/fg-control-tower.glb` | Scenemodels `#1496` (`bp_ferihegy_tower.ac`) | GNU GPL v2+ |
+| LIRS Military Radar | `public/models/lobby/fg-radar-lirs.glb` | Scenemodels `#8924` (`LIRS_Radar.ac`) | GNU GPL v2+ |
+| ATC VHF-UHF Omni Antenna | `public/models/lobby/fg-atc-antenna.glb` | Scenemodels `#3341` (`atc_antenna_vhf-uhf-omnidi_sa.ac`) | GNU GPL v2+ |
+| Fuel Depot Cisterns | `public/models/lobby/fg-fuel-depot.glb` | Scenemodels `#4597` (`Fueldep.ac`) | GNU GPL v2+ |
+| Military Support Truck | `public/models/lobby/fg-mil-truck.glb` | Scenemodels `#1953` (`Military.ac`) | GNU GPL v2+ |
+| Military Blast Revetment | `public/models/lobby/fg-revetment.glb` | Scenemodels `#907` (`embankment20.ac`) | GNU GPL v2+ |
+| Coastal Escort Patrol Craft (PSC-9) | `public/models/lobby/fg-escort-psc9.glb` | FGData `Models/Maritime/Military/PSC9.ac` | GNU GPL v2+ |
+| Military Utility Vehicle | `public/models/lobby/fg-humvee-util.glb` | FGData `Models/Military/humvee-pickup-odrab-low-poly.ac` | GNU GPL v2+ |
+| Hero Tie-Down Pad Texture | `public/textures/lobby/fg_hero_pad.jpg` | FGData `Textures/Runway/pa_tiedown.png` | GNU GPL v2+ |
+| Concrete Slab Texture | `public/textures/lobby/fg_concrete_slab.jpg` | FGData `Textures/Runway/pc_tiedown.png` | GNU GPL v2+ |
+| Conifer Alpha Tree Atlas | `public/textures/lobby/fg_trees_conifer.png` | FGData `Textures/Trees/coniferous.png` | GNU GPL v2+ |
+| Coastal Mixed Tree Atlas | `public/textures/lobby/fg_trees_mixed.png` | FGData `Textures/Trees/mixed.png` | GNU GPL v2+ |
