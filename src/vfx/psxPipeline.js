@@ -1,5 +1,4 @@
-// "Mourning Tide" Atmospheric Filmic Render Pipeline (default: CINEMATIC)
-// + Optional Retro PS1 Low-Res Render Pipeline (450p / 300p / 240p)
+// Render Pipeline: 3 modes only — 750p (default), 450p, CINEMATIC ("Mourning Tide" atmospheric filmic)
 // with Reinhard-weighted FXAA, 7-tap ethereal bloom, radial god rays,
 // 3-way painterly grading, shadow micro-dither, 24fps 35mm film grain & chromatic vignette.
 
@@ -8,10 +7,26 @@ import * as THREE from 'three';
 export const PSX_SHARED_UNIFORMS = {
   uPsxSnapRes: { value: new THREE.Vector2(300, 210) },
   uPsxJitter: { value: 0.0 },
-  uPsxMode: { value: 0.0 },
+  uPsxMode: { value: 1.0 },
 };
 
 export const PSX_PRESETS = {
+  ps1_750p: {
+    key: 'ps1_750p',
+    label: '750p',
+    targetHeight: 750,
+    colorSteps: 64.0,
+    ditherStrength: 0.35,
+    snapScale: 1.0,
+  },
+  ps1_450p: {
+    key: 'ps1_450p',
+    label: '450p',
+    targetHeight: 450,
+    colorSteps: 48.0,
+    ditherStrength: 0.55,
+    snapScale: 0.96,
+  },
   cinematic: {
     key: 'cinematic',
     label: 'CINEMATIC',
@@ -20,33 +35,9 @@ export const PSX_PRESETS = {
     ditherStrength: 0.0,
     snapScale: 0,
   },
-  ps1_450p: {
-    key: 'ps1_450p',
-    label: 'PS1 450p',
-    targetHeight: 450,
-    colorSteps: 48.0,
-    ditherStrength: 0.55,
-    snapScale: 0.96,
-  },
-  ps1_cinematic: {
-    key: 'ps1_cinematic',
-    label: 'PS1 300p',
-    targetHeight: 300,
-    colorSteps: 36.0,
-    ditherStrength: 0.85,
-    snapScale: 0.92,
-  },
-  ps1_classic: {
-    key: 'ps1_classic',
-    label: 'PS1 240p',
-    targetHeight: 240,
-    colorSteps: 28.0,
-    ditherStrength: 1.0,
-    snapScale: 0.72,
-  },
 };
 
-const PRESET_ORDER = ['cinematic', 'ps1_450p', 'ps1_cinematic', 'ps1_classic'];
+const PRESET_ORDER = ['ps1_750p', 'ps1_450p', 'cinematic'];
 
 export function applyPsxMaterial(materialOrArray, { snap = true } = {}) {
   if (!materialOrArray) return materialOrArray;
@@ -390,7 +381,7 @@ const POST_FRAGMENT_SHADER = /* glsl */ `
 export class PsxRenderPipeline {
   constructor(renderer) {
     this.renderer = renderer;
-    this.modeKey = 'cinematic';
+    this.modeKey = 'ps1_750p';
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.jitterEnabled = !this.reducedMotion;
     this.bloomStrength = 0.42;
@@ -514,8 +505,8 @@ export class PsxRenderPipeline {
       uInvRes: { value: new THREE.Vector2(1 / Math.max(1, this.width), 1 / Math.max(1, this.height)) },
       uScreenRes: { value: new THREE.Vector2(this.width, this.height) },
       uTime: { value: 0.0 },
-      uColorSteps: { value: PSX_PRESETS.cinematic.colorSteps },
-      uDitherStrength: { value: PSX_PRESETS.cinematic.ditherStrength },
+      uColorSteps: { value: PSX_PRESETS.ps1_750p.colorSteps },
+      uDitherStrength: { value: PSX_PRESETS.ps1_750p.ditherStrength },
       uBloomStrength: { value: this.bloomStrength },
       uGodRayIntensity: { value: 0.0 },
       uLightningFlash: { value: 0.0 },
@@ -616,7 +607,7 @@ export class PsxRenderPipeline {
   }
 
   _applyPreset() {
-    const preset = PSX_PRESETS[this.modeKey] || PSX_PRESETS.cinematic;
+    const preset = PSX_PRESETS[this.modeKey] || PSX_PRESETS.ps1_750p;
     const isCinematic = this.modeKey === 'cinematic';
     this.postUniforms.uColorSteps.value = preset.colorSteps;
     this.postUniforms.uDitherStrength.value = preset.ditherStrength;
@@ -632,7 +623,12 @@ export class PsxRenderPipeline {
   }
 
   setMode(modeKey) {
-    const resolved = modeKey === 'modern_hd' ? 'cinematic' : modeKey;
+    const resolved =
+      modeKey === 'modern_hd'
+        ? 'cinematic'
+        : modeKey === 'ps1_cinematic' || modeKey === 'ps1_classic'
+          ? 'ps1_450p'
+          : modeKey;
     if (!PSX_PRESETS[resolved]) return;
     this.modeKey = resolved;
     this._applyPreset();
@@ -652,7 +648,7 @@ export class PsxRenderPipeline {
   }
 
   getModeLabel() {
-    return (PSX_PRESETS[this.modeKey] || PSX_PRESETS.cinematic).label;
+    return (PSX_PRESETS[this.modeKey] || PSX_PRESETS.ps1_750p).label;
   }
 
   resize(width, height) {
@@ -660,7 +656,7 @@ export class PsxRenderPipeline {
     this.height = Math.max(1, height);
     this.postUniforms.uAspect.value = this.width / this.height;
     this.godRayUniforms.uAspect.value = this.width / this.height;
-    const preset = PSX_PRESETS[this.modeKey] || PSX_PRESETS.cinematic;
+    const preset = PSX_PRESETS[this.modeKey] || PSX_PRESETS.ps1_750p;
 
     if (this.modeKey === 'cinematic') {
       const isMobile =

@@ -341,7 +341,7 @@ export function renderHangarScreen(
           <div class="wt-pill">Free RP: <strong>${snap.freeRp}</strong></div>
           <div class="wt-pill">Total RP: <strong>${snap.totalRpEarned}</strong></div>
           <button class="wt-btn wt-btn--sm" id="btn-gfx-mode" type="button">
-            GFX: ${handlers.getGraphicsLabel ? handlers.getGraphicsLabel() : 'PS1 450p'}
+            GFX: ${handlers.getGraphicsLabel ? handlers.getGraphicsLabel() : '750p'}
           </button>
           <button class="wt-btn wt-btn--sm" id="btn-mute-hangar" type="button">
             ${handlers.isMuted() ? 'Sound: OFF' : 'Sound: ON'}
@@ -486,8 +486,8 @@ export function renderRadarRoomScreen(
         <div class="wt-top-right" style="flex-wrap:nowrap">
           <div class="wt-pill">Free RP: <strong>${snap.freeRp}</strong></div>
           <button class="wt-btn wt-btn--sm" id="btn-open-radar-rp" type="button">Radar RP</button>
-          <button class="wt-btn wt-btn--sm" id="btn-gfx-radar" type="button" title="Visual Mode: Cinematic / PS1 450p">
-            ${handlers.getGraphicsLabel ? handlers.getGraphicsLabel() : 'CINEMATIC'}
+          <button class="wt-btn wt-btn--sm" id="btn-gfx-radar" type="button" title="Visual Mode: 750p / 450p / CINEMATIC">
+            ${handlers.getGraphicsLabel ? handlers.getGraphicsLabel() : '750p'}
           </button>
           <button class="wt-btn wt-btn--sm" id="btn-music-radar" type="button" title="Lobby Music Volume (Beethoven Sym. 7, II)">
             ${handlers.getMusicLevel ? (handlers.getMusicLevel() >= 0.9 ? '♫ 100%' : handlers.getMusicLevel() > 0 ? '♪ 50%' : '♪ OFF') : '♫ 100%'}
@@ -699,7 +699,7 @@ export function renderPauseOverlay(uiRoot, state, handlers) {
         <button class="wt-btn" id="p-hangar" type="button">Return to Hangar</button>
         <hr style="border:none;border-top:1px solid rgba(255,255,255,0.1);margin:4px 0" />
         <button class="wt-btn" id="p-invert" type="button">Invert Pitch (Sim Y): ${state.invertY ? 'ON' : 'OFF'}</button>
-        <button class="wt-btn" id="p-lowgfx" type="button">Visual Mode: ${state.graphicsLabel || 'PS1 300p'}</button>
+        <button class="wt-btn" id="p-lowgfx" type="button">Visual Mode: ${state.graphicsLabel || '750p'}</button>
         <button class="wt-btn" id="p-jitter" type="button">PS1 Vertex Jitter: ${state.jitterEnabled ? 'ON' : 'OFF'}</button>
         <button class="wt-btn" id="p-touch" type="button">Touch Controls: ${state.forceTouch ? 'ON' : 'AUTO'}</button>
       </div>

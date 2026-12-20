@@ -743,7 +743,7 @@ sound.tryAutoplayMusic();
         },
         onCycleGraphics: () => {
           psxPipeline.cycleMode();
-          lowGraphics = psxPipeline.modeKey === 'ps1_classic';
+          lowGraphics = psxPipeline.modeKey === 'ps1_450p';
           cameraRig.lowGraphics = lowGraphics;
           showPause();
         },

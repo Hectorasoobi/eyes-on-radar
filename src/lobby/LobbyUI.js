@@ -384,8 +384,8 @@ export function renderLobbyScreen(
             <strong>${completedOrders}/${objectives.length}</strong>
           </button>
 
-          <button class="lobby-badge-btn" id="btn-gfx-mode" type="button" title="Visual Mode: Cinematic / PS1 450p">
-            ${handlers.getGraphicsLabel ? handlers.getGraphicsLabel() : 'CINEMATIC'}
+          <button class="lobby-badge-btn" id="btn-gfx-mode" type="button" title="Visual Mode: 750p / 450p / CINEMATIC">
+            ${handlers.getGraphicsLabel ? handlers.getGraphicsLabel() : '750p'}
           </button>
 
           <button class="lobby-icon-btn ${handlers.getMusicLevel && handlers.getMusicLevel() > 0 ? 'is-active' : ''}" id="btn-music-vol" type="button" title="Lobby Music: Beethoven Sym. 7, II. Allegretto (Click to cycle 100% / 50% / OFF)" aria-label="Toggle Lobby Music">
