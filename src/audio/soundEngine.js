@@ -165,6 +165,8 @@ export class SoundEngine {
     this.blizzardSoundId = null;
     this.bomberDroneHowl = null;
     this.bomberDroneSoundId = null;
+    this.seaHowl = null;
+    this.seaSoundId = null;
     this.activeWeather = 'sunny';
     this.lastEnemyGunTime = 0;
     this.starterPlayedForSortie = false;
@@ -200,6 +202,7 @@ export class SoundEngine {
       'thunder.mp3',
       'gun_spitfire.mp3',
       'gun_b17.mp3',
+      'flyby_formation.mp3',
     ].forEach((file) => this._getHowl(file, false));
   }
 
@@ -364,6 +367,10 @@ export class SoundEngine {
       this.blizzardHowl.stop(this.blizzardSoundId);
       this.blizzardSoundId = null;
     }
+    if (this.seaHowl && this.seaSoundId !== null) {
+      this.seaHowl.stop(this.seaSoundId);
+      this.seaSoundId = null;
+    }
   }
 
   setWeatherAmbience(weather = 'sunny', mode = 'combat') {
@@ -413,6 +420,22 @@ export class SoundEngine {
         this._fadeOutEngine(this.blizzardHowl, this.blizzardSoundId, 320);
         this.blizzardSoundId = null;
       }
+    }
+
+    // Coastal sea surf loop exclusively in Hangar Lobby mode
+    if (mode === 'hangar') {
+      if (!this.seaHowl) this.seaHowl = this._getHowl('sea_waves.mp3', true);
+      const seaVol = weather === 'rainy' ? 0.19 : weather === 'foggy' ? 0.09 : weather === 'snowy' ? 0.08 : 0.11;
+      if (this.seaSoundId === null) {
+        this.seaSoundId = this.seaHowl.play();
+        this.seaHowl.volume(0, this.seaSoundId);
+        this.seaHowl.fade(0, seaVol, 500, this.seaSoundId);
+      } else {
+        this.seaHowl.fade(this.seaHowl.volume(this.seaSoundId) ?? 0, seaVol, 350, this.seaSoundId);
+      }
+    } else if (this.seaHowl && this.seaSoundId !== null) {
+      this._fadeOutEngine(this.seaHowl, this.seaSoundId, 300);
+      this.seaSoundId = null;
     }
   }
 
@@ -714,6 +737,14 @@ export class SoundEngine {
     const sid = howl.play();
     howl.volume(0.32 * att, sid);
     howl.rate(0.92 + Math.random() * 0.16, sid);
+  }
+
+  playFormationFlyby() {
+    if (this.muted || !this.unlocked || this.mode !== 'lobby') return;
+    const howl = this._getHowl('flyby_formation.mp3', false);
+    const sid = howl.play();
+    howl.volume(0.18 + Math.random() * 0.06, sid);
+    howl.rate(0.94 + Math.random() * 0.12, sid);
   }
 
   playUiClick() {

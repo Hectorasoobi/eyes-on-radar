@@ -77,17 +77,17 @@ const skyAndOcean = createSkyAndOcean(scene, renderer);
 const weatherEffects = new WeatherEffects(scene);
 const mapGenerator = new MapGenerator(scene, renderer);
 const radarSystem = new RadarSystem();
+const sound = new SoundEngine();
 const lobby = createLobbyScene(scene, {
   skyAndOcean,
   psxPipeline,
   radarCanvas: radarSystem.canvas,
+  sound,
 });
 const tentMap = createTentMapScene(scene, radarSystem.canvas);
 
 const input = new InputManager();
 input.bindCanvasPointer(canvas);
-
-const sound = new SoundEngine();
 const explosions = new ExplosionManager(scene);
 const trails = new FlightTrailsManager(scene, explosions);
 const playerAircraft = new PlayerAircraft(scene);
@@ -186,6 +186,12 @@ function applyCombatWeather(w, theaterId) {
 // --- Event Bus Wiring ---
 window.addEventListener('pointerdown', () => sound.unlock(), { once: true, passive: true });
 window.addEventListener('keydown', () => sound.unlock(), { once: true, passive: true });
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && rpModalOpen) {
+    rpModalOpen = false;
+    refreshCurrentScreen();
+  }
+});
 
 eventBus.on('weapon:bombDropped', () => {
   sound.playBombDrop();
@@ -768,8 +774,16 @@ function enterDebrief(summary) {
   });
 }
 
-// --- 3D Projected Floating Tag for the Hangar Radar Tent ---
+// --- 3D Projected Floating Tag for the Hangar Radar Tent (zero UI overlap) ---
 const tentProjVec = new THREE.Vector3();
+function rectsOverlap(a, b, pad = 14) {
+  return !(
+    a.right + pad < b.left ||
+    a.left - pad > b.right ||
+    a.bottom + pad < b.top ||
+    a.top - pad > b.bottom
+  );
+}
 function updateHangarTentTag() {
   const tag = uiRoot.querySelector('#tent-3d-tag');
   if (!tag) return;
@@ -780,18 +794,39 @@ function updateHangarTentTag() {
 
   lobby.getTentWorldPosition(tentProjVec);
   tentProjVec.project(camera);
-  if (tentProjVec.z > 1) {
+  // Hide cleanly when behind camera or outside viewport instead of clamping onto edges over cards
+  if (
+    tentProjVec.z > 1 ||
+    tentProjVec.z < -1 ||
+    Math.abs(tentProjVec.x) > 0.96 ||
+    Math.abs(tentProjVec.y) > 0.92
+  ) {
     tag.style.display = 'none';
     return;
   }
-  const minTop = window.innerWidth <= 900 ? 136 : 82;
-  const sx = Math.max(96, Math.min(window.innerWidth - 96, (tentProjVec.x * 0.5 + 0.5) * window.innerWidth));
-  const sy = Math.max(minTop, Math.min(window.innerHeight - 130, (-tentProjVec.y * 0.5 + 0.5) * window.innerHeight));
-  // Hide while the label would sit on top of the left aircraft stat card
-  if (window.innerWidth > 900 && sx < 340 && lobbyTab === 'HANGAR') {
-    tag.style.display = 'none';
-    return;
+
+  const sx = (tentProjVec.x * 0.5 + 0.5) * window.innerWidth;
+  const sy = (-tentProjVec.y * 0.5 + 0.5) * window.innerHeight;
+  const pw = tag.offsetWidth || 184;
+  const ph = tag.offsetHeight || 34;
+  const pillRect = {
+    left: sx - pw * 0.5,
+    right: sx + pw * 0.5,
+    top: sy - ph * 0.5,
+    bottom: sy + ph * 0.5,
+  };
+
+  const blockers = uiRoot.querySelectorAll(
+    '.lobby-panel-wrap.is-left .lobby-card, .lobby-topbar, .lobby-bottom-bar'
+  );
+  for (const el of blockers) {
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0 && rectsOverlap(pillRect, r, 14)) {
+      tag.style.display = 'none';
+      return;
+    }
   }
+
   tag.style.display = 'inline-flex';
   tag.style.left = `${sx.toFixed(1)}px`;
   tag.style.top = `${sy.toFixed(1)}px`;
@@ -945,10 +980,12 @@ function animate() {
     _sunNdc.copy(camera.position).addScaledVector(skyAndOcean.sunDirection, 5000).project(camera);
     const edge = Math.max(Math.abs(_sunNdc.x), Math.abs(_sunNdc.y));
     const wAtt = weather === 'rainy' ? 0.12 : weather === 'foggy' ? 0.35 : weather === 'snowy' ? 0.25 : 1.0;
+    const modeAtt = gameState === GAME_STATES.HANGAR ? 0.48 : 1.0;
     sunVis =
       THREE.MathUtils.smoothstep(sunDot, 0.2, 0.85) *
       (1 - THREE.MathUtils.smoothstep(edge, 0.7, 1.25)) *
-      wAtt;
+      wAtt *
+      modeAtt;
   }
   psxPipeline.setSunGlare(_sunNdc.x * 0.5 + 0.5, _sunNdc.y * 0.5 + 0.5, sunVis);
   psxPipeline.render(scene, camera);

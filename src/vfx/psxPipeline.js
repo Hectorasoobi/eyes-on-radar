@@ -106,8 +106,15 @@ const BLOOM_EXTRACT_H_SHADER = /* glsl */ `
   uniform float uThreshold;
   varying vec2 vUv;
 
+  vec3 sanitizeHdr(vec3 c) {
+    float r = (c.r > 0.0 && c.r < 64.0) ? c.r : (c.r >= 64.0 ? 64.0 : 0.0);
+    float g = (c.g > 0.0 && c.g < 64.0) ? c.g : (c.g >= 64.0 ? 64.0 : 0.0);
+    float b = (c.b > 0.0 && c.b < 64.0) ? c.b : (c.b >= 64.0 ? 64.0 : 0.0);
+    return vec3(r, g, b);
+  }
+
   vec3 sampleBright(vec2 uv) {
-    vec3 c = texture2D(tDiffuse, uv).rgb;
+    vec3 c = sanitizeHdr(texture2D(tDiffuse, uv).rgb);
     float lum = max(c.r, max(c.g, c.b));
     float soft = clamp((lum - uThreshold + 0.18) / 0.36, 0.0, 1.0);
     float contrib = min(max(lum - uThreshold, 0.0) + soft * soft * 0.08, 1.85);
@@ -150,6 +157,13 @@ const GODRAY_FRAGMENT_SHADER = /* glsl */ `
   uniform float uAspect;
   varying vec2 vUv;
 
+  vec3 sanitizeHdr(vec3 c) {
+    float r = (c.r > 0.0 && c.r < 64.0) ? c.r : (c.r >= 64.0 ? 64.0 : 0.0);
+    float g = (c.g > 0.0 && c.g < 64.0) ? c.g : (c.g >= 64.0 ? 64.0 : 0.0);
+    float b = (c.b > 0.0 && c.b < 64.0) ? c.b : (c.b >= 64.0 ? 64.0 : 0.0);
+    return vec3(r, g, b);
+  }
+
   void main() {
     if (uSunVisible <= 0.005 || uGodRayStrength <= 0.005) {
       gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
@@ -163,7 +177,7 @@ const GODRAY_FRAGMENT_SHADER = /* glsl */ `
 
     for (int i = 0; i < 32; i++) {
       uv -= delta;
-      vec3 s = texture2D(tDiffuse, clamp(uv, 0.002, 0.998)).rgb;
+      vec3 s = sanitizeHdr(texture2D(tDiffuse, clamp(uv, 0.002, 0.998)).rgb);
       float lum = max(s.r, max(s.g, s.b));
       float mask = smoothstep(0.46, 1.25, lum);
       accum += s * mask * decay * 0.048;
@@ -220,10 +234,17 @@ const POST_FRAGMENT_SHADER = /* glsl */ `
     return -0.15625;
   }
 
+  vec3 sanitizeHdr(vec3 c) {
+    float r = (c.r > 0.0 && c.r < 64.0) ? c.r : (c.r >= 64.0 ? 64.0 : 0.0);
+    float g = (c.g > 0.0 && c.g < 64.0) ? c.g : (c.g >= 64.0 ? 64.0 : 0.0);
+    float b = (c.b > 0.0 && c.b < 64.0) ? c.b : (c.b >= 64.0 ? 64.0 : 0.0);
+    return vec3(r, g, b);
+  }
+
   void main() {
-    vec3 hdr = texture2D(tDiffuse, vUv).rgb
-      + texture2D(tBloom, vUv).rgb * uBloomStrength
-      + texture2D(tGodRays, vUv).rgb * uGodRayIntensity
+    vec3 hdr = sanitizeHdr(texture2D(tDiffuse, vUv).rgb)
+      + sanitizeHdr(texture2D(tBloom, vUv).rgb) * uBloomStrength
+      + sanitizeHdr(texture2D(tGodRays, vUv).rgb) * uGodRayIntensity
       + vec3(0.72, 0.85, 1.12) * uLightningFlash;
     gl_FragColor = vec4(hdr, 1.0);
     #include <tonemapping_fragment>

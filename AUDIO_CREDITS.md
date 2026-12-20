@@ -111,3 +111,9 @@ All 4 elevation heightmaps are stitched `512×512` RGB Terrarium PNGs fetched vi
 | `fjord_narvik.png` | 283.3 KB | `11 / (1122..1123, 482..483)` | Norwegian Ofotfjord / Narvik Peaks (`NORWEGIAN_FJORD`) |
 | `pacific_island.png` | 416.8 KB | `12 / (321..322, 2237..2238)` | Bora Bora Volcanic Pacific Atoll (`PACIFIC_ATOLL`) |
 | `desert_canyon.png` | 247.4 KB | `11 / (1215..1216, 854..855)` | Sinai Rocky Desert Canyons (`EL_ALAMEIN`) |
+
+## Coastal Airbase Lobby Ambience (FlightGear FGData — GNU GPL v2+)
+| File | FGData Source | Usage |
+|---|---|---|
+| `public/audio/sea_waves.mp3` | `Sounds/wave.wav` | Coastal surf loop in Hangar Lobby (weather-scaled) |
+| `public/audio/flyby_formation.mp3` | `Sounds/prop.wav` | Subtle Doppler formation flyby in Hangar Lobby |

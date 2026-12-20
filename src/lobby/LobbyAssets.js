@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { applyPsxMaterial } from '../vfx/psxPipeline.js';
 import { getPsxTextures, pixelateExistingTexture } from '../vfx/psxTextures.js';
+import { repairZeroNormals } from '../core/assets.js';
 
 const gltfLoader = new GLTFLoader();
 const fgTexLoader = new THREE.TextureLoader();
@@ -525,30 +526,174 @@ export const LOBBY_ASSET_MANIFEST = {
     defaultScale: 1,
     buildFallback: fallbackWheelChocks,
   },
+  // --- Harvested FlightGear Scenemodels & FGData Airbase/Maritime Assets (GPLv2+) ---
+  fg_open_hangar: {
+    url: './models/lobby/fg-open-hangar.glb',
+    category: 'building',
+    defaultScale: 1,
+    buildFallback: fallbackHangarArch,
+  },
+  fg_ctype_hangar: {
+    url: './models/lobby/fg-ctype-hangar.glb',
+    category: 'building',
+    defaultScale: 1,
+    buildFallback: fallbackHangarArch,
+  },
+  fg_raf_tower: {
+    url: './models/lobby/fg-raf-tower.glb',
+    category: 'building',
+    defaultScale: 1,
+    buildFallback: fallbackControlTower,
+  },
+  fg_ammo_bunker: {
+    url: './models/lobby/fg-ammo-bunker.glb',
+    category: 'building',
+    defaultScale: 1,
+    buildFallback: () => fallbackCrate(8, 3.2, 0x5c614c),
+  },
+  fg_guardroom: {
+    url: './models/lobby/fg-guardroom.glb',
+    category: 'building',
+    defaultScale: 1,
+    buildFallback: () => fallbackCrate(6, 3.6, 0x76746c),
+  },
+  fg_beacon_tower: {
+    url: './models/lobby/fg-beacon-tower.glb',
+    category: 'prop',
+    defaultScale: 1,
+    buildFallback: fallbackFloodlight,
+  },
+  fg_radar_array: {
+    url: './models/lobby/fg-radar-array.glb',
+    category: 'prop',
+    defaultScale: 1,
+    buildFallback: fallbackRadarDish,
+  },
+  fg_tow_tractor: {
+    url: './models/lobby/fg-tow-tractor.glb',
+    category: 'vehicle',
+    defaultScale: 1,
+    buildFallback: fallbackJeep,
+  },
+  fg_gpu_cart: {
+    url: './models/lobby/fg-gpu-cart.glb',
+    category: 'prop',
+    defaultScale: 1,
+    buildFallback: fallbackGenerator,
+  },
+  fg_crashtender: {
+    url: './models/lobby/fg-crashtender.glb',
+    category: 'vehicle',
+    defaultScale: 1,
+    buildFallback: fallbackCargoTruck,
+  },
+  fg_fuel_tanks: {
+    url: './models/lobby/fg-fuel-tanks.glb',
+    category: 'building',
+    defaultScale: 1,
+    buildFallback: fallbackFuelDrum,
+  },
+  fg_fence: {
+    url: './models/lobby/fg-fence.glb',
+    category: 'fence',
+    defaultScale: 1,
+    buildFallback: () => fallbackCrate(12, 2.2, 0x525a52),
+  },
+  fg_coastal_pier: {
+    url: './models/lobby/fg-coastal-pier.glb',
+    category: 'building',
+    defaultScale: 1,
+    buildFallback: () => fallbackCrate(6, 1.8, 0x625648),
+  },
+  fg_destroyer_kidd: {
+    url: './models/lobby/fg-destroyer-kidd.glb',
+    category: 'ship',
+    defaultScale: 1,
+    buildFallback: () => fallbackCrate(12, 4, 0x4b5560),
+  },
+  fg_patrol_lcm6: {
+    url: './models/lobby/fg-patrol-lcm6.glb',
+    category: 'ship',
+    defaultScale: 1,
+    buildFallback: () => fallbackCrate(6, 2.5, 0x4e5952),
+  },
 };
+
+const lobbyTexCache = new Map();
+
+export function loadLobbyTexture(filename, repeatX = 1, repeatY = 1, fallbackTex = null) {
+  const key = `${filename}:${repeatX}:${repeatY}`;
+  if (lobbyTexCache.has(key)) return lobbyTexCache.get(key);
+  const url = `${import.meta.env.BASE_URL}textures/lobby/${filename}`;
+  const tex = fgTexLoader.load(
+    url,
+    (loaded) => {
+      loaded.wrapS = THREE.RepeatWrapping;
+      loaded.wrapT = THREE.RepeatWrapping;
+      loaded.repeat.set(repeatX, repeatY);
+      loaded.minFilter = THREE.NearestFilter;
+      loaded.magFilter = THREE.NearestFilter;
+      loaded.generateMipmaps = false;
+      loaded.colorSpace = THREE.SRGBColorSpace;
+      loaded.needsUpdate = true;
+    },
+    undefined,
+    () => {
+      if (fallbackTex?.image) {
+        tex.image = fallbackTex.image;
+        tex.needsUpdate = true;
+      }
+    }
+  );
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  lobbyTexCache.set(key, tex);
+  return tex;
+}
 
 function enhanceLobbyMaterials(root, category) {
   const isFoliage = category === 'foliage';
+  const isShip = category === 'ship';
+  const isBuilding = category === 'building';
+  const isFence = category === 'fence';
+  const maxTexDim = isBuilding || isShip ? 256 : 128;
+
   root.traverse((obj) => {
     if (!obj.isMesh || !obj.material) return;
-    obj.castShadow = !isFoliage;
+    repairZeroNormals(obj.geometry);
+    obj.castShadow = !isFoliage && !isShip && !isFence;
     obj.receiveShadow = true;
 
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const mat of mats) {
       if (!mat) continue;
       if (mat.map && mat.map.image) {
-        mat.map = pixelateExistingTexture(mat.map, 128);
+        mat.map = pixelateExistingTexture(mat.map, maxTexDim);
+        mat.map.wrapS = THREE.RepeatWrapping;
+        mat.map.wrapT = THREE.RepeatWrapping;
       }
       if (mat.isMeshStandardMaterial) {
-        mat.envMapIntensity = 0.85;
+        mat.envMapIntensity = isShip ? 0.9 : 0.85;
         mat.normalMap = null;
         mat.roughnessMap = null;
         mat.metalnessMap = null;
-        mat.roughness = 0.9;
-        mat.metalness = 0.08;
+        mat.roughness = isShip ? 0.72 : 0.88;
+        mat.metalness = isShip ? 0.22 : 0.08;
+        // Guard untextured bright colors so nothing blows out white/pink under bloom
+        if (!mat.map && mat.color) {
+          const mx = Math.max(mat.color.r, mat.color.g, mat.color.b);
+          if (mx > 0.78) mat.color.multiplyScalar(0.78 / mx);
+        }
+        if (isBuilding || isFence || isShip) {
+          mat.side = THREE.DoubleSide;
+        }
       }
-      applyPsxMaterial(mat, { snap: true });
+      applyPsxMaterial(mat, { snap: !isBuilding && !isFence });
       mat.needsUpdate = true;
     }
   });

@@ -50,3 +50,28 @@ Converted from AC3D (`.ac`) via `scripts/harvest-nations.mjs` (source: https://s
 | Ki-84 Hayate | Japan | `Ki-84/Models/ki-84.ac` | GNU GPL v2+ |
 
 Audio: `engine_merlin.mp3` ← `spitfireIX/Sounds/merlin_rpm2.wav` (GNU GPL v2+). The P-51D Mustang was attempted but its converted mesh (~6 MB) exceeded the web budget, so it was skipped.
+
+## Living Coastal Airbase Lobby Assets (FlightGear Scenemodels & FGData — GNU GPL v2+)
+Converted from `.ac` via `scripts/harvest-lobby-fg.mjs` (sources: `https://scenery.flightgear.org/api/models/<id>/package` & `https://gitlab.com/flightgear/fgdata/`).
+
+| Asset | File | FlightGear Source | Licence |
+|---|---|---|---|
+| Military Grey Open Hangar | `public/models/lobby/fg-open-hangar.glb` | Scenemodels `#904` (`military-grey-hangar-1place.ac`) | GNU GPL v2+ |
+| RAF Control Tower | `public/models/lobby/fg-raf-tower.glb` | Scenemodels `#174` (`RAFTower.ac`) | GNU GPL v2+ |
+| RAF C-Type Hangar | `public/models/lobby/fg-ctype-hangar.glb` | Scenemodels `#5` (`ctype.ac`) | GNU GPL v2+ |
+| Ammo Bunker (Earth Covered) | `public/models/lobby/fg-ammo-bunker.glb` | Scenemodels `#851` (`AmmoBunker.ac`) | GNU GPL v2+ |
+| RAF Guardroom | `public/models/lobby/fg-guardroom.glb` | Scenemodels `#7645` (`BP_guardroom.ac`) | GNU GPL v2+ |
+| Military Airport Beacon | `public/models/lobby/fg-beacon-tower.glb` | Scenemodels `#217` (`beacon-mil-nt.ac`) | GNU GPL v2+ |
+| MASS Radar Array | `public/models/lobby/fg-radar-array.glb` | Scenemodels `#8828` (`MASS-Radar.ac`) | GNU GPL v2+ |
+| Coleman Tow Tractor | `public/models/lobby/fg-tow-tractor.glb` | Scenemodels `#721` (`coleman-tow-tractor-odrab-low-poly.ac`) | GNU GPL v2+ |
+| Ground Power Unit Cart | `public/models/lobby/fg-gpu-cart.glb` | Scenemodels `#1144` (`GPU-ba.ac`) | GNU GPL v2+ |
+| Airfield Crash Tender | `public/models/lobby/fg-crashtender.glb` | Scenemodels `#2056` (`crashtender.ac`) | GNU GPL v2+ |
+| Horizontal Fuel Storage Tanks | `public/models/lobby/fg-fuel-tanks.glb` | Scenemodels `#5004` (`HorizTanks2.ac`) | GNU GPL v2+ |
+| Military Perimeter Fence | `public/models/lobby/fg-fence.glb` | Scenemodels `#2514` (`Fence-20m-green.ac`) | GNU GPL v2+ |
+| Coastal Pier (50m) | `public/models/lobby/fg-coastal-pier.glb` | FGData `Models/Maritime/Misc/pier_50m.ac` | GNU GPL v2+ |
+| USS Kidd DD-661 Destroyer | `public/models/lobby/fg-destroyer-kidd.glb` | Scenemodels `#4041` (`USS_Kidd_DD661.ac`) | GNU GPL v2+ |
+| LCM-6 Landing Craft | `public/models/lobby/fg-patrol-lcm6.glb` | Scenemodels `#754` (`LCM6.ac`) | GNU GPL v2+ |
+| Apron Concrete Texture | `public/textures/lobby/fg_apron_concrete.jpg` | FGData `Textures/Runway/pa_tiedown.png` | GNU GPL v2+ |
+| Runway Tarmac Texture | `public/textures/lobby/fg_runway_tarmac.jpg` | FGData `Textures/Runway/pa_taxiway.png` | GNU GPL v2+ |
+| Airfield Grass Texture | `public/textures/lobby/fg_airfield_grass.jpg` | FGData `Textures/Terrain/airport-grass-summer.png` | GNU GPL v2+ |
+| Coastal Cliff Rock Texture | `public/textures/lobby/fg_cliff_rock.jpg` | FGData `Textures/Terrain/california-rock.png` | GNU GPL v2+ |

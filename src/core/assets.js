@@ -63,6 +63,14 @@ const MODEL_SPECS = {
     rotY: 0,
     isJet: true,
     fixedGear: false,
+    tricycleGear: {
+      halfTrack: 0.145,
+      mainZ: 0.48,
+      noseZ: 0.14,
+      mainTireR: 0.36,
+      noseTireR: 0.24,
+      clearance: 0.78,
+    },
     taildraggerPitch: 0,
     category: 'aircraft',
     texMaxDim: 256,
@@ -206,11 +214,72 @@ const PROP_SPECS = {
   rock_1: { url: './models/props/rock-1.glb', category: 'prop' },
 };
 
+export function repairZeroNormals(geo) {
+  const posAttr = geo?.attributes?.position;
+  if (!posAttr) return;
+  if (!geo.attributes.normal) {
+    geo.computeVertexNormals();
+  }
+  const normalAttr = geo.attributes.normal;
+  if (!normalAttr) return;
+
+  const bad = new Set();
+  for (let i = 0; i < normalAttr.count; i += 1) {
+    const nx = normalAttr.getX(i);
+    const ny = normalAttr.getY(i);
+    const nz = normalAttr.getZ(i);
+    if (!Number.isFinite(nx) || !Number.isFinite(ny) || !Number.isFinite(nz) || nx * nx + ny * ny + nz * nz < 1e-6) {
+      bad.add(i);
+    }
+  }
+  if (bad.size === 0) return;
+
+  const index = geo.index;
+  const triVertCount = index ? index.count : posAttr.count;
+  const pA = new THREE.Vector3();
+  const pB = new THREE.Vector3();
+  const pC = new THREE.Vector3();
+  const ab = new THREE.Vector3();
+  const ac = new THREE.Vector3();
+  const faceN = new THREE.Vector3();
+
+  for (let i = 0; i + 2 < triVertCount; i += 3) {
+    const a = index ? index.getX(i) : i;
+    const b = index ? index.getX(i + 1) : i + 1;
+    const c = index ? index.getX(i + 2) : i + 2;
+    if (!bad.has(a) && !bad.has(b) && !bad.has(c)) continue;
+
+    pA.fromBufferAttribute(posAttr, a);
+    pB.fromBufferAttribute(posAttr, b);
+    pC.fromBufferAttribute(posAttr, c);
+    ab.subVectors(pB, pA);
+    ac.subVectors(pC, pA);
+    faceN.crossVectors(ab, ac);
+    const len = faceN.length();
+    if (len <= 1e-8) continue;
+
+    faceN.multiplyScalar(1 / len);
+    for (const v of [a, b, c]) {
+      if (bad.has(v)) {
+        normalAttr.setXYZ(v, faceN.x, faceN.y, faceN.z);
+        bad.delete(v);
+      }
+    }
+    if (bad.size === 0) break;
+  }
+
+  for (const v of bad) {
+    normalAttr.setXYZ(v, 0, 1, 0);
+  }
+  normalAttr.needsUpdate = true;
+}
+
 function enhanceMaterials(root, { category = 'aircraft', texMaxDim = 256, forceFlat = false } = {}) {
   const tex = getPsxTextures();
 
   root.traverse((obj) => {
     if (!obj.isMesh || !obj.material) return;
+    repairZeroNormals(obj.geometry);
 
     if (category === 'aircraft' || category === 'prop') {
       obj.castShadow = true;
@@ -598,6 +667,133 @@ function buildParametricTaildraggerGear(box, { halfTrack, mainZ, tireR, strut })
   return g;
 }
 
+// Procedural tricycle landing gear (nose + twin main oleos, braces, bay doors, thick tires & hubs)
+// for jets like the Me 262 whose source AC3D model omits gear struts.
+function buildParametricTricycleGear(
+  box,
+  { halfTrack = 0.145, mainZ = 0.48, noseZ = 0.14, mainTireR = 0.36, noseTireR = 0.24, clearance = 0.78 } = {}
+) {
+  const g = new THREE.Group();
+  g.name = 'procedural_tricycle_gear';
+  const span = box.max.x - box.min.x;
+  const len = box.max.z - box.min.z;
+  const strutMat = applyPsxMaterial(
+    new THREE.MeshStandardMaterial({ color: 0x626b62, roughness: 0.62, metalness: 0.35 })
+  );
+  const darkMat = applyPsxMaterial(
+    new THREE.MeshStandardMaterial({ color: 0x2f343a, roughness: 0.52, metalness: 0.58 })
+  );
+  const chromeMat = applyPsxMaterial(
+    new THREE.MeshStandardMaterial({ color: 0xb8c0c8, roughness: 0.28, metalness: 0.85 })
+  );
+  const tireMat = applyPsxMaterial(
+    new THREE.MeshStandardMaterial({ color: 0x181a1e, roughness: 0.94, metalness: 0.04 })
+  );
+
+  const belly = box.min.y;
+  const wheelBottomY = belly - clearance;
+  const zMain = box.min.z + mainZ * len;
+  const zNose = box.min.z + noseZ * len;
+
+  // Nose landing gear (forward-raked oleo + chrome piston + scissor link + fork + bay door + tire)
+  const noseHubY = wheelBottomY + noseTireR;
+  const noseTopY = belly + 0.52;
+  const noseStart = new THREE.Vector3(0, noseTopY, zNose + 0.26);
+  const noseEnd = new THREE.Vector3(0, noseHubY, zNose);
+  const nDir = noseEnd.clone().sub(noseStart);
+  const nLen = nDir.length();
+  const noseOleo = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.056, nLen * 0.68, 8), strutMat);
+  noseOleo.position.copy(noseStart).addScaledVector(nDir, 0.34);
+  noseOleo.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), nDir.clone().normalize());
+  g.add(noseOleo);
+
+  const nosePiston = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, nLen * 0.42, 8), chromeMat);
+  nosePiston.position.copy(noseStart).addScaledVector(nDir, 0.78);
+  nosePiston.quaternion.copy(noseOleo.quaternion);
+  g.add(nosePiston);
+
+  const noseDoor = new THREE.Mesh(new THREE.BoxGeometry(0.05, nLen * 0.55, 0.36), strutMat);
+  noseDoor.position.set(0.24, (noseTopY + noseHubY) * 0.5 + 0.08, zNose + 0.14);
+  noseDoor.rotation.z = -0.18;
+  g.add(noseDoor);
+
+  const noseFork = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.1), darkMat);
+  noseFork.position.set(0, noseHubY + noseTireR * 0.35, zNose);
+  g.add(noseFork);
+
+  const noseTire = new THREE.Mesh(new THREE.CylinderGeometry(noseTireR, noseTireR, 0.18, 12), tireMat);
+  noseTire.rotation.z = Math.PI / 2;
+  noseTire.position.set(0, noseHubY, zNose);
+  g.add(noseTire);
+
+  const noseHub = new THREE.Mesh(
+    new THREE.CylinderGeometry(noseTireR * 0.52, noseTireR * 0.52, 0.2, 10),
+    darkMat
+  );
+  noseHub.rotation.z = Math.PI / 2;
+  noseHub.position.copy(noseTire.position);
+  g.add(noseHub);
+
+  // Twin Main Landing Gear (inward-leaning oleos, braces, bay doors, thick tires & hubs)
+  const mainHubY = wheelBottomY + mainTireR;
+  const mainTopY = belly + 0.62;
+  const footX = halfTrack * span;
+  const rootX = footX * 0.78;
+  for (const side of [-1, 1]) {
+    const start = new THREE.Vector3(side * rootX, mainTopY, zMain);
+    const end = new THREE.Vector3(side * footX, mainHubY, zMain - 0.06);
+    const dir = end.clone().sub(start);
+    const mLen = dir.length();
+
+    const oleo = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.068, mLen * 0.65, 8), strutMat);
+    oleo.position.copy(start).addScaledVector(dir, 0.33);
+    oleo.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    g.add(oleo);
+
+    const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, mLen * 0.44, 8), chromeMat);
+    piston.position.copy(start).addScaledVector(dir, 0.78);
+    piston.quaternion.copy(oleo.quaternion);
+    g.add(piston);
+
+    // Diagonal retraction brace
+    const bStart = new THREE.Vector3(side * (rootX * 0.48), mainTopY - 0.08, zMain + 0.34);
+    const bEnd = new THREE.Vector3(side * ((rootX + footX) * 0.5), (mainTopY + mainHubY) * 0.5, zMain - 0.02);
+    const bDir = bEnd.clone().sub(bStart);
+    const brace = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, bDir.length(), 6), darkMat);
+    brace.position.copy(bStart).addScaledVector(bDir, 0.5);
+    brace.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), bDir.clone().normalize());
+    g.add(brace);
+
+    // Outer gear fairing door
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.06, mLen * 0.68, 0.42), strutMat);
+    door.position.copy(start).addScaledVector(dir, 0.42);
+    door.position.x += side * 0.14;
+    door.quaternion.copy(oleo.quaternion);
+    g.add(door);
+
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(mainTireR, mainTireR, 0.24, 14), tireMat);
+    tire.rotation.z = Math.PI / 2;
+    tire.position.set(end.x + side * 0.1, mainHubY, end.z);
+    g.add(tire);
+
+    const hub = new THREE.Mesh(
+      new THREE.CylinderGeometry(mainTireR * 0.52, mainTireR * 0.52, 0.26, 10),
+      darkMat
+    );
+    hub.rotation.z = Math.PI / 2;
+    hub.position.copy(tire.position);
+    g.add(hub);
+  }
+
+  g.traverse((ch) => {
+    if (ch.isMesh) {
+      ch.castShadow = true;
+      ch.receiveShadow = true;
+    }
+  });
+  return g;
+}
+
 // Derives the exact nose-up ground stance of a taildragger from its main-wheel & tailwheel bottoms.
 function computeAutoTaildraggerPitch(clone, gearNode) {
   if (!gearNode) return 0.19;
@@ -684,7 +880,15 @@ export async function createHistoricalModel(key, { inFlight = false, liveryUrl =
   });
 
   let resolvedPitch = spec.taildraggerPitch || 0;
-  if (spec.paramGear) {
+  if (spec.tricycleGear) {
+    if (gearNode) gearNode.visible = false;
+    const bodyBox = computeBodyBounds(clone, gearNode);
+    const tg = buildParametricTricycleGear(bodyBox, spec.tricycleGear);
+    tg.visible = !inFlight;
+    clone.add(tg);
+    gearNode = tg;
+    resolvedPitch = 0;
+  } else if (spec.paramGear) {
     if (gearNode) gearNode.visible = false;
     const bodyBox = computeBodyBounds(clone, gearNode);
     const pg = buildParametricTaildraggerGear(bodyBox, spec.paramGear);

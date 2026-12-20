@@ -25,15 +25,15 @@ export class CameraRig {
 
     // Aircraft-only orbit parameters (strictly pivoted on the Hangar aircraft at y=0)
     this.lobbyTab = 'HANGAR';
-    this.hangarYaw = 2.35;
-    this.hangarPitch = 0.21;
-    this.hangarDist = 13.6;
-    this.hangarTarget = new THREE.Vector3(0, 1.5, 0);
+    this.hangarYaw = 0.38;
+    this.hangarPitch = 0.19;
+    this.hangarDist = 14.2;
+    this.hangarTarget = new THREE.Vector3(0, 1.5, -1.5);
 
-    this.targetHangarYaw = 2.35;
-    this.targetHangarPitch = 0.21;
-    this.targetHangarDist = 13.6;
-    this.targetHangarLook = new THREE.Vector3(0, 1.5, 0);
+    this.targetHangarYaw = 0.38;
+    this.targetHangarPitch = 0.19;
+    this.targetHangarDist = 14.2;
+    this.targetHangarLook = new THREE.Vector3(0, 1.5, -1.5);
     this.targetLobbyFov = 46;
     this.lerpingPreset = false;
     this.idleSinceInput = 99;
@@ -53,9 +53,9 @@ export class CameraRig {
       onDone: null,
     };
 
-    // Inside-Tent Tactical Console view (frames left map bay + right knife-switch & gauges)
-    this.tentCamPos = new THREE.Vector3(TENT_ORIGIN.x + 2.3, TENT_ORIGIN.y + 11.4, TENT_ORIGIN.z + 5.8);
-    this.tentLookAt = new THREE.Vector3(TENT_ORIGIN.x + 2.3, TENT_ORIGIN.y + 0.25, TENT_ORIGIN.z - 0.15);
+    // Inside-Tent Tactical Console view (left ~75% shows full map bay + right knife-switch & dials clearly)
+    this.tentCamPos = new THREE.Vector3(TENT_ORIGIN.x + 3.15, TENT_ORIGIN.y + 14.2, TENT_ORIGIN.z + 6.9);
+    this.tentLookAt = new THREE.Vector3(TENT_ORIGIN.x + 3.15, TENT_ORIGIN.y + 0.25, TENT_ORIGIN.z - 0.15);
     this.tentMouseParallax = { x: 0, y: 0 };
 
     // GTA V 3-step transition state
@@ -159,10 +159,10 @@ export class CameraRig {
     }
 
     if (tab === 'CUSTOMIZE') {
-      this.targetHangarYaw = 2.08;
-      this.targetHangarPitch = 0.18;
-      this.targetHangarDist = 9.4;
-      this.targetHangarLook.set(0.25, 1.55, -0.15);
+      this.targetHangarYaw = 0.68;
+      this.targetHangarPitch = 0.17;
+      this.targetHangarDist = 9.6;
+      this.targetHangarLook.set(0.2, 1.55, -0.2);
       this.targetLobbyFov = 42;
       this.lerpingPreset = true;
       this.idleSinceInput = 0;
@@ -172,10 +172,10 @@ export class CameraRig {
       this.idleSinceInput = 0;
     } else {
       this.lobbyTab = 'HANGAR';
-      this.targetHangarYaw = 2.35;
-      this.targetHangarPitch = 0.21;
-      this.targetHangarDist = 13.6;
-      this.targetHangarLook.set(0, 1.5, 0);
+      this.targetHangarYaw = 0.38;
+      this.targetHangarPitch = 0.19;
+      this.targetHangarDist = 14.2;
+      this.targetHangarLook.set(0, 1.5, -1.5);
       this.targetLobbyFov = 46;
       this.lerpingPreset = true;
       this.idleSinceInput = 1.5;
@@ -213,7 +213,7 @@ export class CameraRig {
       this.camera.fov = this.targetLobbyFov || 46;
       this.camera.updateProjectionMatrix();
     } else if (mode === 'RADAR_VIEW') {
-      this.camera.fov = 45;
+      this.camera.fov = 46;
       this.camera.updateProjectionMatrix();
       this.camera.position.copy(this.tentCamPos);
       this.currentLook.copy(this.tentLookAt);
