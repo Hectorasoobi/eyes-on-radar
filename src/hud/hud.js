@@ -610,7 +610,7 @@ export class CombatHud {
       } else if (aircraft.onGround) {
         runwayPrompt.style.display = 'block';
         if (aircraft.iasKmh >= 150) {
-          runwayPrompt.textContent = 'ROTATION SPEED REACHED — PULL UP [W / MOUSE UP] TO LIFT OFF';
+          runwayPrompt.textContent = 'ROTATION SPEED REACHED — PULL UP [S / MOUSE UP] TO LIFT OFF';
           runwayPrompt.classList.add('is-ready');
         } else {
           runwayPrompt.textContent = 'HOLD [SHIFT] TO INCREASE THROTTLE — ROTATE AT 160 KM/H';

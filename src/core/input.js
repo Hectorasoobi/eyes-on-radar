@@ -345,8 +345,10 @@ export class InputManager {
     }
 
     let kbPitch = 0;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) kbPitch += 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) kbPitch -= 1;
+    if (this.keys.has('KeyW')) kbPitch -= 1;
+    if (this.keys.has('KeyS')) kbPitch += 1;
+    if (this.keys.has('ArrowUp')) kbPitch += 1;
+    if (this.keys.has('ArrowDown')) kbPitch -= 1;
 
     let kbRoll = 0;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) kbRoll += 1;
