@@ -87,3 +87,11 @@ Converted from `.ac` via `scripts/harvest-lobby-fg.mjs` (sources: `https://scene
 | Concrete Slab Texture | `public/textures/lobby/fg_concrete_slab.jpg` | FGData `Textures/Runway/pc_tiedown.png` | GNU GPL v2+ |
 | Conifer Alpha Tree Atlas | `public/textures/lobby/fg_trees_conifer.png` | FGData `Textures/Trees/coniferous.png` | GNU GPL v2+ |
 | Coastal Mixed Tree Atlas | `public/textures/lobby/fg_trees_mixed.png` | FGData `Textures/Trees/mixed.png` | GNU GPL v2+ |
+| Classical Water Tower | `public/models/lobby/fg-water-tower.glb` | Scenemodels `#2916` (`water_tower_2.ac`) | GNU GPL v2+ |
+| EDXW Brick Barracks | `public/models/lobby/fg-barracks.glb` | Scenemodels `#2845` (`EDXW_BarracksBuildingType2.ac`) | GNU GPL v2+ |
+| Medium Hangar | `public/models/lobby/fg-medium-hangar.glb` | Scenemodels `#772` (`hangar3.ac`) | GNU GPL v2+ |
+| Small Utility Hangar (25×20) | `public/models/lobby/fg-hangar-small.glb` | Scenemodels `#5059` (`Hangar_25_20.ac`) | GNU GPL v2+ |
+| European Barn | `public/models/lobby/fg-european-barn.glb` | Scenemodels `#3232` (`european_barn.ac`) | GNU GPL v2+ |
+| Coastal House 1 | `public/models/lobby/fg-coastal-house1.glb` | Scenemodels `#8812` (`generic-norwegian-house.ac`) | GNU GPL v2+ |
+| Coastal House 2 | `public/models/lobby/fg-coastal-house2.glb` | Scenemodels `#8813` (`generic-norwegian-house-2.ac`) | GNU GPL v2+ |
+| Barns Ness Lighthouse | `public/models/lobby/fg-lighthouse.glb` | Scenemodels `#1737` (`Barns_Ness_Lighthouse.ac`) | GNU GPL v2+ |

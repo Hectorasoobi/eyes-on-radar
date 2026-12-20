@@ -669,6 +669,55 @@ export const LOBBY_ASSET_MANIFEST = {
     defaultScale: 1,
     buildFallback: () => fallbackCrate(10, 3.2, 0x4d5963),
   },
+  // Rear & General Lobby Buildings / Coastal Landmarks
+  fg_water_tower: {
+    url: './models/lobby/fg-water-tower.glb',
+    category: 'building',
+    defaultScale: 1,
+    buildFallback: () => fallbackCrate(4, 12, 0x6f6e68),
+  },
+  fg_barracks: {
+    url: './models/lobby/fg-barracks.glb',
+    category: 'building',
+    defaultScale: 1,
+    buildFallback: () => fallbackCrate(16, 6, 0x735b4d),
+  },
+  fg_medium_hangar: {
+    url: './models/lobby/fg-medium-hangar.glb',
+    category: 'building',
+    defaultScale: 1,
+    buildFallback: fallbackHangarArch,
+  },
+  fg_hangar_small: {
+    url: './models/lobby/fg-hangar-small.glb',
+    category: 'building',
+    defaultScale: 1,
+    buildFallback: fallbackHangarArch,
+  },
+  fg_european_barn: {
+    url: './models/lobby/fg-european-barn.glb',
+    category: 'building',
+    defaultScale: 1,
+    buildFallback: () => fallbackCrate(10, 6, 0x6b5644),
+  },
+  fg_coastal_house1: {
+    url: './models/lobby/fg-coastal-house1.glb',
+    category: 'building',
+    defaultScale: 1,
+    buildFallback: () => fallbackCrate(7, 5, 0x80796d),
+  },
+  fg_coastal_house2: {
+    url: './models/lobby/fg-coastal-house2.glb',
+    category: 'building',
+    defaultScale: 1,
+    buildFallback: () => fallbackCrate(9, 6, 0x7c7468),
+  },
+  fg_lighthouse: {
+    url: './models/lobby/fg-lighthouse.glb',
+    category: 'building',
+    defaultScale: 1,
+    buildFallback: () => fallbackCrate(4, 14, 0xbab4a8),
+  },
 };
 
 const lobbyTexCache = new Map();

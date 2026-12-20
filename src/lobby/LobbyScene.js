@@ -167,6 +167,37 @@ function makeSoftParticleTexture() {
   return tex;
 }
 
+// Shared coastal headland terrain height so forests & hillside buildings sit 100% flush
+function getHeadlandY(x, z) {
+  // Gently curving northern/northeastern coastline cliff edge (leaves runway at z=-36 & road at z=-50 completely flat!)
+  const coastCurveZ = -58 - Math.sin(x * 0.022 + 0.4) * 7 - Math.cos(x * 0.048) * 3.5;
+  const eastCoastX = 88 + Math.sin(z * 0.03) * 8;
+  const distFromNorthEdge = z - coastCurveZ;
+  const distFromEastEdge = eastCoastX - x;
+
+  let y = -0.06;
+  if (distFromNorthEdge < 0) {
+    const t = THREE.MathUtils.clamp(-distFromNorthEdge / 16, 0, 1);
+    const rugged = Math.sin(x * 0.21 + z * 0.17) * 0.8 + Math.cos(x * 0.37) * 0.5;
+    y = -0.06 - Math.pow(t, 1.35) * 9.0 + (1 - Math.abs(t * 2 - 1)) * rugged;
+  }
+  if (distFromEastEdge < 0) {
+    const t = THREE.MathUtils.clamp(-distFromEastEdge / 18, 0, 1);
+    y = Math.min(y, -0.06 - Math.pow(t, 1.3) * 9.2);
+  }
+
+  // Subtle rolling grassy hills on far south/west landward flanks
+  if (z > 42 && Math.abs(x) < 140) {
+    const h = THREE.MathUtils.smoothstep(z, 42, 128) * (4.5 + Math.sin(x * 0.05) * 2.2);
+    y += h;
+  }
+  if (x < -82 && z > -50) {
+    const h = THREE.MathUtils.smoothstep(-x, 82, 145) * (5.5 + Math.cos(z * 0.06) * 2.0);
+    y += h;
+  }
+  return y;
+}
+
 // Sculpted coastal airbase headland plateau dropping via rocky cliff escarpment into Water.js sea
 function buildCoastalHeadland(grassTex, cliffTex) {
   const group = new THREE.Group();
@@ -185,33 +216,7 @@ function buildCoastalHeadland(grassTex, cliffTex) {
   for (let i = 0; i < pos.count; i += 1) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
-
-    // Gently curving northern/northeastern coastline cliff edge (leaves runway at z=-36 & road at z=-50 completely flat!)
-    const coastCurveZ = -58 - Math.sin(x * 0.022 + 0.4) * 7 - Math.cos(x * 0.048) * 3.5;
-    const eastCoastX = 88 + Math.sin(z * 0.03) * 8;
-    const distFromNorthEdge = z - coastCurveZ;
-    const distFromEastEdge = eastCoastX - x;
-
-    let y = -0.06;
-    if (distFromNorthEdge < 0) {
-      const t = THREE.MathUtils.clamp(-distFromNorthEdge / 16, 0, 1);
-      const rugged = Math.sin(x * 0.21 + z * 0.17) * 0.8 + Math.cos(x * 0.37) * 0.5;
-      y = -0.06 - Math.pow(t, 1.35) * 9.0 + (1 - Math.abs(t * 2 - 1)) * rugged;
-    }
-    if (distFromEastEdge < 0) {
-      const t = THREE.MathUtils.clamp(-distFromEastEdge / 18, 0, 1);
-      y = Math.min(y, -0.06 - Math.pow(t, 1.3) * 9.2);
-    }
-
-    // Subtle rolling grassy hills on far south/west landward flanks
-    if (z > 42 && Math.abs(x) < 140) {
-      const h = THREE.MathUtils.smoothstep(z, 42, 128) * (4.5 + Math.sin(x * 0.05) * 2.2);
-      y += h;
-    }
-    if (x < -82 && z > -50) {
-      const h = THREE.MathUtils.smoothstep(-x, 82, 145) * (5.5 + Math.cos(z * 0.06) * 2.0);
-      y += h;
-    }
+    const y = getHeadlandY(x, z);
 
     pos.setY(i, y);
 
@@ -396,16 +401,29 @@ function buildInstancedForest(parent, coniferTex, mixedTex) {
     return seed / 4294967296;
   };
 
-  // Organic coastal copses & scattered outliers (no uniform fence-row)
+  // Organic coastal copses & scattered outliers framing the rear buildings cleanly
   const groves = [
     { cx: -66, cz: -32, rx: 14, rz: 10, n: 18 },
     { cx: -54, cz: -10, rx: 10, rz: 14, n: 16 },
     { cx: -72, cz: 18, rx: 20, rz: 18, n: 26 },
-    { cx: -46, cz: 48, rx: 24, rz: 14, n: 24 },
-    { cx: -8, cz: 62, rx: 26, rz: 14, n: 20 },
-    { cx: 34, cz: 46, rx: 22, rz: 14, n: 22 },
+    { cx: -50, cz: 50, rx: 24, rz: 16, n: 24 },
+    { cx: -8, cz: 68, rx: 32, rz: 16, n: 24 },
+    { cx: 36, cz: 52, rx: 24, rz: 16, n: 22 },
     { cx: 66, cz: 20, rx: 16, rz: 16, n: 18 },
     { cx: 56, cz: -18, rx: 10, rz: 10, n: 10 },
+  ];
+
+  // Keep trees clear of rear hangars, barracks, water tower, barn, cottages & lighthouse
+  const buildingClear = [
+    [-4, 42, 16],
+    [18, 44, 9],
+    [26, 22, 13],
+    [-28, 21, 12],
+    [-28, 48, 11],
+    [36, 40, 9],
+    [-44, 38, 9],
+    [10, 56, 10],
+    [66, -50, 9],
   ];
 
   for (const g of groves) {
@@ -414,11 +432,10 @@ function buildInstancedForest(parent, coniferTex, mixedTex) {
       const r = Math.pow(rng(), 0.72);
       const tx = g.cx + Math.cos(a) * r * g.rx;
       const tz = g.cz + Math.sin(a) * r * g.rz;
-      if (tx > -44 && tx < 42 && tz > -56 && tz < 30) continue;
+      if (tx > -44 && tx < 42 && tz > -56 && tz < 34) continue;
       if (tz < -55) continue;
-      let ty = -0.06;
-      if (tz > 42) ty += THREE.MathUtils.smoothstep(tz, 42, 128) * (4.5 + Math.sin(tx * 0.05) * 2.2);
-      if (tx < -82 && tz > -50) ty += THREE.MathUtils.smoothstep(-tx, 82, 145) * (5.5 + Math.cos(tz * 0.06) * 2.0);
+      if (buildingClear.some(([bx, bz, br]) => Math.hypot(tx - bx, tz - bz) < br)) continue;
+      const ty = getHeadlandY(tx, tz);
       const h = 5.8 + rng() * 9.5;
       const w = h * (0.58 + rng() * 0.34);
       const variant = rng() < 0.24 ? 3 : Math.floor(rng() * 3);
@@ -504,7 +521,6 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
   // FlightGear FGData Ground, Pad, Runway & Alpha Tree Textures (graceful procedural fallback)
   const fgApronTex = loadLobbyTexture('fg_apron_concrete.jpg', 9, 8, tex.concreteApron);
   const fgSlabTex = loadLobbyTexture('fg_concrete_slab.jpg', 8, 6, fgApronTex);
-  const fgHeroPadTex = loadLobbyTexture('fg_hero_pad.jpg', 3, 3, fgApronTex);
   const fgRunwayTex = loadLobbyTexture('fg_runway_tarmac.jpg', 18, 2, tex.concreteApron);
   const fgGrassTex = loadLobbyTexture('fg_airfield_grass.jpg', 24, 24, tex.terrainDetail);
   const fgCliffTex = loadLobbyTexture('fg_cliff_rock.jpg', 8, 4, tex.terrainDetail);
@@ -556,8 +572,8 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
   hangarPad.receiveShadow = true;
   root.add(hangarPad);
 
-  // Weathered concrete/tarmac tie-down pad directly beneath hero aircraft (matches tarmac, zero blue sheen!)
-  const steelPadMat = psxMat(0x7c7972, fgHeroPadTex, {
+  // Weathered concrete tie-down pad directly beneath hero aircraft (blends cleanly with surrounding apron)
+  const steelPadMat = psxMat(0x9c988e, fgSlabTex, {
     roughness: 0.92,
     metalness: 0.04,
     snap: false,
@@ -571,7 +587,7 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
   steelPad.receiveShadow = true;
   root.add(steelPad);
 
-  // Subtle dark engine oil-stain decal under hero plane
+  // Subtle dark engine oil-stain decal under hero plane nose (rotated to match nose along +Z/-X)
   const oilMat = psxMat(0xffffff, makeOilStainTexture(), {
     roughness: 0.18,
     metalness: 0.15,
@@ -583,8 +599,8 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
   });
   const oilStain = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 5.2), oilMat);
   oilStain.rotation.x = -Math.PI / 2;
-  oilStain.rotation.z = 0.56;
-  oilStain.position.set(-0.6, STEEL_PAD_TOP_Y + 0.008, -0.9);
+  oilStain.rotation.z = -0.32;
+  oilStain.position.set(-0.45, STEEL_PAD_TOP_Y + 0.008, 1.15);
   root.add(oilStain);
 
   const jointMat = psxMat(0x444950, null, {
@@ -648,6 +664,12 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
   perimeterRoad.receiveShadow = true;
   root.add(perimeterRoad);
 
+  // South rear apron service road connecting rear hangars, barracks & cottages
+  const southServiceRoad = new THREE.Mesh(new THREE.BoxGeometry(118, 0.16, 7.5), perimeterRoadMat);
+  southServiceRoad.position.set(0, 0.04, 29.5);
+  southServiceRoad.receiveShadow = true;
+  root.add(southServiceRoad);
+
   // Glowing Runway Edge Lights
   const edgeBulbMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color(1.0, 0.72, 0.28).multiplyScalar(2.2),
@@ -674,10 +696,10 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     }
   }
 
-  // --- 3. Hero Aircraft Anchor, Wingtip Nav Lights, Wheel Chocks & Exhaust Haze ---
+  // --- 3. Hero Aircraft Anchor (nose faces foreground red arrow, back/tail toward the sea -Z) ---
   const aircraftAnchor = new THREE.Group();
   aircraftAnchor.position.set(0, 0, 0);
-  aircraftAnchor.rotation.y = 0.56;
+  aircraftAnchor.rotation.y = Math.PI - 0.32;
   root.add(aircraftAnchor);
 
   const navGlowGroup = new THREE.Group();
@@ -1271,9 +1293,12 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
   root.add(dustPoints);
 
   const sc250TrolleyGroup = new THREE.Group();
-  sc250TrolleyGroup.position.set(6.8, APRON_TOP_Y, -1.4);
-  sc250TrolleyGroup.rotation.y = -0.45;
+  sc250TrolleyGroup.position.set(7.2, APRON_TOP_Y, 1.2);
+  sc250TrolleyGroup.rotation.y = -0.35;
   root.add(sc250TrolleyGroup);
+
+  let lighthouseBeaconMesh = null;
+  let lighthouseBeaconHalo = null;
 
   // --- 8. Staged Asset Loading (Tier 1 hero/foreground first, Tier 2 distant/maritime lazy) ---
   async function populateLobbyDiorama() {
@@ -1446,12 +1471,12 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
       sc250TrolleyGroup.add(cart);
     }
 
-    // Mechanic rolling tool cart & wooden step-ladder beside hero cockpit
+    // Mechanic rolling tool cart & wooden step-ladder beside hero cockpit (clear of rotated nose/wings)
     const woodMat = psxMat(0x6b4e34, tex.woodPlanks, { roughness: 0.9 });
     const redToolMat = psxMat(0x88352e, tex.militaryProp, { roughness: 0.72, metalness: 0.25 });
     const ladder = new THREE.Group();
-    ladder.position.set(-5.4, STEEL_PAD_TOP_Y, 2.6);
-    ladder.rotation.y = 0.85;
+    ladder.position.set(-5.8, STEEL_PAD_TOP_Y, -1.6);
+    ladder.rotation.y = 0.72;
     for (const lx of [-0.32, 0.32]) {
       const rF = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.9, 0.07), woodMat);
       rF.position.set(lx, 0.92, 0.26);
@@ -1470,8 +1495,8 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     root.add(ladder);
 
     const toolCart = new THREE.Group();
-    toolCart.position.set(-6.8, STEEL_PAD_TOP_Y, -1.2);
-    toolCart.rotation.y = 0.35;
+    toolCart.position.set(-6.8, STEEL_PAD_TOP_Y, 2.0);
+    toolCart.rotation.y = 0.45;
     const tcBody = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.72, 0.65), redToolMat);
     tcBody.position.y = 0.5;
     tcBody.castShadow = true;
@@ -1481,7 +1506,7 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     toolCart.add(tcBox);
     root.add(toolCart);
 
-    // Warm Tungsten Gooseneck Work-Lamp Poles lighting the hero apron
+    // Warm Tungsten Gooseneck Work-Lamp Poles lighting the hero apron & rear service yard
     const lampBulbMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(1.0, 0.82, 0.48).multiplyScalar(2.6),
       toneMapped: false,
@@ -1490,6 +1515,7 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
       [-9.6, -8.8, 0.65, true],
       [9.8, -8.8, -0.65, true],
       [-13.6, 5.6, 1.9, false],
+      [14.0, 18.5, -2.5, false],
     ]) {
       const pole = new THREE.Group();
       pole.position.set(wx, APRON_TOP_Y, wz);
@@ -1544,7 +1570,7 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
       patrolPlanes.push({ root: p, prop: p.getObjectByName('Propeller') });
     }
 
-    // TIER 2: Lazy-loaded Background FlightGear Airbase Structures, Vehicles, Flak & Maritime Ships
+    // TIER 2: Lazy-loaded Background FlightGear Airbase Structures, Vehicles, Flak, Rear Base & Maritime Ships
     const [
       fgDestroyer,
       fgEscortPsc9,
@@ -1558,6 +1584,14 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
       fgRevetment,
       fgFence,
       fgPier,
+      fgWaterTower,
+      fgBarracks,
+      fgMediumHangar,
+      fgHangarSmall,
+      fgEuropeanBarn,
+      fgCoastalHouse1,
+      fgCoastalHouse2,
+      fgLighthouse,
       flakModel,
       tiger,
       jeep,
@@ -1576,6 +1610,14 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
       loadLobbyAsset('fg_revetment', { targetHeight: 3.2 }),
       loadLobbyAsset('fg_fence', { targetHeight: 2.3 }),
       loadLobbyAsset('fg_coastal_pier', { targetHeight: 4.2 }),
+      loadLobbyAsset('fg_water_tower', { targetHeight: 16.5 }),
+      loadLobbyAsset('fg_barracks', { targetHeight: 5.8 }),
+      loadLobbyAsset('fg_medium_hangar', { targetHeight: 8.6 }),
+      loadLobbyAsset('fg_hangar_small', { targetHeight: 7.4 }),
+      loadLobbyAsset('fg_european_barn', { targetHeight: 7.2 }),
+      loadLobbyAsset('fg_coastal_house1', { targetHeight: 5.8 }),
+      loadLobbyAsset('fg_coastal_house2', { targetHeight: 6.8 }),
+      loadLobbyAsset('fg_lighthouse', { targetHeight: 17.5 }),
       loadLobbyAsset('flak88', { targetHeight: 4.5 }),
       loadLobbyAsset('tank_tiger', { targetHeight: 3.1 }),
       loadLobbyAsset('jeep_german', { targetHeight: 1.85 }),
@@ -1654,12 +1696,116 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     fgHumvee.rotation.y = -0.58;
     root.add(fgHumvee);
 
-    // Military perimeter fences framing east & west flanks
+    // --- Rear & General Lobby Buildings (filling south/behind-camera 360° vista cleanly) ---
+    fgBarracks.position.set(-4, getHeadlandY(-4, 42) - 0.15, 42);
+    fgBarracks.rotation.y = Math.PI / 2 + 0.04; // long facade runs E-W facing the hero apron
+    root.add(fgBarracks);
+
+    fgWaterTower.position.set(18, getHeadlandY(18, 44) - 0.15, 44);
+    fgWaterTower.rotation.y = 0.25;
+    root.add(fgWaterTower);
+
+    fgMediumHangar.position.set(26, APRON_TOP_Y - 0.05, 22);
+    fgMediumHangar.rotation.y = -2.45;
+    root.add(fgMediumHangar);
+
+    fgHangarSmall.position.set(-28, APRON_TOP_Y - 0.05, 21);
+    fgHangarSmall.rotation.y = 2.35;
+    root.add(fgHangarSmall);
+
+    fgEuropeanBarn.position.set(-28, getHeadlandY(-28, 48) - 0.2, 48);
+    fgEuropeanBarn.rotation.y = 0.42;
+    root.add(fgEuropeanBarn);
+
+    const houseEast = fgCoastalHouse1.clone(true);
+    houseEast.position.set(36, getHeadlandY(36, 40) - 0.2, 40);
+    houseEast.rotation.y = -0.6;
+    root.add(houseEast);
+
+    const houseWest = fgCoastalHouse1.clone(true);
+    houseWest.position.set(-44, getHeadlandY(-44, 38) - 0.2, 38);
+    houseWest.rotation.y = 0.75;
+    root.add(houseWest);
+
+    fgCoastalHouse2.position.set(10, getHeadlandY(10, 56) - 0.25, 56);
+    fgCoastalHouse2.rotation.y = -0.22;
+    root.add(fgCoastalHouse2);
+
+    // Coastal Lighthouse overlooking the eastern cliff cove, pier & USS Kidd
+    const lhY = Math.max(-0.8, getHeadlandY(66, -50)) - 0.3;
+    fgLighthouse.position.set(66, lhY, -50);
+    root.add(fgLighthouse);
+    lighthouseBeaconMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.42, 8, 8),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(1.0, 0.88, 0.55).multiplyScalar(3.0),
+        toneMapped: false,
+      })
+    );
+    lighthouseBeaconMesh.position.set(66, lhY + 15.8, -50);
+    root.add(lighthouseBeaconMesh);
+    lighthouseBeaconHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: glowTex,
+        color: 0xffe096,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    lighthouseBeaconHalo.position.set(66, lhY + 15.8, -50);
+    lighthouseBeaconHalo.scale.set(5.5, 5.5, 1);
+    root.add(lighthouseBeaconHalo);
+
+    // Extra rear apron vehicles & props (zero extra network cost — cloned from loaded models!)
+    const rearTruck = fgMilTruck.clone(true);
+    rearTruck.position.set(-14, 0.12, 28.5);
+    rearTruck.rotation.y = 1.48;
+    root.add(rearTruck);
+
+    const rearHumvee = fgHumvee.clone(true);
+    rearHumvee.position.set(12, 0.12, 27.8);
+    rearHumvee.rotation.y = -2.1;
+    root.add(rearHumvee);
+
+    for (const [rx, rz, rr] of [
+      [-19, 17, 0.35],
+      [18, 17.5, -0.4],
+    ]) {
+      const sb = sandbag.clone(true);
+      sb.position.set(rx, APRON_TOP_Y, rz);
+      sb.rotation.y = rr;
+      root.add(sb);
+    }
+    for (const [dx, dz] of [
+      [-21, 18.8],
+      [-22.1, 19.3],
+      [19.8, 19.4],
+      [20.9, 19.9],
+    ]) {
+      const d = fuelDrum.clone(true);
+      d.position.set(dx, APRON_TOP_Y, dz);
+      root.add(d);
+    }
+    for (const [cx, cz, cr] of [
+      [-18.2, 20.5, 0.6],
+      [17.5, 20.8, -0.3],
+    ]) {
+      const c = supplyCrate.clone(true);
+      c.position.set(cx, APRON_TOP_Y, cz);
+      c.rotation.y = cr;
+      root.add(c);
+    }
+
+    // Military perimeter fences framing east, west & rear flanks
     for (const [fx, fz, frot] of [
       [-40, 12, 0],
       [-40, -8, 0],
       [38, -2, 0],
       [38, -22, 0],
+      [-16, 34, Math.PI / 2],
+      [14, 34, Math.PI / 2],
     ]) {
       const fn = fgFence.clone(true);
       fn.position.set(fx, 0, fz);
@@ -1784,7 +1930,7 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
       apronMat.roughness = 0.92;
       apronMat.metalness = 0.03;
       apronMat.envMapIntensity = 0.6;
-      steelPadMat.color.setHex(0x7c7972);
+      steelPadMat.color.setHex(0x9c988e);
       steelPadMat.roughness = 0.92;
       steelPadMat.metalness = 0.04;
       steelPadMat.envMapIntensity = 0.55;
@@ -1855,11 +2001,16 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
       p.sprite.material.opacity = Math.sin(t * Math.PI) * 0.16;
     }
 
-    // Blinking Red ATC Beacon
+    // Blinking Red ATC Beacon & Coastal Lighthouse Lantern
     const beaconOn = (elapsed % 1.4) / 1.4 < 0.32;
     atcBeaconMesh.visible = beaconOn;
     atcBeaconHalo.visible = beaconOn;
     atcBeaconLight.intensity = beaconOn ? 7.5 : 0;
+    if (lighthouseBeaconMesh && lighthouseBeaconHalo) {
+      const lhPulse = 0.45 + 0.55 * Math.max(0, Math.sin(elapsed * 2.1));
+      lighthouseBeaconHalo.material.opacity = 0.35 + lhPulse * 0.6;
+      lighthouseBeaconHalo.scale.setScalar(4.0 + lhPulse * 2.6);
+    }
 
     // Animated Swaying Windsock
     const windSpeed = currentWeather === 'rainy' ? 4.8 : currentWeather === 'snowy' ? 4.0 : 2.2;

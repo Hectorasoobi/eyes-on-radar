@@ -542,7 +542,9 @@ function convertPackageToGlb(files, spec, draco = null) {
   if (!acTxt.includes('AC3D')) throw new Error('Invalid AC3D header');
   const parsed = parseAc3d(acTxt);
   const materials = clampMaterials(parsed.materials);
-  const allObjs = flattenObjects(parsed.root).filter((o) => !SKIP_OBJ_RE.test(o.name || ''));
+  const allObjs = flattenObjects(parsed.root).filter(
+    (o) => !SKIP_OBJ_RE.test(o.name || '') && (!spec.maxObjDiag || objDiag(o) <= spec.maxObjDiag)
+  );
   if (allObjs.length === 0) throw new Error('No polygon geometry parsed');
 
   // Index available texture files case-insensitively by basename
@@ -650,6 +652,15 @@ const SCENERY_JOBS = [
   // Maritime Warship & Coastal Boat
   { id: 4041, out: 'fg-destroyer-kidd.glb', maxTex: 256, maxBytes: 760 * 1024 },
   { id: 754, out: 'fg-patrol-lcm6.glb', maxTex: 256 },
+  // Rear & General Lobby Buildings / Coastal Landmarks
+  { id: 2916, out: 'fg-water-tower.glb', maxTex: 256 },
+  { id: 2845, out: 'fg-barracks.glb', maxTex: 256, maxBytes: 420 * 1024 },
+  { id: 772, out: 'fg-medium-hangar.glb', maxTex: 256 },
+  { id: 5059, out: 'fg-hangar-small.glb', maxTex: 256 },
+  { id: 3232, out: 'fg-european-barn.glb', maxTex: 256 },
+  { id: 8812, out: 'fg-coastal-house1.glb', maxTex: 256 },
+  { id: 8813, out: 'fg-coastal-house2.glb', maxTex: 256 },
+  { id: 1737, out: 'fg-lighthouse.glb', maxTex: 256, maxObjDiag: 60 },
 ];
 
 const FGDATA_MODEL_JOBS = [
@@ -705,10 +716,18 @@ const AUDIO_JOBS = [
   },
 ];
 
+const ONLY_NEW = process.argv.includes('--only-new');
+
 async function runSceneryJobs(draco) {
   console.log('\n--- 1. SCENEMODELS PACKAGES (.tar.gz -> Draco .glb) ---');
   const results = [];
   for (const job of SCENERY_JOBS) {
+    const outPath = path.join(OUT_MODELS, job.out);
+    if (ONLY_NEW && fs.existsSync(outPath)) {
+      const sz = fs.statSync(outPath).size;
+      results.push({ ...job, bytes: sz, skipped: true });
+      continue;
+    }
     const ids = job.fallbackId ? [job.id, job.fallbackId] : [job.id];
     let ok = false;
     for (const id of ids) {
@@ -824,6 +843,11 @@ async function main() {
   try {
     const draco = await getDracoEncoder();
     const sc = await runSceneryJobs(draco);
+    if (ONLY_NEW) {
+      const fresh = sc.filter((x) => !x.skipped);
+      console.log(`\n=== ONLY-NEW SUMMARY: ${fresh.length} harvested (${(fresh.reduce((s, x) => s + x.bytes, 0) / 1024).toFixed(0)} KB) ===`);
+      return;
+    }
     const fm = await runFgDataModelJobs(draco);
     const tx = await runTextureJobs();
     const au = await runAudioJobs();
