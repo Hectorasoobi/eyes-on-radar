@@ -291,16 +291,21 @@ function enhanceMaterials(root, { category = 'aircraft', texMaxDim = 256, forceF
       if (!mat) continue;
 
       if (mat.isMeshStandardMaterial) {
-        mat.envMapIntensity = 0.85;
+        mat.envMapIntensity = 1.05;
         mat.normalMap = null;
         mat.roughnessMap = null;
         mat.metalnessMap = null;
 
         if (mat.map && mat.map.image) {
-          mat.map = pixelateExistingTexture(mat.map, texMaxDim);
+          mat.map.generateMipmaps = true;
+          mat.map.minFilter = THREE.LinearMipmapLinearFilter;
+          mat.map.magFilter = THREE.LinearFilter;
+          mat.map.anisotropy = 8;
+          mat.map.colorSpace = THREE.SRGBColorSpace;
+          mat.map.needsUpdate = true;
           mat.flatShading = false;
-          mat.roughness = 0.88;
-          mat.metalness = 0.08;
+          mat.roughness = 0.68;
+          mat.metalness = 0.16;
         } else if (mat.transparent) {
           // Leave cockpit glass clean & glossy
           mat.roughness = 0.25;

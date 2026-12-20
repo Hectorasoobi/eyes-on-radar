@@ -1,14 +1,25 @@
-// True Low-Res PS1 Render Pipeline + Ordered 4x4 Bayer Dither + Color Quantization
-// + Global GTE Clip-Space Vertex Snapping injected cleanly into scene materials.
+// "Mourning Tide" Atmospheric Filmic Render Pipeline (default: CINEMATIC)
+// + Optional Retro PS1 Low-Res Render Pipeline (450p / 300p / 240p)
+// with Reinhard-weighted FXAA, 7-tap ethereal bloom, radial god rays,
+// 3-way painterly grading, shadow micro-dither, 24fps 35mm film grain & chromatic vignette.
 
 import * as THREE from 'three';
 
 export const PSX_SHARED_UNIFORMS = {
   uPsxSnapRes: { value: new THREE.Vector2(300, 210) },
-  uPsxJitter: { value: 1.0 },
+  uPsxJitter: { value: 0.0 },
+  uPsxMode: { value: 0.0 },
 };
 
 export const PSX_PRESETS = {
+  cinematic: {
+    key: 'cinematic',
+    label: 'CINEMATIC',
+    targetHeight: 0,
+    colorSteps: 255.0,
+    ditherStrength: 0.0,
+    snapScale: 0,
+  },
   ps1_450p: {
     key: 'ps1_450p',
     label: 'PS1 450p',
@@ -33,17 +44,9 @@ export const PSX_PRESETS = {
     ditherStrength: 1.0,
     snapScale: 0.72,
   },
-  modern_hd: {
-    key: 'modern_hd',
-    label: 'HD',
-    targetHeight: 0,
-    colorSteps: 255.0,
-    ditherStrength: 0.0,
-    snapScale: 0,
-  },
 };
 
-const PRESET_ORDER = ['ps1_450p', 'ps1_cinematic', 'ps1_classic', 'modern_hd'];
+const PRESET_ORDER = ['cinematic', 'ps1_450p', 'ps1_cinematic', 'ps1_classic'];
 
 export function applyPsxMaterial(materialOrArray, { snap = true } = {}) {
   if (!materialOrArray) return materialOrArray;
@@ -116,18 +119,17 @@ const BLOOM_EXTRACT_H_SHADER = /* glsl */ `
   vec3 sampleBright(vec2 uv) {
     vec3 c = sanitizeHdr(texture2D(tDiffuse, uv).rgb);
     float lum = max(c.r, max(c.g, c.b));
-    float soft = clamp((lum - uThreshold + 0.18) / 0.36, 0.0, 1.0);
-    float contrib = min(max(lum - uThreshold, 0.0) + soft * soft * 0.08, 1.85);
+    float soft = clamp((lum - uThreshold + 0.22) / 0.44, 0.0, 1.0);
+    float contrib = min(max(lum - uThreshold, 0.0) + soft * soft * 0.11, 2.0);
     return lum > 0.001 ? c * (contrib / lum) : vec3(0.0);
   }
 
   void main() {
-    vec2 stepUv = vec2(uTexelSize.x * 2.2, 0.0);
-    vec3 sum = sampleBright(vUv) * 0.28;
-    sum += sampleBright(vUv - stepUv) * 0.21;
-    sum += sampleBright(vUv + stepUv) * 0.21;
-    sum += sampleBright(vUv - stepUv * 2.0) * 0.15;
-    sum += sampleBright(vUv + stepUv * 2.0) * 0.15;
+    vec2 stepUv = vec2(uTexelSize.x, 0.0);
+    vec3 sum = sampleBright(vUv) * 0.22;
+    sum += (sampleBright(vUv - stepUv * 1.5) + sampleBright(vUv + stepUv * 1.5)) * 0.19;
+    sum += (sampleBright(vUv - stepUv * 3.2) + sampleBright(vUv + stepUv * 3.2)) * 0.13;
+    sum += (sampleBright(vUv - stepUv * 5.0) + sampleBright(vUv + stepUv * 5.0)) * 0.07;
     gl_FragColor = vec4(sum, 1.0);
   }
 `;
@@ -138,12 +140,11 @@ const BLOOM_BLUR_V_SHADER = /* glsl */ `
   varying vec2 vUv;
 
   void main() {
-    vec2 stepUv = vec2(0.0, uTexelSize.y * 2.2);
-    vec3 sum = texture2D(tDiffuse, vUv).rgb * 0.28;
-    sum += texture2D(tDiffuse, vUv - stepUv).rgb * 0.21;
-    sum += texture2D(tDiffuse, vUv + stepUv).rgb * 0.21;
-    sum += texture2D(tDiffuse, vUv - stepUv * 2.0).rgb * 0.15;
-    sum += texture2D(tDiffuse, vUv + stepUv * 2.0).rgb * 0.15;
+    vec2 stepUv = vec2(0.0, uTexelSize.y);
+    vec3 sum = texture2D(tDiffuse, vUv).rgb * 0.22;
+    sum += (texture2D(tDiffuse, vUv - stepUv * 1.5).rgb + texture2D(tDiffuse, vUv + stepUv * 1.5).rgb) * 0.19;
+    sum += (texture2D(tDiffuse, vUv - stepUv * 3.2).rgb + texture2D(tDiffuse, vUv + stepUv * 3.2).rgb) * 0.13;
+    sum += (texture2D(tDiffuse, vUv - stepUv * 5.0).rgb + texture2D(tDiffuse, vUv + stepUv * 5.0).rgb) * 0.07;
     gl_FragColor = vec4(sum, 1.0);
   }
 `;
@@ -196,6 +197,9 @@ const POST_FRAGMENT_SHADER = /* glsl */ `
   uniform sampler2D tBloom;
   uniform sampler2D tGodRays;
   uniform vec2 uLowRes;
+  uniform vec2 uInvRes;
+  uniform vec2 uScreenRes;
+  uniform float uTime;
   uniform float uColorSteps;
   uniform float uDitherStrength;
   uniform float uBloomStrength;
@@ -204,7 +208,13 @@ const POST_FRAGMENT_SHADER = /* glsl */ `
   uniform float uGradeSat;
   uniform float uGradeContrast;
   uniform vec3 uShadowTint;
+  uniform vec3 uMidTint;
   uniform vec3 uHighlightTint;
+  uniform float uGrainStrength;
+  uniform float uMicroDither;
+  uniform float uChromaticStrength;
+  uniform float uVignetteStrength;
+  uniform vec3 uVignetteTint;
   uniform float uSunGlareBoost;
   uniform float uApplyPsx;
   uniform vec2 uSunScreenPos;
@@ -241,8 +251,75 @@ const POST_FRAGMENT_SHADER = /* glsl */ `
     return vec3(r, g, b);
   }
 
+  float perceptualLuma(vec3 c) {
+    vec3 tm = c / (1.0 + max(c.r, max(c.g, c.b)));
+    return dot(tm, vec3(0.299, 0.587, 0.114));
+  }
+
+  vec3 sampleFxaa(sampler2D tex, vec2 uv, vec2 invRes) {
+    vec3 rgbM  = sanitizeHdr(texture2D(tex, uv).rgb);
+    vec3 rgbNW = sanitizeHdr(texture2D(tex, uv + vec2(-1.0, -1.0) * invRes).rgb);
+    vec3 rgbNE = sanitizeHdr(texture2D(tex, uv + vec2( 1.0, -1.0) * invRes).rgb);
+    vec3 rgbSW = sanitizeHdr(texture2D(tex, uv + vec2(-1.0,  1.0) * invRes).rgb);
+    vec3 rgbSE = sanitizeHdr(texture2D(tex, uv + vec2( 1.0,  1.0) * invRes).rgb);
+
+    float lumaM  = perceptualLuma(rgbM);
+    float lumaNW = perceptualLuma(rgbNW);
+    float lumaNE = perceptualLuma(rgbNE);
+    float lumaSW = perceptualLuma(rgbSW);
+    float lumaSE = perceptualLuma(rgbSE);
+
+    float lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
+    float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
+    float range = lumaMax - lumaMin;
+    if (range < 0.032) return rgbM;
+
+    vec2 dir;
+    dir.x = -((lumaNW + lumaNE) - (lumaSW + lumaSE));
+    dir.y =  ((lumaNW + lumaSW) - (lumaNE + lumaSE));
+    float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * 0.03125, 0.0078125);
+    float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+    dir = clamp(dir * rcpDirMin, vec2(-5.5), vec2(5.5)) * invRes;
+
+    vec3 rgbA = 0.5 * (
+      sanitizeHdr(texture2D(tex, uv + dir * (1.0 / 3.0 - 0.5)).rgb) +
+      sanitizeHdr(texture2D(tex, uv + dir * (2.0 / 3.0 - 0.5)).rgb)
+    );
+    vec3 rgbB = rgbA * 0.5 + 0.25 * (
+      sanitizeHdr(texture2D(tex, uv - dir * 0.5).rgb) +
+      sanitizeHdr(texture2D(tex, uv + dir * 0.5).rgb)
+    );
+
+    float lumaB = perceptualLuma(rgbB);
+    return (lumaB < lumaMin || lumaB > lumaMax) ? rgbA : rgbB;
+  }
+
+  float filmGrainHash(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z) - 0.5;
+  }
+
   void main() {
-    vec3 hdr = sanitizeHdr(texture2D(tDiffuse, vUv).rgb)
+    vec2 centered = vUv - 0.5;
+    float r2 = dot(centered, centered);
+
+    vec3 baseHdr;
+    if (uApplyPsx < 0.5) {
+      baseHdr = sampleFxaa(tDiffuse, vUv, uInvRes);
+      if (uChromaticStrength > 0.00001 && r2 > 0.02) {
+        vec2 caOffset = centered * (uChromaticStrength * r2);
+        float cR = sanitizeHdr(texture2D(tDiffuse, clamp(vUv + caOffset, 0.001, 0.999)).rgb).r;
+        float cB = sanitizeHdr(texture2D(tDiffuse, clamp(vUv - caOffset, 0.001, 0.999)).rgb).b;
+        float edgeMask = smoothstep(0.03, 0.34, r2);
+        baseHdr.r = mix(baseHdr.r, cR, edgeMask * 0.65);
+        baseHdr.b = mix(baseHdr.b, cB, edgeMask * 0.65);
+      }
+    } else {
+      baseHdr = sanitizeHdr(texture2D(tDiffuse, vUv).rgb);
+    }
+
+    vec3 hdr = baseHdr
       + sanitizeHdr(texture2D(tBloom, vUv).rgb) * uBloomStrength
       + sanitizeHdr(texture2D(tGodRays, vUv).rgb) * uGodRayIntensity
       + vec3(0.72, 0.85, 1.12) * uLightningFlash;
@@ -251,18 +328,29 @@ const POST_FRAGMENT_SHADER = /* glsl */ `
     #include <colorspace_fragment>
 
     vec3 col = gl_FragColor.rgb;
-    // 10x Hyper-Cinematic Kodachrome grading + sun glare + god ray bloom harmony
     float gl = dot(col, vec3(0.2126, 0.7152, 0.0722));
     col = mix(vec3(gl), col, uGradeSat);
     col = mix(col, smoothstep(vec3(0.0), vec3(1.0), col), uGradeContrast);
-    col *= mix(uShadowTint, uHighlightTint, smoothstep(0.14, 0.78, gl));
-    col = max(col - 0.014, 0.0) * 1.015;
+
+    if (uApplyPsx < 0.5) {
+      // Painterly 3-way color grading (deep moody shadows -> warm bronze mids -> glowing highlights)
+      float shW = 1.0 - smoothstep(0.06, 0.44, gl);
+      float hiW = smoothstep(0.46, 0.92, gl);
+      float midW = max(0.0, 1.0 - shW - hiW);
+      col *= uShadowTint * shW + uMidTint * midW + uHighlightTint * hiW;
+      // Subtle lifted film toe so deep silhouettes stay rich and painterly, never crushed black
+      col = max(col - 0.008, 0.0) * 1.02 + uShadowTint * 0.012;
+    } else {
+      col *= mix(uShadowTint, uHighlightTint, smoothstep(0.14, 0.78, gl));
+      col = max(col - 0.014, 0.0) * 1.015;
+    }
+
     if (uSunVisible > 0.001) {
       vec2 sd = (vUv - uSunScreenPos) * vec2(uAspect, 1.0);
       float r = length(sd);
-      float glare = exp(-r * 7.5) * 0.34 + exp(-r * 2.0) * 0.26 + exp(-abs(sd.y) * 46.0) * exp(-abs(sd.x) * 2.2) * 0.30;
-      col += vec3(1.0, 0.80, 0.46) * glare * uSunVisible * uSunGlareBoost;
-      col = mix(col, col * vec3(1.06, 0.99, 0.90) + vec3(0.04, 0.022, 0.0), uSunVisible * 0.42 * min(1.0, uSunGlareBoost));
+      float glare = exp(-r * 7.5) * 0.30 + exp(-r * 2.0) * 0.24 + exp(-abs(sd.y) * 48.0) * exp(-abs(sd.x) * 2.4) * 0.22;
+      col += vec3(1.0, 0.78, 0.46) * glare * uSunVisible * uSunGlareBoost;
+      col = mix(col, col * vec3(1.05, 0.98, 0.90) + vec3(0.032, 0.018, 0.0), uSunVisible * 0.34 * min(1.0, uSunGlareBoost));
     }
     col = clamp(col, 0.0, 1.0);
 
@@ -271,12 +359,29 @@ const POST_FRAGMENT_SHADER = /* glsl */ `
       float bayer = bayer4x4(px);
       col = clamp(col + (bayer * uDitherStrength) / uColorSteps, 0.0, 1.0);
       col = floor(col * uColorSteps + 0.5) / uColorSteps;
-    }
 
-    // Gentle cinematic edge framing without scanlines
-    vec2 vigUv = vUv - 0.5;
-    float vig = 1.0 - dot(vigUv, vigUv) * 0.18;
-    col *= clamp(vig, 0.86, 1.0);
+      float vig = 1.0 - r2 * 0.18;
+      col *= clamp(vig, 0.86, 1.0);
+    } else {
+      float postLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      // Delicate shadow-weighted Bayer micro-dither (eliminates banding + adds tactile print texture)
+      float shadowMask = smoothstep(0.64, 0.08, postLuma);
+      float dither = bayer4x4(gl_FragCoord.xy) * uMicroDither * shadowMask;
+      col += dither;
+
+      // Animated 35mm cinema film grain (24 fps cadence, stronger in dark shadows, clean in highlights)
+      float frame = floor(uTime * 24.0);
+      float grain = filmGrainHash(gl_FragCoord.xy + vec2(frame * 17.3, frame * 43.7));
+      float grainAmp = mix(uGrainStrength, uGrainStrength * 0.22, smoothstep(0.06, 0.72, postLuma));
+      col += grain * grainAmp;
+
+      // Gentle chromatic vignette framing edges into moody slate/indigo tone
+      vec2 vigUv = centered * vec2(1.12, 1.0);
+      float vigAmt = clamp(dot(vigUv, vigUv) * uVignetteStrength, 0.0, 0.34);
+      col = mix(col, col * uVignetteTint, vigAmt);
+      col *= 1.0 - vigAmt * 0.55;
+      col = clamp(col, 0.0, 1.0);
+    }
 
     gl_FragColor = vec4(col, 1.0);
   }
@@ -285,11 +390,11 @@ const POST_FRAGMENT_SHADER = /* glsl */ `
 export class PsxRenderPipeline {
   constructor(renderer) {
     this.renderer = renderer;
-    this.modeKey = 'ps1_450p';
+    this.modeKey = 'cinematic';
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.jitterEnabled = !this.reducedMotion;
-    this.bloomStrength = 0.38;
-    this.godRayActive = 1.15;
+    this.bloomStrength = 0.42;
+    this.godRayActive = 0.95;
 
     this.width = window.innerWidth;
     this.height = window.innerHeight;
@@ -402,21 +507,30 @@ export class PsxRenderPipeline {
 
     this.postScene = new THREE.Scene();
     this.postUniforms = {
-      tDiffuse: { value: this.psxTarget.texture },
+      tDiffuse: { value: this.hdTarget.texture },
       tBloom: { value: this.bloomTargetB.texture },
       tGodRays: { value: this.godRayTarget.texture },
       uLowRes: { value: new THREE.Vector2(this.lowWidth, this.lowHeight) },
-      uColorSteps: { value: PSX_PRESETS.ps1_450p.colorSteps },
-      uDitherStrength: { value: PSX_PRESETS.ps1_450p.ditherStrength },
+      uInvRes: { value: new THREE.Vector2(1 / Math.max(1, this.width), 1 / Math.max(1, this.height)) },
+      uScreenRes: { value: new THREE.Vector2(this.width, this.height) },
+      uTime: { value: 0.0 },
+      uColorSteps: { value: PSX_PRESETS.cinematic.colorSteps },
+      uDitherStrength: { value: PSX_PRESETS.cinematic.ditherStrength },
       uBloomStrength: { value: this.bloomStrength },
       uGodRayIntensity: { value: 0.0 },
       uLightningFlash: { value: 0.0 },
-      uGradeSat: { value: 1.28 },
-      uGradeContrast: { value: 0.24 },
-      uShadowTint: { value: new THREE.Vector3(0.86, 0.94, 1.12) },
-      uHighlightTint: { value: new THREE.Vector3(1.10, 1.01, 0.86) },
-      uSunGlareBoost: { value: 1.65 },
-      uApplyPsx: { value: 1.0 },
+      uGradeSat: { value: 1.14 },
+      uGradeContrast: { value: 0.28 },
+      uShadowTint: { value: new THREE.Vector3(0.76, 0.84, 1.04) },
+      uMidTint: { value: new THREE.Vector3(1.02, 0.97, 0.92) },
+      uHighlightTint: { value: new THREE.Vector3(1.16, 0.93, 0.76) },
+      uGrainStrength: { value: 0.036 },
+      uMicroDither: { value: 0.022 },
+      uChromaticStrength: { value: 0.0014 },
+      uVignetteStrength: { value: 0.42 },
+      uVignetteTint: { value: new THREE.Vector3(0.28, 0.34, 0.46) },
+      uSunGlareBoost: { value: 1.2 },
+      uApplyPsx: { value: 0.0 },
       uSunScreenPos: { value: new THREE.Vector2(0.5, 0.5) },
       uSunVisible: { value: 0 },
       uAspect: { value: 1 },
@@ -456,56 +570,71 @@ export class PsxRenderPipeline {
 
   setWeatherPreset(weather = 'sunny') {
     if (weather === 'rainy') {
-      this.setBloomStrength(0.44);
+      this.setBloomStrength(0.48);
       this.godRayActive = 0.0;
-      this.postUniforms.uGradeSat.value = 0.94;
+      this.postUniforms.uGradeSat.value = 0.86;
       this.postUniforms.uGradeContrast.value = 0.26;
-      this.postUniforms.uShadowTint.value.set(0.80, 0.92, 1.10);
-      this.postUniforms.uHighlightTint.value.set(0.94, 1.0, 1.08);
-      this.postUniforms.uSunGlareBoost.value = 0.22;
+      this.postUniforms.uShadowTint.value.set(0.72, 0.84, 1.08);
+      this.postUniforms.uMidTint.value.set(0.88, 0.94, 1.04);
+      this.postUniforms.uHighlightTint.value.set(0.92, 0.98, 1.08);
+      this.postUniforms.uVignetteTint.value.set(0.22, 0.30, 0.44);
+      this.postUniforms.uSunGlareBoost.value = 0.20;
     } else if (weather === 'foggy') {
-      this.setBloomStrength(0.26);
-      this.godRayActive = 0.28;
-      this.godRayUniforms.uGodRayStrength.value = 0.85;
-      this.postUniforms.uGradeSat.value = 0.90;
-      this.postUniforms.uGradeContrast.value = 0.16;
-      this.postUniforms.uShadowTint.value.set(0.92, 0.95, 1.0);
-      this.postUniforms.uHighlightTint.value.set(1.03, 0.99, 0.93);
-      this.postUniforms.uSunGlareBoost.value = 0.45;
+      this.setBloomStrength(0.30);
+      this.godRayActive = 0.22;
+      this.godRayUniforms.uGodRayStrength.value = 0.72;
+      this.postUniforms.uGradeSat.value = 0.70;
+      this.postUniforms.uGradeContrast.value = 0.15;
+      this.postUniforms.uShadowTint.value.set(0.84, 0.92, 0.92);
+      this.postUniforms.uMidTint.value.set(0.94, 0.99, 0.97);
+      this.postUniforms.uHighlightTint.value.set(0.99, 1.02, 0.96);
+      this.postUniforms.uVignetteTint.value.set(0.34, 0.42, 0.42);
+      this.postUniforms.uSunGlareBoost.value = 0.36;
     } else if (weather === 'snowy') {
-      this.setBloomStrength(0.32);
-      this.godRayActive = 0.18;
-      this.godRayUniforms.uGodRayStrength.value = 0.7;
-      this.postUniforms.uGradeSat.value = 0.98;
+      this.setBloomStrength(0.36);
+      this.godRayActive = 0.20;
+      this.godRayUniforms.uGodRayStrength.value = 0.68;
+      this.postUniforms.uGradeSat.value = 0.84;
       this.postUniforms.uGradeContrast.value = 0.22;
-      this.postUniforms.uShadowTint.value.set(0.84, 0.94, 1.12);
-      this.postUniforms.uHighlightTint.value.set(0.95, 0.99, 1.08);
-      this.postUniforms.uSunGlareBoost.value = 0.4;
+      this.postUniforms.uShadowTint.value.set(0.78, 0.88, 1.07);
+      this.postUniforms.uMidTint.value.set(0.94, 0.98, 1.04);
+      this.postUniforms.uHighlightTint.value.set(1.0, 1.03, 1.08);
+      this.postUniforms.uVignetteTint.value.set(0.30, 0.38, 0.50);
+      this.postUniforms.uSunGlareBoost.value = 0.36;
     } else {
-      this.setBloomStrength(0.38);
-      this.godRayActive = 1.15;
-      this.godRayUniforms.uGodRayStrength.value = 1.65;
-      this.postUniforms.uGradeSat.value = 1.28;
-      this.postUniforms.uGradeContrast.value = 0.24;
-      this.postUniforms.uShadowTint.value.set(0.86, 0.94, 1.12);
-      this.postUniforms.uHighlightTint.value.set(1.10, 1.01, 0.86);
-      this.postUniforms.uSunGlareBoost.value = 1.65;
+      this.setBloomStrength(0.42);
+      this.godRayActive = 0.95;
+      this.godRayUniforms.uGodRayStrength.value = 1.45;
+      this.postUniforms.uGradeSat.value = 1.14;
+      this.postUniforms.uGradeContrast.value = 0.28;
+      this.postUniforms.uShadowTint.value.set(0.76, 0.84, 1.04);
+      this.postUniforms.uMidTint.value.set(1.02, 0.97, 0.92);
+      this.postUniforms.uHighlightTint.value.set(1.16, 0.93, 0.76);
+      this.postUniforms.uVignetteTint.value.set(0.28, 0.34, 0.46);
+      this.postUniforms.uSunGlareBoost.value = 1.2;
     }
   }
 
   _applyPreset() {
-    const preset = PSX_PRESETS[this.modeKey] || PSX_PRESETS.ps1_450p;
+    const preset = PSX_PRESETS[this.modeKey] || PSX_PRESETS.cinematic;
+    const isCinematic = this.modeKey === 'cinematic';
     this.postUniforms.uColorSteps.value = preset.colorSteps;
     this.postUniforms.uDitherStrength.value = preset.ditherStrength;
-    this.postUniforms.uApplyPsx.value = this.modeKey === 'modern_hd' ? 0.0 : 1.0;
+    this.postUniforms.uApplyPsx.value = isCinematic ? 0.0 : 1.0;
+    this.bloomExtractUniforms.uThreshold.value = isCinematic ? 0.86 : 1.12;
+    PSX_SHARED_UNIFORMS.uPsxMode.value = isCinematic ? 0.0 : 1.0;
     const activeJitter =
-      this.modeKey !== 'modern_hd' && this.jitterEnabled && !this.reducedMotion ? 1.0 : 0.0;
+      !isCinematic && this.jitterEnabled && !this.reducedMotion ? 1.0 : 0.0;
     PSX_SHARED_UNIFORMS.uPsxJitter.value = activeJitter;
+    if (this.renderer?.domElement) {
+      this.renderer.domElement.classList.toggle('is-ps1-mode', !isCinematic);
+    }
   }
 
   setMode(modeKey) {
-    if (!PSX_PRESETS[modeKey]) return;
-    this.modeKey = modeKey;
+    const resolved = modeKey === 'modern_hd' ? 'cinematic' : modeKey;
+    if (!PSX_PRESETS[resolved]) return;
+    this.modeKey = resolved;
     this._applyPreset();
     this.resize(this.width, this.height);
   }
@@ -523,7 +652,7 @@ export class PsxRenderPipeline {
   }
 
   getModeLabel() {
-    return (PSX_PRESETS[this.modeKey] || PSX_PRESETS.ps1_450p).label;
+    return (PSX_PRESETS[this.modeKey] || PSX_PRESETS.cinematic).label;
   }
 
   resize(width, height) {
@@ -531,20 +660,23 @@ export class PsxRenderPipeline {
     this.height = Math.max(1, height);
     this.postUniforms.uAspect.value = this.width / this.height;
     this.godRayUniforms.uAspect.value = this.width / this.height;
-    const preset = PSX_PRESETS[this.modeKey] || PSX_PRESETS.ps1_450p;
+    const preset = PSX_PRESETS[this.modeKey] || PSX_PRESETS.cinematic;
 
-    if (this.modeKey === 'modern_hd') {
+    if (this.modeKey === 'cinematic') {
       const isMobile =
         window.matchMedia('(pointer: coarse)').matches || this.width < 860;
-      const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.0 : 1.5);
+      const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.5);
       this.renderer.setPixelRatio(dpr);
       this.renderer.setSize(this.width, this.height);
 
       const hdW = Math.max(160, Math.round(this.width * dpr));
       const hdH = Math.max(90, Math.round(this.height * dpr));
       this.hdTarget.setSize(hdW, hdH);
-      const bw = Math.max(96, Math.round(hdW * 0.25));
-      const bh = Math.max(64, Math.round(hdH * 0.25));
+      this.postUniforms.uInvRes.value.set(1 / hdW, 1 / hdH);
+      this.postUniforms.uScreenRes.value.set(hdW, hdH);
+
+      const bw = Math.max(220, Math.min(480, Math.round(hdW * 0.33)));
+      const bh = Math.max(124, Math.min(270, Math.round(hdH * 0.33)));
       this.bloomTargetA.setSize(bw, bh);
       this.bloomTargetB.setSize(bw, bh);
       this.godRayTarget.setSize(bw, bh);
@@ -553,7 +685,7 @@ export class PsxRenderPipeline {
       this.bloomExtractUniforms.tDiffuse.value = this.hdTarget.texture;
       this.godRayUniforms.tDiffuse.value = this.hdTarget.texture;
       this.postUniforms.tDiffuse.value = this.hdTarget.texture;
-      PSX_SHARED_UNIFORMS.uPsxJitter.value = 0.0;
+      this._applyPreset();
       return;
     }
 
@@ -567,6 +699,8 @@ export class PsxRenderPipeline {
     this.lowHeight = lowH;
 
     this.psxTarget.setSize(lowW, lowH);
+    this.postUniforms.uInvRes.value.set(1 / lowW, 1 / lowH);
+    this.postUniforms.uScreenRes.value.set(lowW, lowH);
     const bw = Math.max(80, Math.round(lowW * 0.35));
     const bh = Math.max(60, Math.round(lowH * 0.35));
     this.bloomTargetA.setSize(bw, bh);
@@ -586,8 +720,9 @@ export class PsxRenderPipeline {
     this._applyPreset();
   }
 
-  render(scene, camera) {
-    const activeTarget = this.modeKey === 'modern_hd' ? this.hdTarget : this.psxTarget;
+  render(scene, camera, elapsed = 0) {
+    this.postUniforms.uTime.value = elapsed;
+    const activeTarget = this.modeKey === 'cinematic' ? this.hdTarget : this.psxTarget;
 
     this.renderer.setRenderTarget(activeTarget);
     this.renderer.clear();

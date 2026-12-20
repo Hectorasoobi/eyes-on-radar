@@ -102,9 +102,10 @@ function makeAnalogDialTexture(title, unit, isRect = false) {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
 }
@@ -235,10 +236,10 @@ export function createTentMapScene(scene, radarCanvas) {
   // Laid-Flat Tactical Parchment Map Sheet (snap: false for pixel-accurate UV raycast)
   const mapTexture = new THREE.CanvasTexture(radarCanvas);
   mapTexture.colorSpace = THREE.SRGBColorSpace;
-  mapTexture.minFilter = THREE.NearestFilter;
-  mapTexture.magFilter = THREE.NearestFilter;
-  mapTexture.generateMipmaps = false;
-  mapTexture.anisotropy = 1;
+  mapTexture.minFilter = THREE.LinearMipmapLinearFilter;
+  mapTexture.magFilter = THREE.LinearFilter;
+  mapTexture.generateMipmaps = true;
+  mapTexture.anisotropy = 8;
 
   const mapMat = applyPsxMaterial(
     new THREE.MeshStandardMaterial({

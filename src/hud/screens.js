@@ -483,11 +483,17 @@ export function renderRadarRoomScreen(
         <div class="wt-tent-banner">COMMAND TENT · TACTICAL MAP TABLE</div>
         ${renderModePill()}
 
-        <div class="wt-top-right">
+        <div class="wt-top-right" style="flex-wrap:nowrap">
           <div class="wt-pill">Free RP: <strong>${snap.freeRp}</strong></div>
-          <button class="wt-btn wt-btn--sm" id="btn-open-radar-rp" type="button">Radar Research</button>
+          <button class="wt-btn wt-btn--sm" id="btn-open-radar-rp" type="button">Radar RP</button>
+          <button class="wt-btn wt-btn--sm" id="btn-gfx-radar" type="button" title="Visual Mode: Cinematic / PS1 450p">
+            ${handlers.getGraphicsLabel ? handlers.getGraphicsLabel() : 'CINEMATIC'}
+          </button>
+          <button class="wt-btn wt-btn--sm" id="btn-music-radar" type="button" title="Lobby Music Volume (Beethoven Sym. 7, II)">
+            ${handlers.getMusicLevel ? (handlers.getMusicLevel() >= 0.9 ? '♫ 100%' : handlers.getMusicLevel() > 0 ? '♪ 50%' : '♪ OFF') : '♫ 100%'}
+          </button>
           <button class="wt-btn wt-btn--sm" id="btn-mute-radar" type="button">
-            ${handlers.isMuted() ? 'Sound: OFF' : 'Sound: ON'}
+            ${handlers.isMuted() ? 'Audio: OFF' : 'Audio: ON'}
           </button>
         </div>
       </header>
@@ -576,6 +582,8 @@ export function renderRadarRoomScreen(
   uiRoot.querySelector('#btn-open-radar-rp')?.addEventListener('click', () =>
     handlers.onToggleRpModal(true, 'radar')
   );
+  uiRoot.querySelector('#btn-gfx-radar')?.addEventListener('click', () => handlers.onCycleGraphics?.());
+  uiRoot.querySelector('#btn-music-radar')?.addEventListener('click', () => handlers.onCycleMusic?.());
   uiRoot.querySelector('#btn-mute-radar')?.addEventListener('click', () => handlers.onToggleMute());
   uiRoot.querySelector('#btn-scramble')?.addEventListener('click', () => {
     if (selected) handlers.onLaunchMission(selected);

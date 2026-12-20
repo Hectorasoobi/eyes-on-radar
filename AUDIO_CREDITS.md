@@ -117,3 +117,8 @@ All 4 elevation heightmaps are stitched `512×512` RGB Terrarium PNGs fetched vi
 |---|---|---|
 | `public/audio/sea_waves.mp3` | `Sounds/wave.wav` | Coastal surf loop in Hangar Lobby (weather-scaled) |
 | `public/audio/flyby_formation.mp3` | `Sounds/prop.wav` | Subtle Doppler formation flyby in Hangar Lobby |
+
+## Lobby Soundtrack (Public Domain Mark 1.0)
+| Output File (`public/audio/`) | Size | Duration | Source & Attribution | Usage |
+|---|---:|---:|---|---|
+| `lobby_beethoven7_allegretto.mp3` | 3.46 MB | 10:05 | **Ludwig van Beethoven — Symphony No. 7 in A Major, Op. 92: II. Allegretto** — Leopold Stokowski & The Philadelphia Orchestra (recorded April 1927, Victor 6670-74; transfer via Internet Archive [`BeethovenSymphonyNo.7_807`](https://archive.org/details/BeethovenSymphonyNo.7_807), **Public Domain Mark 1.0**) | Lazy-loaded Lobby / Hangar music (ducked to 40% in Radar Tent, fades out on mission launch) |

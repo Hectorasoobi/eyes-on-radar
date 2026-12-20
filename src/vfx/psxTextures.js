@@ -21,9 +21,16 @@ function makeCanvas(w, h) {
 
 function finalizeTexture(canvas, { repeat = true, isSprite = false } = {}) {
   const tex = new THREE.CanvasTexture(canvas);
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
+  if (isSprite) {
+    tex.minFilter = THREE.NearestFilter;
+    tex.magFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+  } else {
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = true;
+    tex.anisotropy = 4;
+  }
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = repeat && !isSprite ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
   tex.wrapT = repeat && !isSprite ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;

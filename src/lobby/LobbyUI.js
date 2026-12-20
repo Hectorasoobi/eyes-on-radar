@@ -384,8 +384,13 @@ export function renderLobbyScreen(
             <strong>${completedOrders}/${objectives.length}</strong>
           </button>
 
-          <button class="lobby-badge-btn" id="btn-gfx-mode" type="button" title="Cycle Retro Resolution">
-            ${handlers.getGraphicsLabel ? handlers.getGraphicsLabel() : 'PS1 450p'}
+          <button class="lobby-badge-btn" id="btn-gfx-mode" type="button" title="Visual Mode: Cinematic / PS1 450p">
+            ${handlers.getGraphicsLabel ? handlers.getGraphicsLabel() : 'CINEMATIC'}
+          </button>
+
+          <button class="lobby-icon-btn ${handlers.getMusicLevel && handlers.getMusicLevel() > 0 ? 'is-active' : ''}" id="btn-music-vol" type="button" title="Lobby Music: Beethoven Sym. 7, II. Allegretto (Click to cycle 100% / 50% / OFF)" aria-label="Toggle Lobby Music">
+            <span aria-hidden="true">${handlers.getMusicLevel ? (handlers.getMusicLevel() >= 0.9 ? '♫' : handlers.getMusicLevel() > 0 ? '♪' : '♪×') : '♫'}</span>
+            ${handlers.getMusicLevel && handlers.getMusicLevel() > 0 && handlers.getMusicLevel() < 0.9 ? '<span style="font-size:0.56rem">50%</span>' : ''}
           </button>
 
           <button class="lobby-icon-btn" id="btn-mute-hangar" type="button" title="${handlers.isMuted() ? 'Unmute Audio' : 'Mute Audio'}" aria-label="Toggle Audio">
@@ -485,6 +490,7 @@ export function renderLobbyScreen(
 
   uiRoot.querySelector('#btn-daily-orders')?.addEventListener('click', () => handlers.onToggleQuests());
   uiRoot.querySelector('#btn-gfx-mode')?.addEventListener('click', () => handlers.onCycleGraphics());
+  uiRoot.querySelector('#btn-music-vol')?.addEventListener('click', () => handlers.onCycleMusic?.());
   uiRoot.querySelector('#btn-mute-hangar')?.addEventListener('click', () => handlers.onToggleMute());
   uiRoot.querySelector('#btn-toggle-sidepanel')?.addEventListener('click', () =>
     handlers.onToggleMobilePanel()

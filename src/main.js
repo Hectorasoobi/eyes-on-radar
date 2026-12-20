@@ -142,17 +142,17 @@ let lastFlapsDown = false;
 
 function applyLobbyFogForWeather(w) {
   if (w === 'rainy') {
-    hangarFog.color.setHex(0x4b5c6e);
+    hangarFog.color.setHex(0x3d5166);
     hangarFog.density = 0.0046;
   } else if (w === 'foggy') {
-    hangarFog.color.setHex(0x9aa6b2);
-    hangarFog.density = 0.0068;
+    hangarFog.color.setHex(0xa6b8b0);
+    hangarFog.density = 0.0066;
   } else if (w === 'snowy') {
-    hangarFog.color.setHex(0xbac8d6);
-    hangarFog.density = 0.0038;
+    hangarFog.color.setHex(0xc4d4e2);
+    hangarFog.density = 0.0039;
   } else {
-    hangarFog.color.setHex(0xcfa88d);
-    hangarFog.density = 0.00105;
+    hangarFog.color.setHex(0xd87e52);
+    hangarFog.density = 0.0029;
   }
 }
 
@@ -435,6 +435,12 @@ canvas.addEventListener(
 // --- UI Handlers ---
 const sharedUiHandlers = {
   isMuted: () => sound.muted,
+  getMusicLevel: () => sound.getMusicLevel(),
+  onCycleMusic: () => {
+    sound.unlock();
+    sound.cycleMusicLevel();
+    refreshCurrentScreen();
+  },
   getGraphicsLabel: () => psxPipeline.getModeLabel(),
   onCycleGraphics: () => {
     sound.unlock();
@@ -507,6 +513,7 @@ const sharedUiHandlers = {
   onBackToHangar: () => {
     sound.unlock();
     enterHangar();
+sound.tryAutoplayMusic();
   },
   onToggleRadarPower: () => {
     sound.unlock();
@@ -587,6 +594,7 @@ function enterHangar() {
   rpModalOpen = false;
   input.setEnabled(false);
   sound.setLobbyIdle(progression.getSelectedAircraft().id);
+  sound.setMusicContext('lobby');
   missionManager.abort();
   trails.clear();
 
@@ -610,6 +618,7 @@ function enterRadarRoom() {
   rpModalTab = 'radar';
   input.setEnabled(false);
   sound.stopAllLoops();
+  sound.setMusicContext('tent');
 
   scene.fog = null;
   lobby.setVisible(false);
@@ -637,6 +646,7 @@ async function startGtaMissionLaunch(contact) {
   gameState = GAME_STATES.GTA_TRANSITION;
   rpModalOpen = false;
   input.setEnabled(false);
+  sound.setMusicContext('off');
 
   tentMap.setVisible(false);
   lobby.setVisible(false);
@@ -683,6 +693,7 @@ function enterCombat() {
   lastFlapsDown = playerAircraft.flapsDown;
   sound.setFlightMode(sortieAircraftId());
   sound.setWeatherAmbience(weather, 'combat');
+  sound.setMusicContext('off');
   missionManager.activateCombat();
   hud.update(0, {
     aircraft: playerAircraft,
@@ -724,6 +735,7 @@ function enterPause() {
           const c = missionManager.contact;
           if (c) startGtaMissionLaunch(c);
           else enterHangar();
+sound.tryAutoplayMusic();
         },
         onToggleInvertY: () => {
           input.invertY = !input.invertY;
@@ -756,6 +768,7 @@ function enterDebrief(summary) {
   gameState = GAME_STATES.DEBRIEF;
   input.setEnabled(false);
   sound.stopAllLoops();
+  sound.setMusicContext('off');
   cameraRig.setMode(summary.victory ? 'VICTORY_ORBIT' : 'CRASH_ORBIT');
 
   renderDebriefScreen(uiRoot, summary, {
@@ -763,6 +776,7 @@ function enterDebrief(summary) {
       const c = missionManager.contact;
       if (c) startGtaMissionLaunch(c);
       else enterHangar();
+sound.tryAutoplayMusic();
     },
     onGoRadar: () => {
       missionManager.abort();
@@ -770,6 +784,7 @@ function enterDebrief(summary) {
     },
     onGoHangar: () => {
       enterHangar();
+sound.tryAutoplayMusic();
     },
   });
 }
@@ -846,6 +861,7 @@ preloadAllTheaterHeightmaps((tid) => {
   hud.invalidateTheaterCache(tid);
 });
 enterHangar();
+sound.tryAutoplayMusic();
 
 // --- Main Loop ---
 const clock = new THREE.Clock();
@@ -988,7 +1004,7 @@ function animate() {
       modeAtt;
   }
   psxPipeline.setSunGlare(_sunNdc.x * 0.5 + 0.5, _sunNdc.y * 0.5 + 0.5, sunVis);
-  psxPipeline.render(scene, camera);
+  psxPipeline.render(scene, camera, elapsed);
 }
 
 animate();

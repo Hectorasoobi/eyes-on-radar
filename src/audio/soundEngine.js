@@ -9,6 +9,31 @@ import { Howl, Howler } from 'howler';
 
 const AUDIO_BASE = `${import.meta.env.BASE_URL}audio/`;
 
+export const MUSIC_TRACKS = {
+  beethoven_7_2: {
+    id: 'beethoven_7_2',
+    label: 'Beethoven — Sym. 7, II. Allegretto',
+    file: 'lobby_beethoven7_allegretto.mp3',
+    baseVol: 0.36,
+  },
+};
+
+const MUSIC_VOL_KEY = 'eor_music_vol';
+const MUSIC_LEVELS = [1.0, 0.5, 0.0];
+
+function loadSavedMusicLevel() {
+  try {
+    const raw = localStorage.getItem(MUSIC_VOL_KEY);
+    if (raw !== null) {
+      const val = Number(raw);
+      if (Number.isFinite(val) && val >= 0 && val <= 1) return val;
+    }
+  } catch {
+    // Ignore storage errors in private browsing
+  }
+  return 1.0;
+}
+
 export const AIRCRAFT_AUDIO_PROFILES = {
   bf109_g14: {
     engine: 'engine_db605.mp3',
@@ -183,6 +208,16 @@ export class SoundEngine {
     this.masterWired = false;
     this.gLocFilter = null;
 
+    // Modular lazy-loaded lobby soundtrack channel (supports future tracks like Kino radio)
+    this.activeMusicTrackId = 'beethoven_7_2';
+    this.musicHowls = new Map();
+    this.musicHowl = null;
+    this.musicSoundId = null;
+    this.musicContext = 'off'; // 'lobby' | 'tent' | 'off'
+    this.musicLevel = loadSavedMusicLevel();
+    this.musicPauseTimer = null;
+    this.pendingMusicFadeIn = false;
+
     // Preload core shared SFX immediately
     [
       'gun_mg.mp3',
@@ -285,6 +320,15 @@ export class SoundEngine {
         this.setWeatherAmbience(this.activeWeather, 'combat');
       }
     }
+
+    // Resume / fade in lobby soundtrack cleanly on first user gesture if autoplay was blocked
+    if (this.musicContext === 'lobby' || this.musicContext === 'tent') {
+      const isPlaying = this.musicHowl && this.musicSoundId !== null && this.musicHowl.playing(this.musicSoundId);
+      if (this.pendingMusicFadeIn || !isPlaying) {
+        this.pendingMusicFadeIn = false;
+        this._startOrFadeMusic(this.musicContext, 2500);
+      }
+    }
   }
 
   toggleMute() {
@@ -309,12 +353,13 @@ export class SoundEngine {
   _startEngineForLobby(aircraftId) {
     const profile = getProfile(aircraftId);
     const nextKey = profile.engine;
+    const lobbyIdleVol = profile.idleVol * 0.72;
 
     if (this.engineHowl && this.activeEngineKey === nextKey && this.engineSoundId !== null) {
       this.engineHowl.rate(profile.idleRate, this.engineSoundId);
-      this.engineHowl.fade(this.engineHowl.volume(this.engineSoundId) ?? 0, profile.idleVol, 350, this.engineSoundId);
+      this.engineHowl.fade(this.engineHowl.volume(this.engineSoundId) ?? 0, lobbyIdleVol, 350, this.engineSoundId);
       this.smoothRate = profile.idleRate;
-      this.smoothEngineVol = profile.idleVol;
+      this.smoothEngineVol = lobbyIdleVol;
       return;
     }
 
@@ -326,13 +371,13 @@ export class SoundEngine {
     const sid = howl.play();
     howl.rate(profile.idleRate, sid);
     howl.volume(0, sid);
-    howl.fade(0, profile.idleVol, 420, sid);
+    howl.fade(0, lobbyIdleVol, 420, sid);
 
     this.activeEngineKey = nextKey;
     this.engineHowl = howl;
     this.engineSoundId = sid;
     this.smoothRate = profile.idleRate;
-    this.smoothEngineVol = profile.idleVol;
+    this.smoothEngineVol = lobbyIdleVol;
   }
 
   _stopAuxFlightLoops() {
@@ -518,6 +563,162 @@ export class SoundEngine {
     }
     this._stopAuxFlightLoops();
     this._stopWeatherAmbience();
+  }
+
+  // --- Modular Lazy-Loaded Lobby Soundtrack Channel ---
+  _getMusicHowl(trackId) {
+    const spec = MUSIC_TRACKS[trackId] || MUSIC_TRACKS.beethoven_7_2;
+    if (this.musicHowls.has(spec.id)) return this.musicHowls.get(spec.id);
+
+    const howl = new Howl({
+      src: [`${AUDIO_BASE}${spec.file}`],
+      html5: true,
+      loop: true,
+      preload: false,
+      volume: 0,
+      onloaderror: () => {
+        this.pendingMusicFadeIn = false;
+      },
+      onplayerror: () => {
+        this.pendingMusicFadeIn = true;
+      },
+    });
+    this.musicHowls.set(spec.id, howl);
+    return howl;
+  }
+
+  _targetMusicVolume(context) {
+    const spec = MUSIC_TRACKS[this.activeMusicTrackId] || MUSIC_TRACKS.beethoven_7_2;
+    if (context === 'off') return 0;
+    const duck = context === 'tent' ? 0.4 : 1.0;
+    return spec.baseVol * this.musicLevel * duck;
+  }
+
+  _clearMusicPauseTimer() {
+    if (this.musicPauseTimer !== null) {
+      clearTimeout(this.musicPauseTimer);
+      this.musicPauseTimer = null;
+    }
+  }
+
+  _startOrFadeMusic(context, fadeMs = 750) {
+    this._clearMusicPauseTimer();
+    const targetVol = this._targetMusicVolume(context);
+    if (targetVol <= 0.0001 && context !== 'off') {
+      if (this.musicHowl && this.musicSoundId !== null) {
+        const cur = this.musicHowl.volume(this.musicSoundId) ?? 0;
+        this.musicHowl.fade(cur, 0, Math.min(fadeMs, 350), this.musicSoundId);
+      }
+      return;
+    }
+
+    if (!this.musicHowl) {
+      this.musicHowl = this._getMusicHowl(this.activeMusicTrackId);
+    }
+    const howl = this.musicHowl;
+    if (howl.state() === 'unloaded') {
+      howl.load();
+    }
+
+    if (this.musicSoundId === null || !howl.playing(this.musicSoundId)) {
+      const sid = this.musicSoundId !== null ? howl.play(this.musicSoundId) : howl.play();
+      this.musicSoundId = sid;
+      howl.volume(0, sid);
+      howl.fade(0, targetVol, fadeMs, sid);
+    } else {
+      const cur = howl.volume(this.musicSoundId) ?? 0;
+      howl.fade(cur, targetVol, fadeMs, this.musicSoundId);
+    }
+  }
+
+  tryAutoplayMusic() {
+    this.musicContext = 'lobby';
+    if (this.musicLevel <= 0.0001) return;
+    if (!this.unlocked) {
+      this.pendingMusicFadeIn = true;
+      return;
+    }
+    this._startOrFadeMusic('lobby', 2500);
+  }
+
+  setMusicContext(context = 'lobby') {
+    const prev = this.musicContext;
+    this.musicContext = context;
+
+    if (context === 'off') {
+      this.pendingMusicFadeIn = false;
+      this._clearMusicPauseTimer();
+      if (this.musicHowl && this.musicSoundId !== null) {
+        const h = this.musicHowl;
+        const sid = this.musicSoundId;
+        const cur = h.volume(sid) ?? 0;
+        h.fade(cur, 0, 1400, sid);
+        this.musicPauseTimer = setTimeout(() => {
+          this.musicPauseTimer = null;
+          if (this.musicContext === 'off') {
+            try {
+              h.pause(sid);
+            } catch {
+              // Ignore paused/stopped track
+            }
+          }
+        }, 1450);
+      }
+      return;
+    }
+
+    if (!this.unlocked) {
+      this.pendingMusicFadeIn = true;
+      return;
+    }
+
+    const fadeMs = prev === 'off' ? 1800 : 750;
+    this._startOrFadeMusic(context, fadeMs);
+  }
+
+  setMusicTrack(trackId) {
+    if (!MUSIC_TRACKS[trackId] || trackId === this.activeMusicTrackId) return;
+    this._clearMusicPauseTimer();
+    const prevHowl = this.musicHowl;
+    const prevSid = this.musicSoundId;
+    if (prevHowl && prevSid !== null) {
+      const cur = prevHowl.volume(prevSid) ?? 0;
+      prevHowl.fade(cur, 0, 900, prevSid);
+      setTimeout(() => {
+        try {
+          prevHowl.stop(prevSid);
+        } catch {
+          // Ignore already stopped id
+        }
+      }, 940);
+    }
+    this.activeMusicTrackId = trackId;
+    this.musicHowl = this._getMusicHowl(trackId);
+    this.musicSoundId = null;
+    if (this.musicContext !== 'off' && this.unlocked) {
+      this._startOrFadeMusic(this.musicContext, 1200);
+    } else if (this.musicContext !== 'off') {
+      this.pendingMusicFadeIn = true;
+    }
+  }
+
+  getMusicLevel() {
+    return this.musicLevel;
+  }
+
+  cycleMusicLevel() {
+    const idx = MUSIC_LEVELS.findIndex((lv) => Math.abs(lv - this.musicLevel) < 0.05);
+    const next = MUSIC_LEVELS[(idx + 1) % MUSIC_LEVELS.length];
+    this.musicLevel = next;
+    try {
+      localStorage.setItem(MUSIC_VOL_KEY, String(next));
+    } catch {
+      // Ignore storage error
+    }
+    if (this.musicContext !== 'off' && this.unlocked) {
+      this._startOrFadeMusic(this.musicContext, 300);
+    }
+    return this.musicLevel;
   }
 
   // Exponentially smoothed pitch/volume modulation every frame during combat

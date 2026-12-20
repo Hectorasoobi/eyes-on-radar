@@ -731,9 +731,10 @@ export function loadLobbyAlphaTexture(filename, fallbackTex = null) {
     (loaded) => {
       loaded.wrapS = THREE.ClampToEdgeWrapping;
       loaded.wrapT = THREE.ClampToEdgeWrapping;
-      loaded.minFilter = THREE.NearestFilter;
-      loaded.magFilter = THREE.NearestFilter;
-      loaded.generateMipmaps = false;
+      loaded.minFilter = THREE.LinearMipmapLinearFilter;
+      loaded.magFilter = THREE.LinearFilter;
+      loaded.generateMipmaps = true;
+      loaded.anisotropy = 8;
       loaded.colorSpace = THREE.SRGBColorSpace;
       loaded.needsUpdate = true;
     },
@@ -747,9 +748,10 @@ export function loadLobbyAlphaTexture(filename, fallbackTex = null) {
   );
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = 8;
   tex.colorSpace = THREE.SRGBColorSpace;
   lobbyTexCache.set(key, tex);
   return tex;
@@ -765,9 +767,10 @@ export function loadLobbyTexture(filename, repeatX = 1, repeatY = 1, fallbackTex
       loaded.wrapS = THREE.RepeatWrapping;
       loaded.wrapT = THREE.RepeatWrapping;
       loaded.repeat.set(repeatX, repeatY);
-      loaded.minFilter = THREE.NearestFilter;
-      loaded.magFilter = THREE.NearestFilter;
-      loaded.generateMipmaps = false;
+      loaded.minFilter = THREE.LinearMipmapLinearFilter;
+      loaded.magFilter = THREE.LinearFilter;
+      loaded.generateMipmaps = true;
+      loaded.anisotropy = 8;
       loaded.colorSpace = THREE.SRGBColorSpace;
       loaded.needsUpdate = true;
     },
@@ -782,9 +785,10 @@ export function loadLobbyTexture(filename, repeatX = 1, repeatY = 1, fallbackTex
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = 8;
   tex.colorSpace = THREE.SRGBColorSpace;
   lobbyTexCache.set(key, tex);
   return tex;
@@ -795,7 +799,6 @@ function enhanceLobbyMaterials(root, category) {
   const isShip = category === 'ship';
   const isBuilding = category === 'building';
   const isFence = category === 'fence';
-  const maxTexDim = isBuilding || isShip ? 256 : 128;
 
   root.traverse((obj) => {
     if (!obj.isMesh || !obj.material) return;
@@ -807,21 +810,26 @@ function enhanceLobbyMaterials(root, category) {
     for (const mat of mats) {
       if (!mat) continue;
       if (mat.map && mat.map.image) {
-        mat.map = pixelateExistingTexture(mat.map, maxTexDim);
         mat.map.wrapS = THREE.RepeatWrapping;
         mat.map.wrapT = THREE.RepeatWrapping;
+        mat.map.generateMipmaps = true;
+        mat.map.minFilter = THREE.LinearMipmapLinearFilter;
+        mat.map.magFilter = THREE.LinearFilter;
+        mat.map.anisotropy = 8;
+        mat.map.colorSpace = THREE.SRGBColorSpace;
+        mat.map.needsUpdate = true;
       }
       if (mat.isMeshStandardMaterial) {
-        mat.envMapIntensity = isShip ? 0.9 : 0.85;
+        mat.envMapIntensity = isShip ? 0.95 : 0.85;
         mat.normalMap = null;
         mat.roughnessMap = null;
         mat.metalnessMap = null;
-        mat.roughness = isShip ? 0.72 : 0.88;
-        mat.metalness = isShip ? 0.22 : 0.08;
-        // Guard untextured bright colors so nothing blows out white/pink under bloom
+        mat.roughness = isShip ? 0.68 : 0.88;
+        mat.metalness = isShip ? 0.24 : 0.08;
+        // Clamp bright untextured colors so nothing looks plastic or blows out under bloom
         if (!mat.map && mat.color) {
           const mx = Math.max(mat.color.r, mat.color.g, mat.color.b);
-          if (mx > 0.78) mat.color.multiplyScalar(0.78 / mx);
+          if (mx > 0.72) mat.color.multiplyScalar(0.72 / mx);
         }
         if (isBuilding || isFence || isShip) {
           mat.side = THREE.DoubleSide;

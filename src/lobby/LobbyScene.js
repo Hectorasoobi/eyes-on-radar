@@ -73,8 +73,28 @@ function makeOilStainTexture() {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
   const tex = new THREE.CanvasTexture(c);
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeContactShadowTexture() {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
+  g.addColorStop(0, 'rgba(6, 10, 14, 0.62)');
+  g.addColorStop(0.42, 'rgba(8, 12, 18, 0.34)');
+  g.addColorStop(0.75, 'rgba(10, 14, 20, 0.10)');
+  g.addColorStop(1, 'rgba(10, 14, 20, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   return tex;
 }
@@ -162,8 +182,8 @@ function makeSoftParticleTexture() {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
   const tex = new THREE.CanvasTexture(c);
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   return tex;
 }
 
@@ -516,7 +536,18 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
   const tex = getPsxTextures();
   const glowTex = makeGlowSpriteTexture();
   const softParticleTex = makeSoftParticleTexture();
+  const contactShadowTex = makeContactShadowTexture();
   const wakeTex = makeWakeTexture();
+
+  const contactShadowMat = new THREE.MeshBasicMaterial({
+    map: contactShadowTex,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -5,
+  });
 
   // FlightGear FGData Ground, Pad, Runway & Alpha Tree Textures (graceful procedural fallback)
   const fgApronTex = loadLobbyTexture('fg_apron_concrete.jpg', 9, 8, tex.concreteApron);
@@ -707,11 +738,27 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
   const chocksGroup = new THREE.Group();
   aircraftAnchor.add(chocksGroup);
 
+  const heroContactShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    contactShadowMat
+  );
+  heroContactShadow.rotation.x = -Math.PI / 2;
+  heroContactShadow.position.set(0, STEEL_PAD_TOP_Y + 0.004, 0);
+  aircraftAnchor.add(heroContactShadow);
+
   // Secondary aircraft parked INSIDE the back-left open FlightGear hangar!
   const secondaryAnchor = new THREE.Group();
   secondaryAnchor.position.set(OPEN_HANGAR_POS.x, 0, OPEN_HANGAR_POS.z);
   secondaryAnchor.rotation.y = SECONDARY_YAW;
   root.add(secondaryAnchor);
+
+  const secondaryContactShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(11.5, 9.5),
+    contactShadowMat
+  );
+  secondaryContactShadow.rotation.x = -Math.PI / 2;
+  secondaryContactShadow.position.set(0, APRON_TOP_Y + 0.004, 0);
+  secondaryAnchor.add(secondaryContactShadow);
 
   let activeAircraftId = null;
   let activeMesh = null;
@@ -755,6 +802,13 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
 
     heroEngineNoseZ = box.min.z + size.z * 0.18;
     heroEngineNoseY = box.min.y + size.y * 0.48;
+
+    heroContactShadow.position.set(center.x, STEEL_PAD_TOP_Y + 0.004, center.z);
+    heroContactShadow.scale.set(
+      Math.max(5.5, size.x * 1.15),
+      Math.max(5.0, size.z * 1.22),
+      1
+    );
 
     const wingY = box.min.y + size.y * 0.45;
     const tipZ = center.z - size.z * 0.04;
@@ -954,9 +1008,18 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
 
   const liveRadarTex = new THREE.CanvasTexture(radarCanvas);
   liveRadarTex.colorSpace = THREE.SRGBColorSpace;
-  liveRadarTex.minFilter = THREE.NearestFilter;
-  liveRadarTex.magFilter = THREE.NearestFilter;
-  liveRadarTex.generateMipmaps = false;
+  liveRadarTex.minFilter = THREE.LinearMipmapLinearFilter;
+  liveRadarTex.magFilter = THREE.LinearFilter;
+  liveRadarTex.generateMipmaps = true;
+  liveRadarTex.anisotropy = 4;
+
+  const tentContactShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(13.5, 13.5),
+    contactShadowMat
+  );
+  tentContactShadow.rotation.x = -Math.PI / 2;
+  tentContactShadow.position.set(0, 0.075, 0.6);
+  tentAnchor.add(tentContactShadow);
 
   const mapTableGroup = new THREE.Group();
   mapTableGroup.position.set(0, 0, 4.1);
@@ -1035,6 +1098,14 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
   towerAnchor.position.set(31.5, 0.08, -26.5);
   towerAnchor.rotation.y = -0.52;
   root.add(towerAnchor);
+
+  const towerContactShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(13.0, 13.0),
+    contactShadowMat
+  );
+  towerContactShadow.rotation.x = -Math.PI / 2;
+  towerContactShadow.position.set(0, 0.19, 0);
+  towerAnchor.add(towerContactShadow);
 
   const atcBeaconMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color(1.0, 0.16, 0.1).multiplyScalar(2.8),
@@ -1282,10 +1353,10 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     dustGeo,
     new THREE.PointsMaterial({
       map: softParticleTex,
-      color: 0xffddb0,
-      size: 0.28,
+      color: 0xffd6a6,
+      size: 0.18,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.32,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     })
@@ -1881,65 +1952,69 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     warmLight.intensity = (isTentHovered ? 22 : 15) * lampBoost;
 
     if (currentWeather === 'rainy') {
-      apronMat.color.setHex(0x4b4e4e);
-      apronMat.roughness = 0.1;
-      apronMat.metalness = 0.26;
-      apronMat.envMapIntensity = 2.0;
-      steelPadMat.color.setHex(0x3a3e40);
-      steelPadMat.roughness = 0.14;
-      steelPadMat.metalness = 0.22;
-      steelPadMat.envMapIntensity = 1.6;
-      runwayMat.color.setHex(0x2c3239);
-      runwayMat.roughness = 0.1;
+      apronMat.color.setHex(0x464d52);
+      apronMat.roughness = 0.09;
+      apronMat.metalness = 0.28;
+      apronMat.envMapIntensity = 2.3;
+      steelPadMat.color.setHex(0x3a4046);
+      steelPadMat.roughness = 0.12;
+      steelPadMat.metalness = 0.24;
+      steelPadMat.envMapIntensity = 2.0;
+      runwayMat.color.setHex(0x283038);
+      runwayMat.roughness = 0.08;
       runwayMat.metalness = 0.36;
       runwayMat.envMapIntensity = 2.6;
-      headland.headlandMat.color.setHex(0x707870);
-      islands.islandMat.color.setHex(0x354035);
+      headland.headlandMat.color.setHex(0x62706c);
+      islands.islandMat.color.setHex(0x2f3b3a);
+      contactShadowMat.opacity = 0.54;
     } else if (currentWeather === 'foggy') {
-      apronMat.color.setHex(0x7b7d79);
+      apronMat.color.setHex(0x7c847e);
       apronMat.roughness = 0.88;
       apronMat.metalness = 0.04;
       apronMat.envMapIntensity = 0.65;
-      steelPadMat.color.setHex(0x6c6d6a);
+      steelPadMat.color.setHex(0x707772);
       steelPadMat.roughness = 0.88;
       steelPadMat.metalness = 0.04;
       steelPadMat.envMapIntensity = 0.6;
-      runwayMat.color.setHex(0x4e545b);
+      runwayMat.color.setHex(0x4c5656);
       runwayMat.roughness = 0.86;
       runwayMat.metalness = 0.06;
       runwayMat.envMapIntensity = 0.85;
-      headland.headlandMat.color.setHex(0x889088);
-      islands.islandMat.color.setHex(0x525d56);
+      headland.headlandMat.color.setHex(0x889992);
+      islands.islandMat.color.setHex(0x52645f);
+      contactShadowMat.opacity = 0.48;
     } else if (currentWeather === 'snowy') {
-      apronMat.color.setHex(0xc2c8ce);
-      apronMat.roughness = 0.68;
+      apronMat.color.setHex(0xc8d2dc);
+      apronMat.roughness = 0.66;
       apronMat.metalness = 0.04;
-      apronMat.envMapIntensity = 0.9;
-      steelPadMat.color.setHex(0xaeb4ba);
-      steelPadMat.roughness = 0.72;
+      apronMat.envMapIntensity = 0.92;
+      steelPadMat.color.setHex(0xb4bec8);
+      steelPadMat.roughness = 0.7;
       steelPadMat.metalness = 0.04;
       steelPadMat.envMapIntensity = 0.85;
-      runwayMat.color.setHex(0x909ba6);
-      runwayMat.roughness = 0.6;
+      runwayMat.color.setHex(0x909ea9);
+      runwayMat.roughness = 0.58;
       runwayMat.metalness = 0.06;
-      runwayMat.envMapIntensity = 1.2;
-      headland.headlandMat.color.setHex(0xdce6f0);
-      islands.islandMat.color.setHex(0xb4c4d4);
+      runwayMat.envMapIntensity = 1.25;
+      headland.headlandMat.color.setHex(0xe0e8f2);
+      islands.islandMat.color.setHex(0xb6c6d6);
+      contactShadowMat.opacity = 0.6;
     } else {
-      apronMat.color.setHex(0x8d8b84);
-      apronMat.roughness = 0.92;
-      apronMat.metalness = 0.03;
-      apronMat.envMapIntensity = 0.6;
-      steelPadMat.color.setHex(0x9c988e);
-      steelPadMat.roughness = 0.92;
+      apronMat.color.setHex(0x8a867f);
+      apronMat.roughness = 0.9;
+      apronMat.metalness = 0.04;
+      apronMat.envMapIntensity = 0.68;
+      steelPadMat.color.setHex(0x969188);
+      steelPadMat.roughness = 0.9;
       steelPadMat.metalness = 0.04;
-      steelPadMat.envMapIntensity = 0.55;
-      runwayMat.color.setHex(0x52575e);
-      runwayMat.roughness = 0.9;
-      runwayMat.metalness = 0.05;
+      steelPadMat.envMapIntensity = 0.62;
+      runwayMat.color.setHex(0x4e5258);
+      runwayMat.roughness = 0.88;
+      runwayMat.metalness = 0.06;
       runwayMat.envMapIntensity = 1.0;
-      headland.headlandMat.color.setHex(0xffffff);
-      islands.islandMat.color.setHex(0x52614d);
+      headland.headlandMat.color.setHex(0xe8dfd4);
+      islands.islandMat.color.setHex(0x49534b);
+      contactShadowMat.opacity = 0.74;
     }
   }
 

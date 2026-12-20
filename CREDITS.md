@@ -36,6 +36,7 @@
 - **Howler.js** (`howler` ^2.2.4) — **MIT Licence**
 - **Google Fonts** (`Barlow Condensed`, `Inter`, `JetBrains Mono`, `Silkscreen`) — **SIL Open Font License 1.1**
 - **Custom Artwork (`public/images/`)**: `hangar-poster.jpg`, `share-card.jpg`, `squadron-emblem.jpg`, `victory-medal.jpg` (custom AI/project-generated artwork created specifically for EYES ON RADAR).
+- **Lobby Classical Soundtrack (`public/audio/lobby_beethoven7_allegretto.mp3`)**: Ludwig van Beethoven, *Symphony No. 7 in A Major, Op. 92: II. Allegretto* — Leopold Stokowski & The Philadelphia Orchestra (1927, Internet Archive `BeethovenSymphonyNo.7_807`, **Public Domain Mark 1.0**; see `AUDIO_CREDITS.md`).
 
 ## Multi-Nation Aircraft (FlightGear FGAddon — GNU GPL v2+)
 Converted from AC3D (`.ac`) via `scripts/harvest-nations.mjs` (source: https://svn.code.sf.net/p/flightgear/fgaddon/trunk/Aircraft/). Textures downscaled to 256px.
