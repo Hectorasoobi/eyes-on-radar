@@ -28,6 +28,10 @@ export class CameraRig {
     this.hangarYaw = 0.38;
     this.hangarPitch = 0.19;
     this.hangarDist = 14.2;
+    this.hangarMinDist = 7.4;
+    this.hangarMaxDist = 24.0;
+    this.hangarBaseDist = 14.2;
+    this.hangarBaseLookY = 1.5;
     this.hangarTarget = new THREE.Vector3(0, 1.5, -1.5);
 
     this.targetHangarYaw = 0.38;
@@ -79,7 +83,9 @@ export class CameraRig {
     this.dirShakeY = 0;
     this.currentLook = new THREE.Vector3();
     this.camRollLag = 0;
-    this.flightView = 'CHASE'; // 'CHASE' | 'GUNSIGHT'
+    this.flightView = 'CHASE'; // 'CHASE' | 'COCKPIT' | 'BOMB_SIGHT'
+    this.headSwayX = 0;
+    this.headSwayY = 0;
     this.freeLookYaw = 0;
     this.freeLookPitch = 0;
     this.victoryAngle = 0;
@@ -110,22 +116,52 @@ export class CameraRig {
     this.dirShakeY = THREE.MathUtils.clamp(this.dirShakeY + dirY * amount * 1.4, -1.6, 1.6);
   }
 
-  cycleFlightView() {
-    this.flightView = this.flightView === 'CHASE' ? 'GUNSIGHT' : 'CHASE';
+  cycleFlightView(aircraft = null) {
+    const hasBombSight =
+      aircraft && (aircraft.roleClass === 'bomber' || aircraft.roleClass === 'patrol');
+    if (this.flightView === 'CHASE') {
+      this.flightView = 'COCKPIT';
+    } else if (this.flightView === 'COCKPIT' && hasBombSight) {
+      this.flightView = 'BOMB_SIGHT';
+    } else {
+      this.flightView = 'CHASE';
+    }
     this.freeLookYaw = 0;
     this.freeLookPitch = 0;
+    aircraft?.setViewMode?.(this.flightView);
     return this.flightView;
   }
 
-  resetFlightView() {
+  resetFlightView(aircraft = null) {
     this.flightView = 'CHASE';
     this.freeLookYaw = 0;
     this.freeLookPitch = 0;
+    this.headSwayX = 0;
+    this.headSwayY = 0;
     this.dirShakeX = 0;
     this.dirShakeY = 0;
+    aircraft?.setViewMode?.('CHASE');
     if (Math.abs(this.camera.near - 0.8) > 0.01) {
       this.camera.near = 0.8;
       this.camera.updateProjectionMatrix();
+    }
+  }
+
+  setHangarCraftMetrics(span = 12, length = 9.5, height = 3.5) {
+    const maxDim = Math.max(span, length * 1.15);
+    const sizeScale = Math.max(1.0, maxDim / 12.2);
+    this.hangarBaseDist = THREE.MathUtils.clamp(14.2 * Math.pow(sizeScale, 0.86), 14.2, 34.0);
+    this.hangarMinDist = Math.max(7.4, this.hangarBaseDist * 0.52);
+    this.hangarMaxDist = Math.max(24.0, this.hangarBaseDist * 1.85);
+    this.hangarBaseLookY = THREE.MathUtils.clamp(1.25 + height * 0.16, 1.5, 4.0);
+    if (this.lobbyTab === 'HANGAR') {
+      this.targetHangarDist = this.hangarBaseDist;
+      this.targetHangarLook.set(0, this.hangarBaseLookY, -1.5);
+      this.lerpingPreset = true;
+    } else if (this.lobbyTab === 'CUSTOMIZE') {
+      this.targetHangarDist = Math.max(9.6, this.hangarBaseDist * 0.72);
+      this.targetHangarLook.set(0.2, this.hangarBaseLookY, -0.2);
+      this.lerpingPreset = true;
     }
   }
 
@@ -147,7 +183,11 @@ export class CameraRig {
     if (this.lobbyTab === 'RADAR_OPS' || this.lobbyTab === 'SCRAMBLE') return;
     this.lerpingPreset = false;
     this.idleSinceInput = 0;
-    this.hangarDist = THREE.MathUtils.clamp(this.hangarDist + deltaY * 0.008, 7.4, 23.0);
+    this.hangarDist = THREE.MathUtils.clamp(
+      this.hangarDist + deltaY * 0.012,
+      this.hangarMinDist || 7.4,
+      this.hangarMaxDist || 24.0
+    );
   }
 
   setLobbyTab(tab, tentPose = null) {
@@ -161,8 +201,8 @@ export class CameraRig {
     if (tab === 'CUSTOMIZE') {
       this.targetHangarYaw = 0.68;
       this.targetHangarPitch = 0.17;
-      this.targetHangarDist = 9.6;
-      this.targetHangarLook.set(0.2, 1.55, -0.2);
+      this.targetHangarDist = Math.max(9.6, (this.hangarBaseDist || 14.2) * 0.72);
+      this.targetHangarLook.set(0.2, this.hangarBaseLookY || 1.55, -0.2);
       this.targetLobbyFov = 42;
       this.lerpingPreset = true;
       this.idleSinceInput = 0;
@@ -174,8 +214,8 @@ export class CameraRig {
       this.lobbyTab = 'HANGAR';
       this.targetHangarYaw = 0.38;
       this.targetHangarPitch = 0.19;
-      this.targetHangarDist = 14.2;
-      this.targetHangarLook.set(0, 1.5, -1.5);
+      this.targetHangarDist = this.hangarBaseDist || 14.2;
+      this.targetHangarLook.set(0, this.hangarBaseLookY || 1.5, -1.5);
       this.targetLobbyFov = 46;
       this.lerpingPreset = true;
       this.idleSinceInput = 1.5;
@@ -410,7 +450,7 @@ export class CameraRig {
 
       // [C] Free Look around aircraft (without altering flight heading) & smooth snap-back on release
       if (freeLookActive) {
-        const yawLimit = this.flightView === 'GUNSIGHT' ? 1.95 : 2.85;
+        const yawLimit = this.flightView === 'COCKPIT' ? 2.0 : 2.85;
         this.freeLookYaw = THREE.MathUtils.clamp(
           this.freeLookYaw - freeLookDeltaX * 0.0055,
           -yawLimit,
@@ -418,8 +458,8 @@ export class CameraRig {
         );
         this.freeLookPitch = THREE.MathUtils.clamp(
           this.freeLookPitch - freeLookDeltaY * 0.0045,
-          -0.55,
-          0.95
+          this.flightView === 'COCKPIT' ? -0.6 : -0.55,
+          this.flightView === 'COCKPIT' ? 0.96 : 0.95
         );
       } else {
         const snapK = Math.exp(-dt * 8.5);
@@ -438,14 +478,22 @@ export class CameraRig {
           ? Math.sin(elapsed * 44) * 0.024 * Math.min(1, aircraft.iasKmh / 140) * wheelWeight
           : 0;
 
-      // 1. 1st-Person Nose / 1940s Reflector Gunsight View ([V] toggle)
-      if (this.flightView === 'GUNSIGHT') {
-        const targetFov = aircraft.isBoosting ? 54 : 49 + speedFrac * 3;
-        if (Math.abs(this.camera.fov - targetFov) > 0.05 || Math.abs(this.camera.near - 0.35) > 0.01) {
+      // 1. 1st-Person 3D Cockpit View ([V] cycle)
+      if (this.flightView === 'COCKPIT' || this.flightView === 'GUNSIGHT') {
+        const targetFov = aircraft.isBoosting ? 60 : 56 + speedFrac * 2.5;
+        if (Math.abs(this.camera.fov - targetFov) > 0.05 || Math.abs(this.camera.near - 0.08) > 0.005) {
           this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 6.0));
-          this.camera.near = 0.35;
+          this.camera.near = 0.08;
           this.camera.updateProjectionMatrix();
         }
+
+        // Subtle engine RPM vibration + G-force / roll head sway
+        const thr = aircraft.actualThrottle || 0;
+        const rpmVib = this.reducedMotion ? 0 : (0.003 + thr * 0.008) * Math.sin(elapsed * (32 + thr * 46));
+        const targetSwayX = this.reducedMotion ? 0 : THREE.MathUtils.clamp(-aircraft.rollVel * 0.035, -0.06, 0.06);
+        const targetSwayY = this.reducedMotion ? 0 : THREE.MathUtils.clamp(-((aircraft.loadG || 1) - 1) * 0.018, -0.08, 0.05);
+        this.headSwayX = THREE.MathUtils.lerp(this.headSwayX, targetSwayX, Math.min(1, dt * 7.5));
+        this.headSwayY = THREE.MathUtils.lerp(this.headSwayY, targetSwayY, Math.min(1, dt * 7.5));
 
         this._qBank.setFromAxisAngle(FWD_AXIS, aircraft.bank);
         this._qFull.copy(pQuat).multiply(this._qBank);
@@ -454,18 +502,21 @@ export class CameraRig {
           this._qFull.multiply(this._qTail);
         }
 
-        this._offset.copy(aircraft.cockpitCamLocal).applyQuaternion(this._qFull);
+        this._offset
+          .copy(aircraft.cockpitCamLocal)
+          .add(this._sampleVec.set(this.headSwayX, this.headSwayY + rpmVib, 0))
+          .applyQuaternion(this._qFull);
         this.camera.position.copy(pPos).add(this._offset);
         this.camera.position.y += rwyVib * 0.55;
 
         if (this.shakeTrauma > 0.001 || Math.abs(this.dirShakeX) > 0.002) {
-          const shake = this.shakeTrauma * this.shakeTrauma * 0.28;
-          this.camera.position.x += Math.sin(elapsed * 57) * shake + this.dirShakeX * 0.14;
-          this.camera.position.y += Math.cos(elapsed * 63) * shake + this.dirShakeY * 0.14;
+          const shake = this.shakeTrauma * this.shakeTrauma * 0.22;
+          this.camera.position.x += Math.sin(elapsed * 57) * shake + this.dirShakeX * 0.1;
+          this.camera.position.y += Math.cos(elapsed * 63) * shake + this.dirShakeY * 0.1;
           this.shakeTrauma = Math.max(0, this.shakeTrauma - dt * 1.9);
         }
 
-        const camFloor = Math.max(0, getTerrainHeight(this.camera.position.x, this.camera.position.z)) + 1.4;
+        const camFloor = Math.max(0, getTerrainHeight(this.camera.position.x, this.camera.position.z)) + 1.2;
         if (this.camera.position.y < camFloor) {
           this.camera.position.y = camFloor;
         }
@@ -479,7 +530,24 @@ export class CameraRig {
         return;
       }
 
-      // 2. Default 3rd-Person Chase Camera (bold closer War Thunder silhouette)
+      // 1b. Optical Bomb Sight / Glazed Nose View (Bombers & Maritime Patrol)
+      if (this.flightView === 'BOMB_SIGHT') {
+        if (Math.abs(this.camera.fov - 42) > 0.05 || Math.abs(this.camera.near - 0.35) > 0.01) {
+          this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 42, Math.min(1, dt * 6));
+          this.camera.near = 0.35;
+          this.camera.updateProjectionMatrix();
+        }
+        this._offset.copy(aircraft.bombCamLocal).applyQuaternion(pQuat);
+        this.camera.position.copy(pPos).add(this._offset);
+        const bombFloor = Math.max(0, getTerrainHeight(this.camera.position.x, this.camera.position.z)) + 1.5;
+        if (this.camera.position.y < bombFloor) this.camera.position.y = bombFloor;
+        this.camera.quaternion.copy(pQuat);
+        this._qFreePitch.setFromAxisAngle(RIGHT_AXIS, -0.44); // ~-25 deg downward toward CCIP
+        this.camera.quaternion.multiply(this._qFreePitch);
+        return;
+      }
+
+      // 2. Default 3rd-Person Chase Camera (scales smoothly for colossal 25-35m bombers & flying boats!)
       if (Math.abs(this.camera.near - 0.8) > 0.01) {
         this.camera.near = 0.8;
         this.camera.updateProjectionMatrix();
@@ -490,9 +558,10 @@ export class CameraRig {
         this.camera.updateProjectionMatrix();
       }
 
+      const sizeMult = THREE.MathUtils.clamp((aircraft.wingSpanHalf * 2) / 12.2, 1.0, 2.75);
       this.camRollLag = THREE.MathUtils.lerp(this.camRollLag, aircraft.bank * 0.18, Math.min(1, dt * 3.1));
-      const backDist = aircraft.onGround ? 9.4 : aircraft.isBoosting ? 10.4 : 9.3 + speedFrac * 0.7;
-      const upHeight = aircraft.onGround ? 2.45 : 2.85;
+      const backDist = (aircraft.onGround ? 9.4 : aircraft.isBoosting ? 10.4 : 9.3 + speedFrac * 0.7) * Math.pow(sizeMult, 0.85);
+      const upHeight = (aircraft.onGround ? 2.45 : 2.85) * Math.pow(sizeMult, 0.65);
       this._offset.set(0, upHeight, backDist);
       if (Math.abs(this.freeLookYaw) > 0.001 || Math.abs(this.freeLookPitch) > 0.001) {
         this._qFreeYaw.setFromAxisAngle(UP_AXIS, this.freeLookYaw);

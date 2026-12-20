@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { AIRCRAFT_CATALOG } from '../config.js';
-import { createHistoricalModel } from '../core/assets.js';
+import { createHistoricalModel, loadAircraftCockpit } from '../core/assets.js';
 import { progression } from '../core/progression.js';
 import { eventBus } from '../core/eventBus.js';
 import { applyAircraftLivery, computeLocalBounds } from '../lobby/LobbyAssets.js';
@@ -91,7 +91,15 @@ export class PlayerAircraft {
     this.cloudDensity = 0;
     this.runwayRollDist = 0;
     this.cockpitCamLocal = new THREE.Vector3(0, 1.25, -0.55);
+    this.bombCamLocal = new THREE.Vector3(0, 0.2, -3.5);
+    this.roleClass = 'fighter';
+    this.gearType = 'taildragger';
+    this.ordnance = { bombSalvo: 1, bombDamage: 115, blastMult: 1.0 };
+    this.cockpitNode = null;
+    this.cockpitLoadPromise = null;
+    this.propBlurDisks = [];
     this.propBlurDisk = null;
+    this.viewMode = 'CHASE';
 
     this.onGround = true;
     this.gearDown = true;
@@ -129,6 +137,9 @@ export class PlayerAircraft {
 
     const spec = AIRCRAFT_CATALOG[aircraftId] || AIRCRAFT_CATALOG.bf109_g14;
     this.realistic = { ...(spec.realistic || AIRCRAFT_CATALOG.bf109_g14.realistic) };
+    this.roleClass = spec.roleClass || (spec.type === 'jet' ? 'jet' : 'fighter');
+    this.gearType = spec.gearType || 'taildragger';
+    this.ordnance = spec.ordnance || { bombSalvo: 1, bombDamage: 115, blastMult: 1.0 };
 
     if (this.aircraftId === spec.id && this.activeMesh) {
       applyAircraftLivery(this.activeMesh, progression.getCustomization());
@@ -136,6 +147,9 @@ export class PlayerAircraft {
     }
 
     this.aircraftId = spec.id;
+    this.cockpitNode = null;
+    this.cockpitLoadPromise = null;
+    this.viewMode = 'CHASE';
     const seq = ++this.loadSeq;
     const model = await createHistoricalModel(spec.modelKey, { inFlight: true });
     if (seq !== this.loadSeq) return;
@@ -146,6 +160,7 @@ export class PlayerAircraft {
     this.activeMesh = model;
     this.fixedGear = Boolean(model.userData.fixedGear);
     this.taildraggerPitch = model.userData.taildraggerPitch || 0;
+    this.gearType = model.userData.gearType || this.gearType;
 
     // Measure exact wheel-to-ground clearance & multi-point airframe extents
     const gear = model.userData.gear;
@@ -153,22 +168,49 @@ export class PlayerAircraft {
     if (gear) gear.visible = true;
     model.updateMatrixWorld(true);
     const box = computeLocalBounds(model);
+    const sizeX = box.max.x - box.min.x;
+    const sizeY = box.max.y - box.min.y;
+    const sizeZ = box.max.z - box.min.z;
     this.gearOffset = Math.max(0.85, -box.min.y + 0.02);
     this.bellyOffset = Math.max(0.7, this.gearOffset * 0.55);
-    this.wingSpanHalf = Math.max(4.5, (box.max.x - box.min.x) * 0.48);
+    this.wingSpanHalf = Math.max(4.5, sizeX * 0.48);
     this.noseLength = Math.max(3.5, Math.abs(box.min.z) * 0.92);
-    this.cockpitCamLocal.set(
-      0,
-      Math.max(1.05, box.max.y * 0.68 + 0.22),
-      Math.min(-0.75, box.min.z * 0.28)
-    );
+
+    // Derive exact pilot eye from FGAddon <view n="0"> [x-right, y-up, z-back] if available
+    const rawEye = model.userData.cockpitEyeRaw;
+    const pivot = model.children[0];
+    const pScale = model.userData.normScale || 1;
+    if (rawEye && pivot && Number.isFinite(rawEye[1]) && Number.isFinite(rawEye[2])) {
+      const ex = rawEye[0] * pScale + pivot.position.x;
+      const ey = rawEye[1] * pScale + pivot.position.y;
+      const ez = rawEye[2] * pScale + pivot.position.z;
+      this.cockpitCamLocal.set(
+        THREE.MathUtils.clamp(ex, -sizeX * 0.12, sizeX * 0.12),
+        THREE.MathUtils.clamp(ey, box.min.y + sizeY * 0.35, box.max.y * 0.92),
+        THREE.MathUtils.clamp(ez, box.min.z + sizeZ * 0.08, box.max.z - sizeZ * 0.25)
+      );
+    } else {
+      const isBig = this.roleClass === 'bomber' || this.roleClass === 'patrol';
+      this.cockpitCamLocal.set(
+        0,
+        Math.max(1.05, box.max.y * 0.64 + 0.18),
+        isBig ? box.min.z + sizeZ * 0.2 : Math.min(-0.75, box.min.z * 0.28)
+      );
+    }
+    this.bombCamLocal.set(0, Math.max(0.25, box.min.y + sizeY * 0.32), box.min.z + sizeZ * 0.06);
     if (gear) gear.visible = prevVis;
 
     this.propBlurDisk = null;
+    this.propBlurDisks = [];
     if (!spec.type || spec.type !== 'jet') {
-      const prop = model.userData.propeller;
-      if (prop) {
-        const diskGeo = new THREE.CircleGeometry(1.42, 24);
+      const props = model.userData.propellers?.length
+        ? model.userData.propellers
+        : model.userData.propeller
+          ? [model.userData.propeller]
+          : [];
+      const radius = this.roleClass === 'bomber' || this.roleClass === 'patrol' ? 1.58 : 1.38;
+      for (const prop of props) {
+        const diskGeo = new THREE.CircleGeometry(radius, 20);
         const diskMat = new THREE.MeshBasicMaterial({
           map: getPropBlurTexture(),
           transparent: true,
@@ -177,14 +219,58 @@ export class PlayerAircraft {
           side: THREE.DoubleSide,
         });
         const disk = new THREE.Mesh(diskGeo, diskMat);
-        disk.position.set(0, 0, -0.05);
+        disk.position.set(0, 0, -0.04);
         prop.add(disk);
-        this.propBlurDisk = disk;
+        this.propBlurDisks.push(disk);
+        if (!this.propBlurDisk) this.propBlurDisk = disk;
       }
     }
 
     applyAircraftLivery(this.activeMesh, progression.getCustomization());
     this.visualPivot.add(this.activeMesh);
+  }
+
+  // Strictly lazy-load separate 3D cockpit GLB (or generic WWII frame) only when player switches to [V] Cockpit View
+  async ensureCockpitLoaded() {
+    if (!this.activeMesh) return null;
+    if (this.cockpitNode) return this.cockpitNode;
+    if (this.cockpitLoadPromise) return this.cockpitLoadPromise;
+    const key = this.aircraftId;
+    const mesh = this.activeMesh;
+    this.cockpitLoadPromise = loadAircraftCockpit(key, mesh, this.roleClass, this.cockpitCamLocal)
+      .then((res) => {
+        if (this.activeMesh !== mesh || !res?.node) return null;
+        this.cockpitNode = res.node;
+        this.cockpitNode.visible = this.viewMode === 'COCKPIT';
+        return this.cockpitNode;
+      })
+      .finally(() => {
+        this.cockpitLoadPromise = null;
+      });
+    return this.cockpitLoadPromise;
+  }
+
+  setViewMode(viewMode) {
+    this.viewMode = viewMode;
+    if (viewMode === 'COCKPIT') {
+      if (this.cockpitNode) {
+        this.cockpitNode.visible = true;
+      } else {
+        this.ensureCockpitLoaded();
+      }
+    } else if (this.cockpitNode) {
+      this.cockpitNode.visible = false;
+    }
+    // Hide exterior blocking canopy tint only while inside 3D cockpit
+    if (this.activeMesh) {
+      this.activeMesh.traverse((obj) => {
+        if (!obj.isMesh) return;
+        const n = (obj.name || '').toLowerCase();
+        if (n.includes('canopyglass') || (obj.material?.name === 'CanopyGlass')) {
+          obj.visible = viewMode !== 'COCKPIT';
+        }
+      });
+    }
   }
 
   spawnOnRunway(runwayInfo, headingYaw = 0) {
@@ -370,22 +456,27 @@ export class PlayerAircraft {
 
     this._syncGearVisuals();
 
-    if (this.propBlurDisk?.material) {
-      this.propBlurDisk.material.opacity = THREE.MathUtils.clamp(
-        0.04 + this.actualThrottle * 0.22,
-        0.04,
-        0.28
-      );
-      this.propBlurDisk.rotation.z += dt * 11.0;
+    for (const disk of this.propBlurDisks || []) {
+      if (disk?.material) {
+        disk.material.opacity = THREE.MathUtils.clamp(0.04 + this.actualThrottle * 0.22, 0.04, 0.28);
+        disk.rotation.z += dt * 11.0;
+      }
     }
 
     if (this.activeMesh) {
       const propRpm = 7.5 + this.actualThrottle * 34;
-      if (this.activeMesh.userData.propeller) {
-        this.activeMesh.userData.propeller.rotation.z += dt * propRpm;
-      }
-      if (this.activeMesh.userData.propellerRear) {
-        this.activeMesh.userData.propellerRear.rotation.z -= dt * propRpm;
+      const props = this.activeMesh.userData.propellers;
+      if (props?.length) {
+        for (const p of props) {
+          p.rotation.z += dt * (p.name === 'propeller_rear' ? -propRpm : propRpm);
+        }
+      } else {
+        if (this.activeMesh.userData.propeller) {
+          this.activeMesh.userData.propeller.rotation.z += dt * propRpm;
+        }
+        if (this.activeMesh.userData.propellerRear) {
+          this.activeMesh.userData.propellerRear.rotation.z -= dt * propRpm;
+        }
       }
       if (this.activeMesh.userData.afterburner) {
         const targetScale = 0.25 + this.actualThrottle * 1.25;

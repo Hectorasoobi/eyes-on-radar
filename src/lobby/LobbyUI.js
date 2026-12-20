@@ -7,7 +7,7 @@
 // - Bottom Strip: Scrollable Crew Lineup (5 Luftwaffe aircraft + 2 Tier V "IN RESEARCH" silhouettes)
 //   and prominent SCRAMBLE / TAKEOFF launch CTA.
 
-import { AIRCRAFT_CATALOG, AIRCRAFT_ORDER, MISSION_TYPES, NATIONS, NATION_ORDER } from '../config.js';
+import { AIRCRAFT_CATALOG, AIRCRAFT_ORDER, MISSION_TYPES, NATIONS, NATION_ORDER, ROLE_SHORT_LABELS } from '../config.js';
 import { isFreeAircraftMode, resolveAssignedAircraft } from '../missions/MissionCatalog.js';
 import { progression } from '../core/progression.js';
 import {
@@ -18,23 +18,6 @@ import {
 } from '../hud/screens.js';
 import { THEATERS } from '../world/MapGenerator.js';
 import { PAINT_SCHEMES } from './LobbyAssets.js';
-
-const LOCKED_TEASER_SLOTS = [
-  {
-    id: 'he162_teaser',
-    name: 'He 162 A-2',
-    tier: 'TIER V · NEXT',
-    br: '6.3',
-    role: 'Volksjäger Jet',
-  },
-  {
-    id: 'ar234_teaser',
-    name: 'Ar 234 B-2',
-    tier: 'TIER V · NEXT',
-    br: '6.3',
-    role: 'Jet Recon Bomber',
-  },
-];
 
 const WEATHER_BTNS = [
   {
@@ -87,7 +70,9 @@ function computeBarScores(craft, effectiveStats) {
 }
 
 function renderSpecCard(snap, mobilePanelOpen) {
-  const craft = snap.selectedAircraft;
+  const craft = snap.inspectedAircraft || snap.selectedAircraft;
+  const isLocked = Boolean(snap.isInspectingLocked);
+  const roleTag = ROLE_SHORT_LABELS[craft.roleClass] || (craft.type === 'jet' ? 'JET' : 'FTR');
   const activeNode = snap.nodes.find((n) => n.isActive);
   const activePct = activeNode ? Math.round((activeNode.currentRp / activeNode.rpCost) * 100) : 100;
   const { histMaxKmh, histClimbMs, speedPct, climbPct, maneuverScore, firepowerScore } =
@@ -103,12 +88,13 @@ function renderSpecCard(snap, mobilePanelOpen) {
       <aside class="lobby-card lobby-spec-card">
         <div class="lobby-card-head">
           <span class="wt-flag">${craft.flag} · ${NATIONS[craft.nation]?.air || 'AIR FORCE'}</span>
-          <span class="lobby-br-tag">BR ${craft.br}</span>
+          <span class="lobby-br-tag">${roleTag} · BR ${craft.br}</span>
         </div>
 
         <div class="lobby-craft-title">${craft.name}</div>
-        <div class="lobby-craft-sub">${craft.year} · ${(craft.designation || craft.name).toUpperCase()}</div>
+        <div class="lobby-craft-sub">${craft.year} · ${craft.role.toUpperCase()}${isLocked ? ' · FREE INSPECT' : ''}</div>
         <div class="lobby-craft-sub" style="color:#d4a359;margin-top:2px;">ENGINE · ${craft.engine || 'Aviation Powerplant'}</div>
+        <div class="lobby-craft-sub" style="color:#8cd0a8;margin-top:2px;">COCKPIT · ${craft.hasAuthenticCockpit ? 'FGADDON 3D INTERIOR' : 'WWII GENERIC 3D'} · SPAN ${(craft.realSpanM || 12).toFixed(1)}m</div>
 
         <div class="lobby-bars">
           <div class="lobby-bar-row">
@@ -140,7 +126,8 @@ function renderSpecCard(snap, mobilePanelOpen) {
             <div class="wt-rp-fill" style="width:${activePct}%"></div>
           </div>
           <div class="lobby-card-actions">
-            <button class="lobby-btn" id="btn-open-mods" type="button">Modifications</button>
+            <button class="lobby-btn is-amber" id="btn-test-flight" type="button">${isLocked ? 'Test Flight' : 'Quick Fly'}</button>
+            <button class="lobby-btn" id="btn-open-mods" type="button">Mods</button>
             <button class="lobby-btn is-blue" id="btn-open-research" type="button">Tech Tree</button>
           </div>
         </div>
@@ -322,7 +309,7 @@ export function renderLobbyScreen(
   }
 ) {
   const snap = progression.getSnapshot();
-  const craft = snap.selectedAircraft;
+  const craft = snap.inspectedAircraft || snap.selectedAircraft;
   const objectives = progression.getDailyObjectives();
   const completedOrders = objectives.filter((o) => o.done).length;
   const selectedContact = radarSystem?.getSelectedContact();
@@ -334,6 +321,7 @@ export function renderLobbyScreen(
     ? `${selectedContact.tag} · ${THEATERS[selectedContact.theaterId]?.shortName || 'THEATER'} · ${isFreeAircraftMode() ? sortieCraft.name : `HISTORICAL: ${sortieCraft.name}`}`
     : `RUNWAY LAUNCH · ${craft.name}`;
   const activeNation = craft.nation;
+  const loadingLabel = handlers.getLoadingAircraftName ? handlers.getLoadingAircraftName() : null;
 
   uiRoot.innerHTML = `
     <div class="lobby-ui">
@@ -416,56 +404,50 @@ export function renderLobbyScreen(
         }
       </div>
 
+      <!-- Non-blocking Hangar Pad Lazy-Load Indicator -->
+      <div class="lobby-loading-pill ${loadingLabel ? 'is-visible' : ''}" id="lobby-loading-pill" aria-live="polite">
+        <span class="lobby-loading-dot"></span>
+        <span id="lobby-loading-text">${loadingLabel ? `LOADING ${loadingLabel.toUpperCase()}...` : ''}</span>
+      </div>
+
       <!-- Bottom Crew Aircraft Strip + Prominent SCRAMBLE / TAKEOFF CTA -->
       <footer class="lobby-bottom-bar">
         <div class="lobby-crew-col">
         <div class="lobby-nation-bar" role="group" aria-label="Nation">
-          ${NATION_ORDER.map(
-            (n) => `<button class="lobby-nation-btn ${n === activeNation ? 'is-active' : ''}" data-select-nation="${n}" type="button">
-              <span class="wt-flag">${NATIONS[n].flag}</span><span>${NATIONS[n].label}</span></button>`
-          ).join('')}
+          ${NATION_ORDER.map((n) => {
+            const cnt = AIRCRAFT_ORDER.filter((id) => AIRCRAFT_CATALOG[id].nation === n).length;
+            return `<button class="lobby-nation-btn ${n === activeNation ? 'is-active' : ''}" data-select-nation="${n}" type="button">
+              <span class="wt-flag">${NATIONS[n].flag}</span><span>${NATIONS[n].label}</span><span class="lobby-nation-count">${cnt}</span></button>`;
+          }).join('')}
         </div>
         <div class="lobby-crew-strip">
-          ${AIRCRAFT_ORDER.filter((id) => AIRCRAFT_CATALOG[id].nation === activeNation).map((id, idx) => {
+          ${AIRCRAFT_ORDER.filter((id) => AIRCRAFT_CATALOG[id].nation === activeNation).map((id) => {
             const c = AIRCRAFT_CATALOG[id];
             const unlocked = progression.isAircraftUnlocked(id);
             const selected = craft.id === id;
+            const roleTag = ROLE_SHORT_LABELS[c.roleClass] || (c.type === 'jet' ? 'JET' : 'FTR');
             const rpNode = c.researchId ? snap.nodes.find((n) => n.id === c.researchId) : null;
             const rpPct = rpNode ? Math.round((rpNode.currentRp / rpNode.rpCost) * 100) : 100;
 
             return `
-              <button class="lobby-slot ${selected ? 'is-selected' : ''} ${!unlocked ? 'is-locked' : ''}" data-select-craft="${id}" type="button">
+              <button class="lobby-slot ${selected ? 'is-selected' : ''} ${!unlocked ? 'is-locked' : ''}" data-select-craft="${id}" type="button" title="${c.designation} · ${c.role}${unlocked ? '' : ' (Click to free-inspect or Test Flight)'}">
                 <div class="lobby-slot-top">
-                  <span class="wt-flag">${c.flag}</span>
+                  <span class="lobby-role-badge is-${c.roleClass || 'fighter'}">${roleTag}</span>
                   <span class="wt-slot-br">BR ${c.br}</span>
                 </div>
                 <div class="lobby-slot-name">${c.name}</div>
-                <div class="lobby-slot-role">${c.year} · ${c.type === 'jet' ? 'Jet' : 'Prop'}</div>
+                <div class="lobby-slot-role">${c.year}${c.hasAuthenticCockpit ? ' · 3D CK' : ''}</div>
                 ${
                   !unlocked && rpNode
                     ? `
                       <div class="wt-rp-track wt-rp-track--sm"><div class="wt-rp-fill" style="width:${rpPct}%"></div></div>
-                      <div class="lobby-slot-foot"><span>🔒 ${rpNode.currentRp}/${rpNode.rpCost} RP</span></div>
+                      <div class="lobby-slot-foot"><span>${rpNode.currentRp}/${rpNode.rpCost} RP</span><strong>INSPECT</strong></div>
                     `
-                    : `<div class="lobby-slot-foot"><span>Crew ${idx + 1}</span><strong>${selected ? 'ACTIVE' : 'READY'}</strong></div>`
+                    : `<div class="lobby-slot-foot"><span>${c.roleClass === 'bomber' || c.roleClass === 'patrol' ? 'Heavy' : 'Ready'}</span><strong>${selected ? 'ACTIVE' : 'OWNED'}</strong></div>`
                 }
               </button>
             `;
           }).join('')}
-
-          ${(activeNation === 'Germany' ? LOCKED_TEASER_SLOTS : []).map(
-            (ts) => `
-              <div class="lobby-slot is-teaser" title="Next-Tier Aircraft In Development">
-                <div class="lobby-slot-top">
-                  <span class="wt-flag">DE</span>
-                  <span class="lobby-teaser-tag">IN RESEARCH</span>
-                </div>
-                ${PLANE_SILHOUETTE_SVG}
-                <div class="lobby-slot-name">${ts.name}</div>
-                <div class="lobby-slot-foot"><span>${ts.tier}</span><span>BR ${ts.br}</span></div>
-              </div>
-            `
-          ).join('')}
         </div>
         </div>
 
@@ -502,6 +484,9 @@ export function renderLobbyScreen(
   );
 
   // Bind Spec Card Actions
+  uiRoot.querySelector('#btn-test-flight')?.addEventListener('click', () =>
+    handlers.onTestFlight?.(craft.id)
+  );
   uiRoot.querySelector('#btn-open-mods')?.addEventListener('click', () =>
     handlers.onToggleRpModal(true, 'mods')
   );
@@ -549,19 +534,23 @@ export function renderLobbyScreen(
     handlers.onSelectAircraft?.(e.target.value);
   });
 
-  // Nation selector: switch to that nation's first available aircraft
+  // Nation selector: switch to that nation's first unlocked aircraft (or first available for free inspect)
   uiRoot.querySelectorAll('[data-select-nation]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const nation = btn.dataset.selectNation;
-      if (nation === progression.getSelectedAircraft().nation) return;
-      const first = AIRCRAFT_ORDER.find(
+      if (nation === (progression.getInspectedAircraft().nation)) return;
+      const firstUnlocked = AIRCRAFT_ORDER.find(
         (id) => AIRCRAFT_CATALOG[id].nation === nation && progression.isAircraftUnlocked(id)
       );
-      if (first) handlers.onSelectAircraft(first);
+      const firstAny = firstUnlocked || AIRCRAFT_ORDER.find((id) => AIRCRAFT_CATALOG[id].nation === nation);
+      if (firstAny) {
+        if (firstUnlocked) handlers.onSelectAircraft(firstAny);
+        else handlers.onInspectAircraft?.(firstAny);
+      }
     });
   });
 
-  // Bind Bottom Aircraft Slots & Scramble Launch
+  // Bind Bottom Aircraft Slots (unlocked = select, locked = free 3D inspect on Hangar apron!)
   uiRoot.querySelectorAll('[data-select-craft]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.selectCraft;
@@ -569,8 +558,10 @@ export function renderLobbyScreen(
         handlers.onSelectAircraft(id);
       } else {
         const spec = AIRCRAFT_CATALOG[id];
-        if (spec?.researchId) progression.setActiveResearch(spec.researchId);
-        handlers.onToggleRpModal(true, 'tree');
+        if (spec?.researchId && progression.canResearch(spec.researchId)) {
+          progression.setActiveResearch(spec.researchId);
+        }
+        handlers.onInspectAircraft?.(id);
       }
     });
   });

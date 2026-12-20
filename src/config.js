@@ -1,5 +1,7 @@
-// Central configuration: Authentic 1940-1945 German (Luftwaffe) Aircraft Roster,
-// War Thunder RP Modifications & Research Tree, Mainland Continent world dimensions, and flight physics.
+// Central configuration: Authentic 1935-1946 Multi-Nation WWII Aircraft Roster (5 Nations),
+// War Thunder RP Modifications & Research Tree, 16km theaters, and flight physics.
+
+import fleetManifest from './data/fleetManifest.json';
 
 export const COLORS = {
   deepNavy: '#0D1B2A',
@@ -269,14 +271,30 @@ export const AIRCRAFT_CATALOG = {
   },
 };
 
-// --- Playable WW2 Nations ---
+// --- Playable WW2 Nations (5 Nations) ---
 export const NATIONS = {
   USA: { id: 'USA', label: 'USA', flag: 'US', air: 'USAAF / US NAVY' },
   Germany: { id: 'Germany', label: 'Germany', flag: 'DE', air: 'LUFTWAFFE' },
   'Great Britain': { id: 'Great Britain', label: 'Great Britain', flag: 'GB', air: 'ROYAL AIR FORCE' },
   Japan: { id: 'Japan', label: 'Japan', flag: 'JP', air: 'IJN / IJA AIR SERVICE' },
+  USSR: { id: 'USSR', label: 'USSR', flag: 'SU', air: 'VVS RED AIR FORCE' },
 };
-export const NATION_ORDER = ['USA', 'Germany', 'Great Britain', 'Japan'];
+export const NATION_ORDER = ['USA', 'Germany', 'Great Britain', 'Japan', 'USSR'];
+
+export const ROLE_SHORT_LABELS = {
+  fighter: 'FTR',
+  heavy_fighter: 'HVY',
+  bomber: 'BMB',
+  patrol: 'PTR',
+  jet: 'JET',
+};
+
+function deriveOrdnance(roleClass) {
+  if (roleClass === 'bomber') return { bombSalvo: 3, bombDamage: 145, blastMult: 1.35 };
+  if (roleClass === 'patrol') return { bombSalvo: 2, bombDamage: 130, blastMult: 1.25 };
+  if (roleClass === 'heavy_fighter') return { bombSalvo: 2, bombDamage: 120, blastMult: 1.1 };
+  return { bombSalvo: 1, bombDamage: 115, blastMult: 1.0 };
+}
 
 // Compact factory: derives arcade stats from historical numbers (same scale as the German roster).
 function mkCraft(c) {
@@ -410,28 +428,143 @@ export const AIRCRAFT_ORDER = [
 ];
 
 // Visual Tech Tree layout (rank band, branch column, prerequisite aircraft for the vertical arrow)
-export const TREE_BRANCHES = ['Fighters', 'Heavy / Strike Fighters', 'Dive Bombers & Jets'];
+export const TREE_BRANCHES = ['Fighters & Interceptors', 'Heavy Fighters & Attackers', 'Bombers & Maritime Patrol'];
 export const TECH_TREE_LAYOUT = {
-  USA: [
-    { id: 'f4u_corsair', rank: 1, col: 0, prev: null },
-    { id: 'p47_thunderbolt', rank: 2, col: 0, prev: 'f4u_corsair' },
-  ],
-  Germany: [
-    { id: 'ju87_stuka', rank: 1, col: 2, prev: null },
-    { id: 'bf109_g14', rank: 2, col: 0, prev: null },
-    { id: 'fw190_a8', rank: 3, col: 0, prev: 'bf109_g14' },
-    { id: 'do335_pfeil', rank: 3, col: 1, prev: null },
-    { id: 'me262_schwalbe', rank: 4, col: 1, prev: 'do335_pfeil' },
-  ],
-  'Great Britain': [
-    { id: 'hurricane_mk2', rank: 1, col: 0, prev: null },
-    { id: 'spitfire_mk9', rank: 2, col: 0, prev: 'hurricane_mk2' },
-  ],
-  Japan: [
-    { id: 'a6m2_zero', rank: 1, col: 0, prev: null },
-    { id: 'ki84_hayate', rank: 2, col: 0, prev: 'a6m2_zero' },
-  ],
+  USA: [],
+  Germany: [],
+  'Great Britain': [],
+  Japan: [],
+  USSR: [],
 };
+
+// Merge every verified aircraft from src/data/fleetManifest.json into catalog, order, tree & RP nodes
+const dynamicResearchNodes = [];
+function derivePhysicsForManifest(m) {
+  const rc = m.roleClass || 'fighter';
+  const mass = m.massKg || 4000;
+  const maxLevel = Math.round(Math.min(640, Math.max(290, m.histMaxKmh * 0.76)));
+  const stall = rc === 'bomber' || rc === 'patrol' ? 128 : rc === 'jet' ? 162 : Math.round(115 + Math.min(45, mass / 200));
+  const rollR = rc === 'bomber' ? 0.65 : rc === 'patrol' ? 0.58 : rc === 'heavy_fighter' ? 1.25 : rc === 'jet' ? 1.65 : 1.85;
+  const pitchR = rc === 'bomber' ? 0.45 : rc === 'patrol' ? 0.42 : rc === 'heavy_fighter' ? 0.7 : rc === 'jet' ? 0.85 : 0.9;
+  return {
+    massKg: mass,
+    cruiseKmh: Math.round(maxLevel * 0.72),
+    maxLevelKmh: maxLevel,
+    wepKmh: maxLevel + 40,
+    maxDiveKmh: m.maxDiveKmh || Math.round(maxLevel * 1.32),
+    stallKmh: stall,
+    rotateKmh: stall + 18,
+    rollRate: rollR,
+    pitchRate: pitchR,
+    thrustScale: m.thrustScale || (rc === 'bomber' ? 0.76 : rc === 'patrol' ? 0.72 : rc === 'jet' ? 1.14 : 1.0),
+  };
+}
+
+for (const m of fleetManifest.aircraft || []) {
+  const rc = m.roleClass || 'fighter';
+  const isJet = rc === 'jet';
+  const ord = deriveOrdnance(rc);
+  const realPhys = derivePhysicsForManifest(m);
+
+  if (AIRCRAFT_CATALOG[m.id]) {
+    const unlockedNow = Boolean(m.unlockedByDefault || AIRCRAFT_CATALOG[m.id].unlockedByDefault);
+    Object.assign(AIRCRAFT_CATALOG[m.id], {
+      roleClass: rc,
+      gearType: m.gearType || 'taildragger',
+      audioProfile: m.audioProfile || AIRCRAFT_CATALOG[m.id].audioProfile,
+      hasAuthenticCockpit: Boolean(m.cockpitUrl),
+      cockpitUrl: m.cockpitUrl || null,
+      ordnance: ord,
+      realSpanM: m.realSpanM || 12,
+      unlockedByDefault: unlockedNow,
+      researchId: unlockedNow ? null : AIRCRAFT_CATALOG[m.id].researchId,
+      realistic: { ...AIRCRAFT_CATALOG[m.id].realistic, maxDiveKmh: realPhys.maxDiveKmh, thrustScale: realPhys.thrustScale },
+    });
+  } else {
+    const maxSpeed = Math.round((m.histMaxKmh || 550) * 0.1317);
+    AIRCRAFT_CATALOG[m.id] = {
+      id: m.id,
+      name: m.name,
+      designation: m.designation,
+      engine: m.engine,
+      histMaxKmh: m.histMaxKmh,
+      histClimbMs: m.histClimbMs,
+      histManeuver: m.histManeuver,
+      histFirepower: m.histFirepower,
+      nation: m.nation,
+      flag: NATIONS[m.nation]?.flag || 'XX',
+      year: m.year,
+      br: m.br,
+      role: m.role,
+      roleClass: rc,
+      gearType: m.gearType || 'taildragger',
+      audioProfile: m.audioProfile || 'radial',
+      hasAuthenticCockpit: Boolean(m.cockpitUrl),
+      cockpitUrl: m.cockpitUrl || null,
+      ordnance: ord,
+      realSpanM: m.realSpanM || 12,
+      type: isJet ? 'jet' : 'prop',
+      unlockedByDefault: Boolean(m.unlockedByDefault),
+      researchId: m.unlockedByDefault ? null : m.id,
+      modelKey: m.id,
+      armament: m.armament,
+      offensive: m.armament,
+      secondary: rc === 'bomber' || rc === 'patrol' ? 'Bomb / Torpedo Bay' : 'Centerline Hardpoint',
+      belt: isJet ? 'HE-I / AP-T' : 'Universal / Tracer',
+      description: `${m.designation} (${m.year}) — ${m.role} sourced from FlightGear FGAddon.`,
+      stats: {
+        cruiseSpeed: Math.round(maxSpeed * 0.62),
+        minSpeed: Math.round(maxSpeed * 0.33),
+        maxSpeed,
+        boostSpeed: Math.round(maxSpeed * 0.83),
+        rollRate: rc === 'bomber' ? 1.15 : rc === 'patrol' ? 1.0 : rc === 'heavy_fighter' ? 1.9 : 2.55,
+        pitchRate: rc === 'bomber' ? 0.95 : rc === 'patrol' ? 0.85 : rc === 'heavy_fighter' ? 1.3 : 1.55,
+        maxHp: rc === 'bomber' ? 220 : rc === 'patrol' ? 200 : rc === 'heavy_fighter' ? 148 : isJet ? 128 : 110,
+        bombCooldown: rc === 'bomber' ? 1.15 : rc === 'patrol' ? 1.3 : 1.5,
+        gunDamage: rc === 'heavy_fighter' || isJet ? 28 : rc === 'bomber' ? 20 : 21,
+        gunFireRate: isJet ? 0.085 : 0.095,
+      },
+      realistic: realPhys,
+    };
+  }
+
+  if (!AIRCRAFT_ORDER.includes(m.id)) AIRCRAFT_ORDER.push(m.id);
+  const nationLayout = TECH_TREE_LAYOUT[m.nation] || (TECH_TREE_LAYOUT[m.nation] = []);
+  if (!nationLayout.some((e) => e.id === m.id)) {
+    nationLayout.push({
+      id: m.id,
+      rank: m.rank || 1,
+      col: m.col ?? (rc === 'bomber' || rc === 'patrol' ? 2 : rc === 'heavy_fighter' ? 1 : 0),
+      prev: m.prev || null,
+    });
+  }
+  if (!AIRCRAFT_CATALOG[m.id].unlockedByDefault && m.rpCost > 0) {
+    dynamicResearchNodes.push({
+      id: m.id,
+      category: 'aircraft',
+      tier: m.rank || 2,
+      name: `${m.name} (${m.year})`,
+      shortCode: m.name.split(' ')[0].toUpperCase(),
+      rpCost: m.rpCost,
+      requires: null,
+      unlocksAircraftId: m.id,
+      summary: `Unlocks ${m.designation} (${m.role}).`,
+      effects: { unlocksAircraft: m.id },
+    });
+  }
+}
+
+// Reorder AIRCRAFT_ORDER cleanly by nation + rank + br
+AIRCRAFT_ORDER.sort((aId, bId) => {
+  const a = AIRCRAFT_CATALOG[aId];
+  const b = AIRCRAFT_CATALOG[bId];
+  const na = NATION_ORDER.indexOf(a.nation);
+  const nb = NATION_ORDER.indexOf(b.nation);
+  if (na !== nb) return na - nb;
+  const rDiff = (parseFloat(a.br) || 1) - (parseFloat(b.br) || 1);
+  if (rDiff !== 0) return rDiff;
+  return a.year - b.year;
+});
 
 // War Thunder-style discrete RP Modifications & 1940s Luftwaffe Research Tree
 export const RESEARCH_TREE = [
@@ -579,6 +712,15 @@ export const RESEARCH_TREE = [
     effects: { unlocksAircraft: 'ki84_hayate' },
   },
 ];
+
+// Append dynamically harvested aircraft research nodes without duplicating existing static ones
+const _staticNodeIds = new Set(RESEARCH_TREE.map((n) => n.id));
+for (const dn of dynamicResearchNodes) {
+  if (!_staticNodeIds.has(dn.id)) {
+    RESEARCH_TREE.push(dn);
+    _staticNodeIds.add(dn.id);
+  }
+}
 
 export const FLIGHT = {
   maxPitchRad: (62 * Math.PI) / 180,

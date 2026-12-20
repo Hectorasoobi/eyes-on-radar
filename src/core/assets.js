@@ -4,13 +4,19 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { COLORS } from '../config.js';
-import { getPsxTextures, pixelateExistingTexture } from '../vfx/psxTextures.js';
+import { getPsxTextures } from '../vfx/psxTextures.js';
 import { applyPsxMaterial } from '../vfx/psxPipeline.js';
+import fleetManifest from '../data/fleetManifest.json';
 
+const dracoLoader = new DRACOLoader();
+dracoLoader.setDecoderPath(`${import.meta.env.BASE_URL}draco/`);
 const loader = new GLTFLoader();
+loader.setDRACOLoader(dracoLoader);
 const texLoader = new THREE.TextureLoader();
 const templateCache = new Map();
+const cockpitCache = new Map();
 const pendingLoads = new Map();
 const externalLiveryCache = new Map();
 
@@ -193,8 +199,47 @@ const MODEL_SPECS = {
     isShip: true,
     category: 'enemy',
     texMaxDim: 112,
+    lazy: true,
   },
 };
+
+// Merge all converted FGAddon aircraft from src/data/fleetManifest.json into MODEL_SPECS (all lazy!)
+for (const entry of fleetManifest.aircraft || []) {
+  if (MODEL_SPECS[entry.id]) {
+    const cur = MODEL_SPECS[entry.id];
+    cur.lazy = true;
+    cur.cockpitUrl = entry.cockpitUrl || null;
+    cur.cockpitEyeRaw = entry.cockpitEyeRaw || null;
+    cur.roleClass = entry.roleClass || cur.roleClass || 'fighter';
+    cur.gearType = entry.gearType || cur.gearType || 'taildragger';
+    if (entry.id === 'b17_fortress') {
+      cur.targetSpan = entry.targetSpan || 31.6;
+      cur.category = 'aircraft';
+      cur.autoGear = true;
+    }
+  } else {
+    MODEL_SPECS[entry.id] = {
+      url: entry.url,
+      targetSpan: entry.targetSpan || 12.0,
+      rotY: 0,
+      isJet: entry.roleClass === 'jet',
+      fixedGear: entry.gearType === 'seaplane' || entry.id === 'ju87_stuka' || entry.id === 'd3a_val',
+      autoGear: true,
+      autoPitch: true,
+      category: 'aircraft',
+      texMaxDim: entry.roleClass === 'bomber' || entry.roleClass === 'patrol' ? 384 : 256,
+      lazy: true,
+      cockpitUrl: entry.cockpitUrl || null,
+      cockpitEyeRaw: entry.cockpitEyeRaw || null,
+      roleClass: entry.roleClass || 'fighter',
+      gearType: entry.gearType || 'taildragger',
+      fallbackKey: entry.roleClass === 'bomber' || entry.roleClass === 'patrol' ? 'b17_fortress' : 'bf109_g14',
+    };
+  }
+}
+for (const spec of Object.values(MODEL_SPECS)) {
+  spec.lazy = true;
+}
 
 const PROP_SPECS = {
   hangar_bldg: { url: './models/props/hangar-bldg.glb', category: 'prop' },
@@ -380,8 +425,13 @@ async function loadNormalized(
       normalized.updateMatrixWorld(true);
 
       const finalBox = new THREE.Box3().setFromObject(normalized);
-      normalized.userData.height = finalBox.max.y - finalBox.min.y;
+      const finalSize = new THREE.Vector3();
+      finalBox.getSize(finalSize);
+      normalized.userData.height = finalSize.y;
+      normalized.userData.span = finalSize.x;
+      normalized.userData.length = finalSize.z;
       normalized.userData.scale = scale;
+      normalized.userData.normOffset = pivot.position.clone();
 
       templateCache.set(cacheKey, normalized);
       return normalized;
@@ -398,25 +448,23 @@ async function loadNormalized(
   return promise;
 }
 
-export async function preloadAllModels() {
-  const aircraftJobs = Object.entries(MODEL_SPECS)
-    .filter(([, spec]) => !spec.lazy)
-    .map(([key, spec]) =>
-      loadNormalized(`model:${key}`, spec.url, {
+// Strict Lazy-Load: On initial startup, fetch ONLY the single active lobby aircraft (+ SC250 bomb trolley prop).
+export async function preloadAllModels(initialAircraftId = 'bf109_g14') {
+  const jobs = [
+    loadPropModel('sc250_bomb', 0.62),
+  ];
+  const spec = MODEL_SPECS[initialAircraftId] || MODEL_SPECS.bf109_g14;
+  if (spec) {
+    jobs.push(
+      loadNormalized(`model:${initialAircraftId}`, spec.url, {
         rotY: spec.rotY,
         targetSpan: spec.targetSpan,
         category: spec.category,
         texMaxDim: spec.texMaxDim || 256,
       })
     );
-  const propJobs = Object.entries(PROP_SPECS).map(([key, spec]) =>
-    loadNormalized(`prop:${key}`, spec.url, {
-      targetHeight: 1.0,
-      category: spec.category,
-      texMaxDim: 128,
-    })
-  );
-  await Promise.all([...aircraftJobs, ...propJobs]);
+  }
+  await Promise.all(jobs);
 }
 
 function applyExternalLivery(clone, liveryUrl) {
@@ -832,6 +880,225 @@ function computeAutoTaildraggerPitch(clone, gearNode) {
   return Math.min(0.32, Math.max(0.05, th));
 }
 
+// Painted steel/timber beaching dolly cradle for seaplanes & flying boats parked on the concrete apron/runway
+function buildBeachingCradle(box) {
+  const g = new THREE.Group();
+  g.name = 'procedural_beaching_cradle';
+  const span = Math.max(8, box.max.x - box.min.x);
+  const len = Math.max(6, box.max.z - box.min.z);
+  const steelMat = applyPsxMaterial(new THREE.MeshStandardMaterial({ color: 0x454f59, roughness: 0.72, metalness: 0.38 }));
+  const timberMat = applyPsxMaterial(new THREE.MeshStandardMaterial({ color: 0x735235, roughness: 0.92, metalness: 0.04 }));
+  const tireMat = applyPsxMaterial(new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.95, metalness: 0.05 }));
+
+  const halfW = Math.min(2.6, Math.max(1.2, span * 0.11));
+  const halfL = Math.min(4.2, Math.max(1.6, len * 0.2));
+  const cz = (box.min.z + box.max.z) * 0.45;
+  const hullY = box.min.y;
+  const wheelR = Math.min(0.55, Math.max(0.28, span * 0.018));
+  const deckY = hullY - 0.12;
+  const wheelY = deckY - wheelR * 1.1;
+
+  for (const sx of [-1, 1]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.26, halfL * 2), steelMat);
+    rail.position.set(sx * halfW, deckY, cz);
+    g.add(rail);
+
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, halfL * 1.5), timberMat);
+    pad.position.set(sx * halfW * 0.85, hullY + 0.08, cz);
+    g.add(pad);
+
+    for (const sz of [-1, 1]) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(wheelR, wheelR, 0.26, 12), tireMat);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(sx * (halfW + 0.18), wheelY, cz + sz * (halfL * 0.72));
+      g.add(wheel);
+
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(wheelR * 0.48, wheelR * 0.48, 0.29, 8), steelMat);
+      hub.rotation.z = Math.PI / 2;
+      hub.position.copy(wheel.position);
+      g.add(hub);
+    }
+  }
+  for (const sz of [-1, 1]) {
+    const cross = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2.1, 0.22, 0.24), steelMat);
+    cross.position.set(0, deckY, cz + sz * (halfL * 0.72));
+    g.add(cross);
+  }
+  g.traverse((ch) => {
+    if (ch.isMesh) {
+      ch.castShadow = true;
+      ch.receiveShadow = true;
+    }
+  });
+  return g;
+}
+
+// Procedural stylized 1940s WWII generic cockpit frame for aircraft lacking convertible FGAddon interiors
+function buildGenericWW2Cockpit(roleClass, camLocal) {
+  const g = new THREE.Group();
+  g.name = 'generic_ww2_cockpit';
+  const isWide = roleClass === 'bomber' || roleClass === 'patrol';
+  const w = isWide ? 1.72 : 0.82;
+  const zPanel = -0.78;
+  const yBase = -0.34;
+
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0x262d28, roughness: 0.8, metalness: 0.3 });
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x1d2326, roughness: 0.72, metalness: 0.45 });
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0x2c3b2f });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x8bb6c9, transparent: true, opacity: 0.14, roughness: 0.2 });
+
+  // Coaming / glare shield + main instrument panel
+  const coam = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, 0.48), metalMat);
+  coam.position.set(0, -0.14, zPanel + 0.08);
+  g.add(coam);
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(w * 0.94, 0.38, 0.08), metalMat);
+  panel.position.set(0, yBase, zPanel);
+  g.add(panel);
+
+  // Subtle recessed dial faces across panel
+  const dialCount = isWide ? 6 : 4;
+  for (let i = 0; i < dialCount; i += 1) {
+    const dx = ((i / (dialCount - 1)) - 0.5) * (w * 0.72);
+    const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.02, 12), glowMat);
+    dial.rotation.x = Math.PI / 2;
+    dial.position.set(dx, yBase + (i % 2 === 0 ? 0.06 : -0.06), zPanel + 0.045);
+    g.add(dial);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.054, 0.008, 6, 12), frameMat);
+    rim.position.set(dx, yBase + (i % 2 === 0 ? 0.06 : -0.06), zPanel + 0.05);
+    g.add(rim);
+  }
+
+  // Side sills & windshield bow struts (keeps forward view wide open!)
+  for (const s of [-1, 1]) {
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.26, 1.35), metalMat);
+    sill.position.set(s * (w * 0.5), yBase + 0.05, -0.2);
+    g.add(sill);
+
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.56, 0.045), frameMat);
+    pillar.position.set(s * (w * 0.42), 0.14, zPanel + 0.2);
+    pillar.rotation.z = s * 0.22;
+    pillar.rotation.x = 0.28;
+    g.add(pillar);
+  }
+  const topArch = new THREE.Mesh(new THREE.BoxGeometry(w * 0.76, 0.042, 0.045), frameMat);
+  topArch.position.set(0, 0.39, zPanel + 0.31);
+  g.add(topArch);
+
+  const windscreen = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.84, 0.5), glassMat);
+  windscreen.position.set(0, 0.14, zPanel + 0.23);
+  windscreen.rotation.x = -0.3;
+  g.add(windscreen);
+
+  // Reflector glass mount for fighters
+  if (!isWide) {
+    const sightBase = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.14), frameMat);
+    sightBase.position.set(0, -0.04, zPanel + 0.18);
+    g.add(sightBase);
+    const sightGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.095, 0.095), glassMat);
+    sightGlass.position.set(0, 0.04, zPanel + 0.22);
+    sightGlass.rotation.x = -0.42;
+    g.add(sightGlass);
+  }
+
+  // Stick / Yoke
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.4, 8), frameMat);
+  stick.position.set(0, yBase - 0.12, -0.48);
+  stick.rotation.x = 0.18;
+  g.add(stick);
+  if (isWide) {
+    const yoke = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.018, 6, 12), frameMat);
+    yoke.position.set(0, yBase + 0.08, -0.44);
+    g.add(yoke);
+  }
+
+  g.position.copy(camLocal);
+  return g;
+}
+
+export function getModelSpec(key) {
+  return MODEL_SPECS[key] || null;
+}
+
+function isTricycleGearNode(gearNode, span) {
+  if (!gearNode) return false;
+  let frontLow = null;
+  let rearLow = null;
+  gearNode.traverse((m) => {
+    if (!m.isMesh || !m.geometry) return;
+    const pos = m.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i += 1) {
+      const v = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+      if (!frontLow || v.z < frontLow.z) frontLow = v;
+      if (!rearLow || v.z > rearLow.z) rearLow = v;
+    }
+  });
+  if (!frontLow || !rearLow) return false;
+  // Tricycle if frontmost wheel lies near centerline (nose gear) and spans noticeably forward
+  return Math.abs(frontLow.x) < span * 0.08 && rearLow.z - frontLow.z > 1.2 && Math.abs(frontLow.y - rearLow.y) < 0.7;
+}
+
+// Lazy-loads separate Draco 3D cockpit GLB directly inside exterior pivot (or builds generic WWII frame).
+export async function loadAircraftCockpit(key, exteriorClone, roleClass = 'fighter', camLocal = new THREE.Vector3(0, 1.1, -0.6)) {
+  if (!exteriorClone) return null;
+  const spec = MODEL_SPECS[key];
+  const pivot = exteriorClone.children[0];
+  let cockpitObj = null;
+
+  if (spec?.cockpitUrl) {
+    if (cockpitCache.has(key)) {
+      const cached = cockpitCache.get(key);
+      if (cached) cockpitObj = cached.clone(true);
+    } else {
+      try {
+        const gltf = await loader.loadAsync(spec.cockpitUrl);
+        const raw = gltf.scene;
+        raw.traverse((obj) => {
+          if (!obj.isMesh || !obj.material) return;
+          repairZeroNormals(obj.geometry);
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const mat of mats) {
+            if (!mat) continue;
+            if (mat.isMeshStandardMaterial) {
+              mat.side = THREE.DoubleSide;
+              if (mat.map) {
+                mat.map.generateMipmaps = true;
+                mat.map.minFilter = THREE.LinearMipmapLinearFilter;
+                mat.map.magFilter = THREE.LinearFilter;
+                mat.map.anisotropy = 8;
+                mat.map.colorSpace = THREE.SRGBColorSpace;
+                mat.map.needsUpdate = true;
+              }
+              if (mat.transparent) {
+                mat.opacity = Math.min(mat.opacity, 0.22);
+                mat.depthWrite = false;
+              }
+              mat.roughness = mat.transparent ? 0.2 : 0.82;
+              mat.metalness = mat.transparent ? 0.12 : 0.16;
+            }
+            applyPsxMaterial(mat, { snap: false });
+          }
+        });
+        cockpitCache.set(key, raw);
+        cockpitObj = raw.clone(true);
+      } catch (err) {
+        console.warn(`[Cockpit] Fallback for ${key}:`, err?.message || err);
+        cockpitCache.set(key, null);
+      }
+    }
+  }
+
+  if (cockpitObj && pivot) {
+    // Attach inside normalized exterior pivot so scale/offset/rotation match millimeter-for-millimeter!
+    cockpitObj.name = 'cockpit_3d_fg';
+    pivot.add(cockpitObj);
+    return { node: cockpitObj, isAuthentic: true };
+  }
+
+  const fallback = buildGenericWW2Cockpit(roleClass, camLocal);
+  exteriorClone.add(fallback);
+  return { node: fallback, isAuthentic: false };
+}
+
 export async function createHistoricalModel(key, { inFlight = false, liveryUrl = null } = {}) {
   let activeKey = key;
   let spec = MODEL_SPECS[activeKey];
@@ -866,6 +1133,7 @@ export async function createHistoricalModel(key, { inFlight = false, liveryUrl =
 
   let propNode = null;
   let propRearNode = null;
+  const propellers = [];
   let gearNode = null;
   clone.traverse((child) => {
     const n = (child.name || '').toLowerCase();
@@ -877,8 +1145,9 @@ export async function createHistoricalModel(key, { inFlight = false, liveryUrl =
         child.visible = true;
       }
     }
-    if (n === 'propeller' || n === 'prop') {
-      propNode = child;
+    if (/^propeller(_\d+)?$/.test(n) || n === 'prop') {
+      if (!propNode) propNode = child;
+      propellers.push(child);
     } else if (n === 'propeller_rear') {
       propRearNode = child;
     }
@@ -900,6 +1169,59 @@ export async function createHistoricalModel(key, { inFlight = false, liveryUrl =
     pg.visible = !inFlight;
     clone.add(pg);
     gearNode = pg;
+  } else if (spec.autoGear && !spec.isShip) {
+    const bodyBox = computeBodyBounds(clone, gearNode);
+    let gearMinY = Infinity;
+    if (gearNode) {
+      clone.updateMatrixWorld(true);
+      gearNode.traverse((m) => {
+        if (!m.isMesh || !m.geometry) return;
+        const pos = m.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i += 1) {
+          _hv.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+          if (_hv.y < gearMinY) gearMinY = _hv.y;
+        }
+      });
+    }
+    const hasExtendedGear = gearNode && gearMinY < bodyBox.min.y - 0.14;
+    if (spec.gearType === 'seaplane' && !hasExtendedGear) {
+      const cradle = buildBeachingCradle(bodyBox);
+      cradle.visible = !inFlight;
+      clone.add(cradle);
+      gearNode = cradle;
+      resolvedPitch = 0;
+    } else if (!hasExtendedGear) {
+      if (gearNode) gearNode.visible = false;
+      if (spec.gearType === 'tricycle') {
+        const tg = buildParametricTricycleGear(bodyBox, {
+          halfTrack: 0.15, mainZ: 0.5, noseZ: 0.15,
+          mainTireR: Math.max(0.28, (bodyBox.max.x - bodyBox.min.x) * 0.028),
+          noseTireR: Math.max(0.2, (bodyBox.max.x - bodyBox.min.x) * 0.02),
+          clearance: Math.max(0.65, (bodyBox.max.x - bodyBox.min.x) * 0.06),
+        });
+        tg.visible = !inFlight;
+        clone.add(tg);
+        gearNode = tg;
+        resolvedPitch = 0;
+      } else {
+        const span = Math.max(8, bodyBox.max.x - bodyBox.min.x);
+        const pg = buildParametricTaildraggerGear(bodyBox, {
+          halfTrack: 0.16, mainZ: 0.36,
+          tireR: Math.max(0.26, span * 0.025),
+          strut: Math.max(0.75, span * 0.075),
+        });
+        pg.visible = !inFlight;
+        clone.add(pg);
+        gearNode = pg;
+        resolvedPitch = 0.16;
+      }
+    } else if (hasExtendedGear) {
+      if (spec.gearType === 'tricycle' || isTricycleGearNode(gearNode, bodyBox.max.x - bodyBox.min.x)) {
+        resolvedPitch = 0;
+      } else {
+        resolvedPitch = computeAutoTaildraggerPitch(clone, gearNode);
+      }
+    }
   } else if (spec.autoPitch && gearNode) {
     resolvedPitch = computeAutoTaildraggerPitch(clone, gearNode);
   }
@@ -923,7 +1245,7 @@ export async function createHistoricalModel(key, { inFlight = false, liveryUrl =
     clone.position.y -= pitchedBox.min.y;
   }
 
-  // Twin under-wing Jumo 004 exhaust flames for Me 262 in flight
+  // Twin under-wing Jumo 004 exhaust flames for Me 262 / jets in flight
   let afterburner = null;
   if (inFlight && spec.isJet) {
     afterburner = new THREE.Group();
@@ -944,11 +1266,19 @@ export async function createHistoricalModel(key, { inFlight = false, liveryUrl =
 
   clone.userData.propeller = propNode;
   clone.userData.propellerRear = propRearNode;
+  clone.userData.propellers = propellers;
   clone.userData.gear = gearNode;
   clone.userData.fixedGear = Boolean(spec.fixedGear);
   clone.userData.taildraggerPitch = resolvedPitch;
   clone.userData.afterburner = afterburner;
   clone.userData.isJet = Boolean(spec.isJet);
+  clone.userData.gearType = spec.gearType || 'taildragger';
+  clone.userData.cockpitEyeRaw = spec.cockpitEyeRaw || null;
+  clone.userData.normScale = tpl.userData.scale || 1;
+  clone.userData.normOffset = tpl.userData.normOffset || new THREE.Vector3();
+  clone.userData.span = tpl.userData.span || spec.targetSpan || 12;
+  clone.userData.length = tpl.userData.length || 10;
+  clone.userData.height = tpl.userData.height || 3.5;
   return clone;
 }
 

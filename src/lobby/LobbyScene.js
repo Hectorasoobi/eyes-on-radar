@@ -764,7 +764,26 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
   let activeMesh = null;
   let secondaryMesh = null;
   let secondaryKey = null;
+  let secondaryTimer = null;
   let loadSeq = 0;
+  let heroLadder = null;
+  let heroToolCart = null;
+  let onHeroMetricsCb = null;
+  let onLoadingChangeCb = null;
+
+  function adjustApronClearance(span) {
+    const out = Math.max(1.0, span / 13.5);
+    const padScale = THREE.MathUtils.clamp(span / 13.0, 1.0, 2.35);
+    steelPad.scale.set(padScale, 1, padScale * 0.92);
+    standRing.scale.set(padScale, padScale, 1);
+    if (heroLadder) {
+      heroLadder.position.set(-5.8 * out, STEEL_PAD_TOP_Y, -1.6 * out);
+    }
+    if (heroToolCart) {
+      heroToolCart.position.set(-6.8 * out, STEEL_PAD_TOP_Y, 2.0 * out);
+    }
+    sc250TrolleyGroup.position.set(7.2 * out, APRON_TOP_Y, 1.2 * out);
+  }
 
   const exhaustPool = [];
   const exhaustMatBase = new THREE.SpriteMaterial({
@@ -894,8 +913,14 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
 
     activeAircraftId = aircraftId;
     const seq = ++loadSeq;
-    const mesh = await createHistoricalModel(spec.modelKey, { inFlight: false });
-    if (seq !== loadSeq) return;
+    onLoadingChangeCb?.(true, spec.name);
+    let mesh = null;
+    try {
+      mesh = await createHistoricalModel(spec.modelKey, { inFlight: false });
+    } finally {
+      if (seq === loadSeq) onLoadingChangeCb?.(false, spec.name);
+    }
+    if (seq !== loadSeq || !mesh) return;
 
     if (activeMesh) aircraftAnchor.remove(activeMesh);
     activeMesh = mesh;
@@ -904,16 +929,30 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     groundAircraftToSurface(activeMesh, STEEL_PAD_TOP_Y);
     attachNavLightsAndChocks(activeMesh);
 
-    // Park a DIFFERENT aircraft from the fleet inside the back-left open hangar
+    const span = activeMesh.userData.span || 12;
+    const length = activeMesh.userData.length || 9.5;
+    const height = activeMesh.userData.height || 3.5;
+    adjustApronClearance(span);
+    onHeroMetricsCb?.(span, length, height);
+
+    // Defer secondary back-left hangar plane so initial page load fetches strictly ONE aircraft GLB first!
     const wingmanKey = pickSecondaryModelKey(spec.modelKey);
+    if (secondaryTimer) {
+      clearTimeout(secondaryTimer);
+      secondaryTimer = null;
+    }
     if (secondaryKey !== wingmanKey) {
-      secondaryKey = wingmanKey;
-      const sec = await createHistoricalModel(wingmanKey, { inFlight: false });
-      if (seq !== loadSeq) return;
-      if (secondaryMesh) secondaryAnchor.remove(secondaryMesh);
-      secondaryMesh = sec;
-      secondaryAnchor.add(secondaryMesh);
-      groundAircraftToSurface(secondaryMesh, APRON_TOP_Y);
+      secondaryTimer = setTimeout(async () => {
+        secondaryTimer = null;
+        if (seq !== loadSeq) return;
+        secondaryKey = wingmanKey;
+        const sec = await createHistoricalModel(wingmanKey, { inFlight: false });
+        if (seq !== loadSeq || !sec) return;
+        if (secondaryMesh) secondaryAnchor.remove(secondaryMesh);
+        secondaryMesh = sec;
+        secondaryAnchor.add(secondaryMesh);
+        groundAircraftToSurface(secondaryMesh, APRON_TOP_Y);
+      }, 1800);
     }
   }
 
@@ -1564,6 +1603,7 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
       ladder.add(st);
     }
     root.add(ladder);
+    heroLadder = ladder;
 
     const toolCart = new THREE.Group();
     toolCart.position.set(-6.8, STEEL_PAD_TOP_Y, 2.0);
@@ -1576,6 +1616,7 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     tcBox.position.set(0.1, 0.98, 0);
     toolCart.add(tcBox);
     root.add(toolCart);
+    heroToolCart = toolCart;
 
     // Warm Tungsten Gooseneck Work-Lamp Poles lighting the hero apron & rear service yard
     const lampBulbMat = new THREE.MeshBasicMaterial({
@@ -2056,10 +2097,17 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
     const pulse = 1 + Math.sin(elapsed * (isTentHovered ? 6 : 2.4)) * 0.04;
     tentHoverRing.scale.setScalar(pulse);
 
-    // Hero aircraft idle propeller spin + exhaust wisps
+    // Hero aircraft idle propeller spin (supports single, twin, and 4-engine clusters!) + exhaust wisps
     if (activeMesh) {
-      if (activeMesh.userData.propeller) activeMesh.userData.propeller.rotation.z += dt * 7.2;
-      if (activeMesh.userData.propellerRear) activeMesh.userData.propellerRear.rotation.z -= dt * 7.2;
+      const hProps = activeMesh.userData.propellers;
+      if (hProps?.length) {
+        for (const p of hProps) {
+          p.rotation.z += dt * (p.name === 'propeller_rear' ? -7.2 : 7.2);
+        }
+      } else {
+        if (activeMesh.userData.propeller) activeMesh.userData.propeller.rotation.z += dt * 7.2;
+        if (activeMesh.userData.propellerRear) activeMesh.userData.propellerRear.rotation.z -= dt * 7.2;
+      }
     }
 
     for (const p of exhaustPool) {
@@ -2265,6 +2313,10 @@ export function createLobbyScene(scene, { skyAndOcean, psxPipeline, radarCanvas,
   return {
     root,
     tentHitbox,
+    setCallbacks({ onHeroMetrics, onLoadingChange } = {}) {
+      onHeroMetricsCb = onHeroMetrics || null;
+      onLoadingChangeCb = onLoadingChange || null;
+    },
     setAircraft,
     applyCustomization,
     setWeather,

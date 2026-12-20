@@ -110,12 +110,23 @@ const missionManager = new MissionManager({
 });
 
 function cycleCameraAndNotify() {
-  const nextView = cameraRig.cycleFlightView();
+  const nextView = cameraRig.cycleFlightView(playerAircraft);
   sound.playUiClick();
-  hud.showEventBanner({
-    title: nextView === 'GUNSIGHT' ? 'GUNSIGHT VIEW' : 'CHASE VIEW',
-    subtitle: nextView === 'GUNSIGHT' ? '1940s REFLECTOR OPTICS' : '3RD PERSON FLIGHT',
-  });
+  const title =
+    nextView === 'COCKPIT'
+      ? '3D COCKPIT VIEW'
+      : nextView === 'BOMB_SIGHT'
+        ? 'OPTICAL BOMBSIGHT'
+        : 'CHASE VIEW';
+  const subtitle =
+    nextView === 'COCKPIT'
+      ? playerAircraft.roleClass === 'bomber' || playerAircraft.roleClass === 'patrol'
+        ? 'PRESS [V] FOR BOMBSIGHT'
+        : '1940s FLIGHT DECK · [C] FREE LOOK'
+      : nextView === 'BOMB_SIGHT'
+        ? 'NORDEN / LOTFE DOWNWARD OPTIC'
+        : '3RD PERSON FLIGHT';
+  hud.showEventBanner({ title, subtitle });
 }
 
 const hud = new CombatHud(uiRoot, {
@@ -136,9 +147,25 @@ let mobilePanelOpen = !isMobileDevice;
 let isScrambling = false;
 let rpModalOpen = false;
 let rpModalTab = 'mods';
+let loadingAircraftName = null;
 let lowGraphics = false;
 let lastGearDown = true;
 let lastFlapsDown = false;
+
+lobby.setCallbacks({
+  onHeroMetrics: (span, length, height) => {
+    cameraRig.setHangarCraftMetrics(span, length, height);
+  },
+  onLoadingChange: (isLoading, name) => {
+    loadingAircraftName = isLoading ? name : null;
+    const pill = uiRoot.querySelector('#lobby-loading-pill');
+    const txt = uiRoot.querySelector('#lobby-loading-text');
+    if (pill && txt) {
+      pill.classList.toggle('is-visible', Boolean(isLoading));
+      txt.textContent = isLoading ? `LOADING ${String(name || 'AIRCRAFT').toUpperCase()}...` : '';
+    }
+  },
+});
 
 function applyLobbyFogForWeather(w) {
   if (w === 'rainy') {
@@ -197,9 +224,10 @@ eventBus.on('weapon:bombDropped', () => {
   sound.playBombDrop();
   cameraRig.addShake(0.18);
 });
-// Historical sortie lock: in combat the assigned mission aircraft (not the hangar plane) drives audio
+// Historical sortie lock: in combat the assigned mission aircraft (or active Test Flight override) drives audio
 function sortieAircraftId() {
-  const hangarId = progression.getSelectedAircraft().id;
+  if (missionManager.sortieAircraftId) return missionManager.sortieAircraftId;
+  const hangarId = progression.getInspectedAircraft().id;
   return missionManager.contact ? resolveAssignedAircraft(missionManager.contact, hangarId) : hangarId;
 }
 
@@ -435,6 +463,7 @@ canvas.addEventListener(
 // --- UI Handlers ---
 const sharedUiHandlers = {
   isMuted: () => sound.muted,
+  getLoadingAircraftName: () => loadingAircraftName,
   getMusicLevel: () => sound.getMusicLevel(),
   onCycleMusic: () => {
     sound.unlock();
@@ -493,7 +522,7 @@ const sharedUiHandlers = {
     refreshCurrentScreen();
   },
   onProgressionChanged: () => {
-    const id = progression.getSelectedAircraft().id;
+    const id = progression.getInspectedAircraft().id;
     lobby.setAircraft(id);
     sound.setLobbyIdle(id);
     refreshCurrentScreen();
@@ -504,6 +533,25 @@ const sharedUiHandlers = {
     lobby.setAircraft(id);
     sound.setLobbyIdle(id);
     refreshCurrentScreen();
+  },
+  onInspectAircraft: (id) => {
+    sound.unlock();
+    progression.setInspectedAircraft(id);
+    lobby.setAircraft(id);
+    sound.setLobbyIdle(id);
+    refreshCurrentScreen();
+  },
+  onTestFlight: (id) => {
+    sound.unlock();
+    progression.setInspectedAircraft(id);
+    if (!radarSystem.poweredOn) {
+      radarSystem.togglePower();
+      tentMap.setPowerLed(true);
+    }
+    const contact = radarSystem.getSelectedContact() || radarSystem.getVisibleContacts()[0];
+    if (!contact) return;
+    missionManager.overrideAircraftId = id;
+    startGtaMissionLaunch(contact);
   },
   onOpenFullRadarRoom: () => {
     sound.unlock();
@@ -545,7 +593,7 @@ sound.tryAutoplayMusic();
     }
     let contact = radarSystem.getSelectedContact();
     if (!contact) {
-      const hangarId = progression.getSelectedAircraft().id;
+      const hangarId = progression.getInspectedAircraft().id;
       const visible = radarSystem.getVisibleContacts();
       const first = visible.find((c) => c.aircraftPool?.includes(hangarId)) || visible[0];
       if (first) {
@@ -593,7 +641,8 @@ function enterHangar() {
   isScrambling = false;
   rpModalOpen = false;
   input.setEnabled(false);
-  sound.setLobbyIdle(progression.getSelectedAircraft().id);
+  const activeCraftId = progression.getInspectedAircraft().id;
+  sound.setLobbyIdle(activeCraftId);
   sound.setMusicContext('lobby');
   missionManager.abort();
   trails.clear();
@@ -605,8 +654,9 @@ function enterHangar() {
   applyLobbyWeather(weather);
   scene.fog = hangarFog;
 
-  lobby.setAircraft(progression.getSelectedAircraft().id);
-  cameraRig.resetFlightView();
+  // Fallback cleanup so line 657 reuses single activeCraftId cleanly
+  lobby.setAircraft(activeCraftId);
+  cameraRig.resetFlightView(playerAircraft);
   cameraRig.setLobbyTab('HANGAR', lobby.getTentFocusPose());
   cameraRig.setMode('HANGAR_ORBIT');
   refreshCurrentScreen();
@@ -658,7 +708,7 @@ async function startGtaMissionLaunch(contact) {
   scene.fog = combatFog;
   hud.setTheater(theaterId);
   trails.setTheater(theaterId);
-  cameraRig.resetFlightView();
+  cameraRig.resetFlightView(playerAircraft);
 
   renderGtaTransitionOverlay(uiRoot, contact);
   trails.clear();
@@ -854,8 +904,8 @@ window.addEventListener('resize', () => {
   psxPipeline.resize(window.innerWidth, window.innerHeight);
 });
 
-// --- Preload CC0 Models & Enter War Thunder Alpine Lobby Hangar ---
-preloadAllModels();
+// --- Strict Lazy-Load ONLY active lobby aircraft & Enter Living Coastal Airbase ---
+preloadAllModels(progression.getSelectedAircraft().id);
 preloadAllTheaterHeightmaps((tid) => {
   radarSystem.invalidateTheaterCache(tid);
   hud.invalidateTheaterCache(tid);

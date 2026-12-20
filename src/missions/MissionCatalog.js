@@ -6,7 +6,7 @@ import { THEATERS } from '../world/MapGenerator.js';
 export const MISSION_CATALOG = [
   {
     id: 'airfield_scramble',
-    aircraftPool: ['f4u_corsair', 'a6m2_zero', 'ki84_hayate', 'p47_thunderbolt'],
+    aircraftPool: ['f4f_wildcat', 'f4u_corsair', 'f6f_hellcat', 'a6m2_zero', 'ki84_hayate', 'p47_thunderbolt', 'p51d_mustang', 'j2m_raiden'],
     theaterId: 'PACIFIC_ATOLL',
     missionType: MISSION_TYPES.AIRFIELD_DEFENSE,
     tag: 'DEFENSE',
@@ -32,7 +32,7 @@ export const MISSION_CATALOG = [
   },
   {
     id: 'naval_convoy_strike',
-    aircraftPool: ['f4u_corsair', 'a6m2_zero', 'p47_thunderbolt'],
+    aircraftPool: ['pby_catalina', 'tbd_devastator', 'tbm_avenger', 'f4u_corsair', 'a6m2_zero', 'd3a_val', 'b5n_kate', 'm6a_seiran', 'p47_thunderbolt', 'do26_seaplane'],
     theaterId: 'PACIFIC_ATOLL',
     missionType: MISSION_TYPES.NAVAL_STRIKE,
     tag: 'NAVAL',
@@ -58,7 +58,7 @@ export const MISSION_CATALOG = [
   },
   {
     id: 'armored_column_cas',
-    aircraftPool: ['ju87_stuka', 'hurricane_mk2'],
+    aircraftPool: ['ju87_stuka', 'il2_shturmovik', 'hurricane_mk2', 'p40_warhawk', 'b25_mitchell', 'a26_invader', 'beaufighter_mk6', 'mosquito_fb6'],
     theaterId: 'EL_ALAMEIN',
     missionType: MISSION_TYPES.CAS_GROUND,
     tag: 'CAS',
@@ -83,7 +83,7 @@ export const MISSION_CATALOG = [
   },
   {
     id: 'fjord_bomber_intercept',
-    aircraftPool: ['bf109_g14', 'fw190_a8', 'spitfire_mk9'],
+    aircraftPool: ['bf109_g14', 'fw190_a8', 'spitfire_mk9', 'tempest_mk5', 'la5_fn', 'yak3_fighter', 'mig3_interceptor', 'p38_lightning', 'p51d_mustang', 'bf110_zerstorer', 'ta154_moskito'],
     theaterId: 'NORWEGIAN_FJORD',
     missionType: MISSION_TYPES.AIR_INTERCEPT,
     tag: 'INTERCEPT',
@@ -109,7 +109,7 @@ export const MISSION_CATALOG = [
   },
   {
     id: 'fjord_radar_raid',
-    aircraftPool: ['fw190_a8', 'bf109_g14', 'spitfire_mk9'],
+    aircraftPool: ['b17_fortress', 'b24_liberator', 'lancaster_b1', 'halifax_mk2', 'stirling_mk1', 'pe8_heavy', 'he111_heinkel', 'ju88_a4', 'he177_greif', 'fw200_condor', 'fw190_a8', 'bf109_g14', 'spitfire_mk9', 'short_empire'],
     theaterId: 'NORWEGIAN_FJORD',
     missionType: MISSION_TYPES.DEPOT_RAID,
     tag: 'STRIKE',
@@ -135,7 +135,7 @@ export const MISSION_CATALOG = [
   },
   {
     id: 'bosphorus_air_raid',
-    aircraftPool: ['me262_schwalbe', 'do335_pfeil'],
+    aircraftPool: ['me262_schwalbe', 'he162_salamander', 'me163_komet', 'ho229_horten', 'meteor_f3', 'f80_shooting_star', 'p59_airacomet', 'do335_pfeil', 'j7w_shinden'],
     theaterId: 'BOSPHORUS_CITY',
     missionType: MISSION_TYPES.AIRFIELD_DEFENSE,
     tag: 'DEFENSE',
@@ -161,7 +161,7 @@ export const MISSION_CATALOG = [
   },
   {
     id: 'bosphorus_dockyard_strike',
-    aircraftPool: ['do335_pfeil', 'me262_schwalbe'],
+    aircraftPool: ['ar234_blitz', 'b29_superfortress', 'b17_fortress', 'lancaster_b1', 'pe8_heavy', 'do335_pfeil', 'me262_schwalbe', 'sb2_tupolev', 'bv238_seaplane'],
     theaterId: 'BOSPHORUS_CITY',
     missionType: MISSION_TYPES.DEPOT_RAID,
     layout: 'dockyard',

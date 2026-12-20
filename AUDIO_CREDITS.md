@@ -118,6 +118,19 @@ All 4 elevation heightmaps are stitched `512×512` RGB Terrarium PNGs fetched vi
 | `public/audio/sea_waves.mp3` | `Sounds/wave.wav` | Coastal surf loop in Hangar Lobby (weather-scaled) |
 | `public/audio/flyby_formation.mp3` | `Sounds/prop.wav` | Subtle Doppler formation flyby in Hangar Lobby |
 
+## Expanded 1935–1946 Fleet Shared Audio Banks (FlightGear FGAddon — GNU GPL v2+)
+Harvested via `scripts/harvest-fleet.mjs` (`64–72 kbps`, 22.05 kHz mono MP3, lazy-loaded per aircraft role):
+
+| Output File (`public/audio/`) | Size | FGAddon Source Path | Used By |
+|---|---:|---|---|
+| `engine_heavy_bomber.mp3` | ~20 KB | `B-17/Sounds/running.wav` | 4-engine heavy bombers (`B-17`, `B-24`, `B-29`, `Lancaster`, `Halifax`, `Stirling`, `He 177`, `Pe-8`, `BV 238`) |
+| `engine_twin_radial.mp3` | ~48 KB | `B-25/Sounds/R2600-running.wav` | Twin radial heavy fighters & medium bombers (`B-25`, `A-26`, `P-61`, `F7F`, `He 111`, `Ju 88`, `Fw 189`, `Beaufighter`) |
+| `engine_allison_v12.mp3` | ~40 KB | `Curtiss-P40/Sounds/running.wav` | Allison V12 fighters (`P-40E`, `P-39Q`, `P-38L`) |
+| `engine_soviet_inline.mp3` | ~48 KB | `IL-2/Sounds/running.wav` | Soviet V12 inline aircraft (`MiG-3`, `Yak-3`, `Il-2M3`, `SB-2M-103`) |
+| `engine_jet_early.mp3` | ~48 KB | `Gloster-Meteor/Sounds/running.wav` | Early Allied & Axis turbojets (`Meteor F.3`, `F-80C`, `P-59A`, `He 162`, `Ar 234`) |
+| `engine_patrol_boat.mp3` | ~48 KB | `PE-8/Sounds/running.wav` | Maritime patrol & flying boats (`PBY-5A Catalina`, `Short S.23 Empire`, `Do 26`, `Fw 200 Condor`) |
+| `gun_heavy30.mp3` | ~5 KB | `IL-2/Sounds/gunfire.wav` | Heavy 23mm/30mm autocannon fire (`Il-2M3`, `Me 262`, `Ho 229`, `MiG-3`, `Yak-3`) |
+
 ## Lobby Soundtrack (Public Domain Mark 1.0)
 | Output File (`public/audio/`) | Size | Duration | Source & Attribution | Usage |
 |---|---:|---:|---|---|

@@ -31,6 +31,7 @@ function createDefaultSave() {
 export class ProgressionManager {
   constructor() {
     this.state = this.load();
+    this.inspectedAircraftId = null;
     this.ensureValidActiveResearch();
   }
 
@@ -205,8 +206,24 @@ export class ProgressionManager {
   selectAircraft(aircraftId) {
     if (!this.isAircraftUnlocked(aircraftId)) return false;
     this.state.selectedAircraftId = aircraftId;
+    this.inspectedAircraftId = null;
     this.save();
     return true;
+  }
+
+  // Free 3D inspection & Test Flight preview for any aircraft (even locked) without changing owned selection
+  setInspectedAircraft(aircraftId) {
+    if (!AIRCRAFT_CATALOG[aircraftId]) return false;
+    this.inspectedAircraftId = aircraftId;
+    eventBus.emit('progression:updated', this.getSnapshot());
+    return true;
+  }
+
+  getInspectedAircraft() {
+    if (this.inspectedAircraftId && AIRCRAFT_CATALOG[this.inspectedAircraftId]) {
+      return AIRCRAFT_CATALOG[this.inspectedAircraftId];
+    }
+    return this.getSelectedAircraft();
   }
 
   getSelectedAircraft() {
@@ -319,11 +336,14 @@ export class ProgressionManager {
   }
 
   getSnapshot() {
+    const inspected = this.getInspectedAircraft();
     return {
       ...this.state,
       selectedAircraft: this.getSelectedAircraft(),
+      inspectedAircraft: inspected,
+      isInspectingLocked: !this.isAircraftUnlocked(inspected.id),
       radarBonuses: this.getRadarBonuses(),
-      effectiveStats: this.getEffectiveAircraftStats(),
+      effectiveStats: this.getEffectiveAircraftStats(inspected.id),
       nodes: RESEARCH_TREE.map((node) => ({
         ...node,
         currentRp: this.getProgress(node.id),

@@ -10,6 +10,7 @@ import {
   MISSION_TYPES,
   NATIONS,
   NATION_ORDER,
+  ROLE_SHORT_LABELS,
   TECH_TREE_LAYOUT,
   TREE_BRANCHES,
 } from '../config.js';
@@ -90,59 +91,73 @@ function renderNodeCard(node, freeRp) {
   `;
 }
 
-// ---------- VISUAL AIRCRAFT TECH TREE (rank bands × branch columns, vertical arrows) ----------
+// ---------- VISUAL AIRCRAFT TECH TREE (rank bands × branch columns, multi-card stacked cells, vertical arrows) ----------
 function renderTechTree(snap) {
-  const craft = snap.selectedAircraft;
+  const craft = snap.inspectedAircraft || snap.selectedAircraft;
   if (!treeNation || !TECH_TREE_LAYOUT[treeNation]) treeNation = craft.nation;
   const layout = TECH_TREE_LAYOUT[treeNation] || [];
 
-  const nationTabs = NATION_ORDER.map(
-    (n) => `<button class="wt-nation-tab ${n === treeNation ? 'is-active' : ''}" data-tree-nation="${n}" type="button">
-      <span class="wt-flag">${NATIONS[n].flag}</span> ${NATIONS[n].label}</button>`
-  ).join('');
+  const nationTabs = NATION_ORDER.map((n) => {
+    const cnt = (TECH_TREE_LAYOUT[n] || []).length;
+    return `<button class="wt-nation-tab ${n === treeNation ? 'is-active' : ''}" data-tree-nation="${n}" type="button">
+      <span class="wt-flag">${NATIONS[n].flag}</span> ${NATIONS[n].label} <span class="lobby-nation-count">${cnt}</span></button>`;
+  }).join('');
 
   const ranks = [1, 2, 3, 4];
   const rows = ranks
     .map((rank) => {
       const cells = TREE_BRANCHES.map((_, col) => {
-        const entry = layout.find((e) => e.rank === rank && e.col === col);
-        if (!entry) return '<div class="wt-tree-cell is-empty"></div>';
-        const c = AIRCRAFT_CATALOG[entry.id];
-        const owned = progression.isAircraftUnlocked(entry.id);
-        const node = c.researchId ? snap.nodes.find((n) => n.id === c.researchId) : null;
-        const prevOwned = entry.prev ? progression.isAircraftUnlocked(entry.prev) : true;
-        const selected = craft.id === entry.id;
-        const pct = node ? Math.round((node.currentRp / node.rpCost) * 100) : 100;
-        let state = 'is-owned';
-        let foot = 'OWNED';
-        if (!owned) {
-          if (!prevOwned) {
-            state = 'is-locked';
-            foot = '🔒 ' + AIRCRAFT_CATALOG[entry.prev].name;
-          } else if (node && node.isActive) {
-            state = 'is-researching';
-            foot = `${node.currentRp}/${node.rpCost} RP`;
-          } else {
-            state = 'is-available';
-            foot = `${node ? node.rpCost : 0} RP`;
-          }
-        }
-        const arrow = entry.prev
-          ? `<div class="wt-tree-arrow ${prevOwned ? 'is-lit' : ''}" aria-hidden="true">↓</div>`
-          : '';
-        return `
-          <div class="wt-tree-cell">
-            ${arrow}
-            <button class="wt-tree-card ${state} ${selected ? 'is-selected' : ''}" data-tree-craft="${entry.id}" type="button"
-              title="${c.designation} · ${c.armament}">
-              <div class="wt-tree-top"><span class="wt-flag">${c.flag}</span><span class="wt-tree-br">${c.br}</span></div>
-              ${PLANE_ICON}
-              <div class="wt-tree-name">${c.name}</div>
-              <div class="wt-tree-year">${c.year} · ${c.role}</div>
-              ${!owned && node ? `<div class="wt-rp-track wt-rp-track--sm"><div class="wt-rp-fill" style="width:${pct}%"></div></div>` : ''}
-              <div class="wt-tree-foot">${foot}</div>
-            </button>
-          </div>`;
+        const entries = layout.filter((e) => e.rank === rank && e.col === col);
+        if (!entries.length) return '<div class="wt-tree-cell is-empty"></div>';
+        const cardsHtml = entries
+          .map((entry) => {
+            const c = AIRCRAFT_CATALOG[entry.id];
+            if (!c) return '';
+            const owned = progression.isAircraftUnlocked(entry.id);
+            const node = c.researchId ? snap.nodes.find((n) => n.id === c.researchId) : null;
+            const prevOwned = entry.prev ? progression.isAircraftUnlocked(entry.prev) : true;
+            const selected = craft.id === entry.id;
+            const pct = node ? Math.round((node.currentRp / node.rpCost) * 100) : 100;
+            const roleTag = ROLE_SHORT_LABELS[c.roleClass] || (c.type === 'jet' ? 'JET' : 'FTR');
+            let state = 'is-owned';
+            let foot = 'OWNED';
+            if (!owned) {
+              if (!prevOwned && entry.prev && AIRCRAFT_CATALOG[entry.prev]) {
+                state = 'is-locked';
+                foot = '🔒 ' + AIRCRAFT_CATALOG[entry.prev].name;
+              } else if (node && node.isActive) {
+                state = 'is-researching';
+                foot = `${node.currentRp}/${node.rpCost} RP`;
+              } else {
+                state = 'is-available';
+                foot = `${node ? node.rpCost : 0} RP`;
+              }
+            }
+            const arrow = entry.prev
+              ? `<div class="wt-tree-arrow ${prevOwned ? 'is-lit' : ''}" aria-hidden="true">↓</div>`
+              : '';
+            return `
+              ${arrow}
+              <div class="wt-tree-card-wrap">
+                <button class="wt-tree-card ${state} ${selected ? 'is-selected' : ''}" data-tree-craft="${entry.id}" type="button"
+                  title="${c.designation} · ${c.armament}">
+                  <div class="wt-tree-top">
+                    <span class="lobby-role-badge is-${c.roleClass || 'fighter'}">${roleTag}</span>
+                    <span class="wt-tree-br">BR ${c.br}</span>
+                  </div>
+                  <div class="wt-tree-name">${c.name}</div>
+                  <div class="wt-tree-year">${c.year} · ${c.role}${c.hasAuthenticCockpit ? ' · 3D CK' : ''}</div>
+                  ${!owned && node ? `<div class="wt-rp-track wt-rp-track--sm"><div class="wt-rp-fill" style="width:${pct}%"></div></div>` : ''}
+                  <div class="wt-tree-foot">${foot}</div>
+                </button>
+                <div class="wt-tree-quick">
+                  <button class="wt-tree-qbtn" data-tree-inspect="${entry.id}" type="button" title="Free 3D Hangar Inspect">Inspect</button>
+                  <button class="wt-tree-qbtn is-fly" data-tree-fly="${entry.id}" type="button" title="Test Flight / Fly Now">Test Fly</button>
+                </div>
+              </div>`;
+          })
+          .join('');
+        return `<div class="wt-tree-cell wt-tree-cell--stack">${cardsHtml}</div>`;
       }).join('');
       return `
         <div class="wt-tree-band">
@@ -619,6 +634,24 @@ export function bindRpModalEvents(uiRoot, handlers) {
     btn.addEventListener('click', () => {
       treeNation = btn.dataset.treeNation;
       handlers.onToggleRpModal(true, 'tree');
+    });
+  });
+
+  uiRoot.querySelectorAll('[data-tree-inspect]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = btn.dataset.treeInspect;
+      handlers.onInspectAircraft?.(id);
+      handlers.onToggleRpModal(false);
+    });
+  });
+
+  uiRoot.querySelectorAll('[data-tree-fly]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = btn.dataset.treeFly;
+      handlers.onToggleRpModal(false);
+      handlers.onTestFlight?.(id);
     });
   });
 

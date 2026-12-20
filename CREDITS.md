@@ -96,3 +96,14 @@ Converted from `.ac` via `scripts/harvest-lobby-fg.mjs` (sources: `https://scene
 | Coastal House 1 | `public/models/lobby/fg-coastal-house1.glb` | Scenemodels `#8812` (`generic-norwegian-house.ac`) | GNU GPL v2+ |
 | Coastal House 2 | `public/models/lobby/fg-coastal-house2.glb` | Scenemodels `#8813` (`generic-norwegian-house-2.ac`) | GNU GPL v2+ |
 | Barns Ness Lighthouse | `public/models/lobby/fg-lighthouse.glb` | Scenemodels `#1737` (`Barns_Ness_Lighthouse.ac`) | GNU GPL v2+ |
+
+## 1935–1946 Multi-Nation WWII Fleet & 3D Cockpits (FlightGear FGAddon — GNU GPL v2+)
+Batch-converted with `scripts/harvest-fleet.mjs` from `https://svn.code.sf.net/p/flightgear/fgaddon/trunk/Aircraft/` into Draco-compressed `.glb` exteriors (`public/models/`) and separate aligned 3D cockpit interiors (`public/models/cockpits/`). Total fleet: **65 playable aircraft** across 5 nations (**50 authentic FGAddon 3D cockpits**, 15 generic WWII 3D fallbacks). All source packages are licensed under **GNU GPL v2+**.
+
+- **USA (20):** `F4F-Wildcat`, `Curtiss-P40`, `Bell-P-39`, `F6F-Hellcat`, `F4U`, `P47`, `p51d` (`P-51D-25NA`), `Bell-P-59`, `F80C`, `Lockheed-P38`, `F7F-Tigercat`, `Northrop-P61`, `A-26-Invader`, `Douglas-TBD-Devastator`, `TBM-Avenger`, `B-25`, `PBY-Catalina`, `B-17`, `B-24-Liberator`, `b29`
+- **Germany (18):** `bf109`, `fw190`, `me163`, `He162`, `Horten-Ho-IX`, `fw189`, `Messerschmitt-BF110`, `Focke-Wulf-Ta.154`, `DO-335`, `ME-262`, `Ju-87`, `Heinkel-He-111`, `Ju-88`, `Fw200`, `DO-26`, `Heinkel-He-177`, `BV-238`, `AR-234`
+- **Great Britain (12):** `Gloster-Gladiator`, `Hurricane`, `spitfireIX`, `Hawker-Tempest-V`, `Gloster-Meteor`, `Westland-Whirlwind`, `beaufighter`, `mosquito`, `Short_Empire`, `Short-Stirling`, `Handley-Page-Halifax`, `Avro-Lancaster`
+- **Japan (8):** `A6M2`, `Kawasaki-Ki-61-Hien`, `Mitsubishi-J2M`, `Ki-84`, `j7w`, `Aichi-D3A`, `Nakajima-B5N`, `Aichi-M6A`
+- **USSR (7):** `Polikarpov-I16`, `Mig-3`, `La-5`, `yak3`, `IL-2`, `Tu-SB2bis-M103`, `PE-8`
+
+Primary FGAddon contributors include Emmanuel Baranger (Helijah), Detlef Faber, Marco Schüle, Erik Hofman, Bertrand Augras, Vivian Meazza, Ron Jensen, and FlightGear community authors. Full per-aircraft manifest: `src/data/fleetManifest.json`.

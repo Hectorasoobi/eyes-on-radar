@@ -6,6 +6,7 @@
 // - Overlapping pitch-varied MG/cannon gunfire, distance-attenuated explosions & flak, gear & touchdown SFX.
 
 import { Howl, Howler } from 'howler';
+import { AIRCRAFT_CATALOG } from '../config.js';
 
 const AUDIO_BASE = `${import.meta.env.BASE_URL}audio/`;
 
@@ -161,8 +162,28 @@ export const AIRCRAFT_AUDIO_PROFILES = {
   },
 };
 
+export const AUDIO_PROFILE_PRESETS = {
+  db605: { engine: 'engine_db605.mp3', gun: 'gun_mg.mp3', idleRate: 0.68, cruiseRate: 1.0, maxRate: 1.38, idleVol: 0.16, flightVolMin: 0.18, flightVolMax: 0.42, gunVol: 0.42 },
+  radial: { engine: 'engine_radial.mp3', gun: 'gun_cannon20.mp3', idleRate: 0.66, cruiseRate: 0.98, maxRate: 1.34, idleVol: 0.17, flightVolMin: 0.2, flightVolMax: 0.44, gunVol: 0.48 },
+  radial_heavy: { engine: 'engine_radial.mp3', gun: 'gun_mg.mp3', idleRate: 0.61, cruiseRate: 0.91, maxRate: 1.26, idleVol: 0.19, flightVolMin: 0.22, flightVolMax: 0.47, gunVol: 0.52 },
+  radial_light: { engine: 'engine_radial.mp3', gun: 'gun_cannon20.mp3', idleRate: 0.78, cruiseRate: 1.12, maxRate: 1.48, idleVol: 0.15, flightVolMin: 0.17, flightVolMax: 0.39, gunVol: 0.42 },
+  merlin: { engine: 'engine_merlin.mp3', gun: 'gun_spitfire.mp3', idleRate: 0.69, cruiseRate: 1.02, maxRate: 1.39, idleVol: 0.17, flightVolMin: 0.2, flightVolMax: 0.44, gunVol: 0.44 },
+  allison_v12: { engine: 'engine_allison_v12.mp3', gun: 'gun_mg.mp3', idleRate: 0.68, cruiseRate: 1.0, maxRate: 1.36, idleVol: 0.17, flightVolMin: 0.19, flightVolMax: 0.43, gunVol: 0.44 },
+  twin_radial: { engine: 'engine_twin_radial.mp3', gun: 'gun_cannon20.mp3', idleRate: 0.64, cruiseRate: 0.95, maxRate: 1.28, idleVol: 0.19, flightVolMin: 0.22, flightVolMax: 0.47, gunVol: 0.5 },
+  heavy_bomber: { engine: 'engine_heavy_bomber.mp3', gun: 'gun_b17.mp3', idleRate: 0.62, cruiseRate: 0.92, maxRate: 1.22, idleVol: 0.21, flightVolMin: 0.24, flightVolMax: 0.5, gunVol: 0.44 },
+  patrol_boat: { engine: 'engine_patrol_boat.mp3', gun: 'gun_b17.mp3', idleRate: 0.6, cruiseRate: 0.88, maxRate: 1.18, idleVol: 0.2, flightVolMin: 0.22, flightVolMax: 0.46, gunVol: 0.4 },
+  soviet_inline: { engine: 'engine_soviet_inline.mp3', gun: 'gun_heavy30.mp3', idleRate: 0.68, cruiseRate: 1.0, maxRate: 1.36, idleVol: 0.17, flightVolMin: 0.2, flightVolMax: 0.44, gunVol: 0.48 },
+  stuka: { engine: 'engine_stuka.mp3', gun: 'gun_mg.mp3', idleRate: 0.66, cruiseRate: 0.96, maxRate: 1.32, idleVol: 0.16, flightVolMin: 0.18, flightVolMax: 0.4, gunVol: 0.38 },
+  do335: { engine: 'engine_do335.mp3', gun: 'gun_cannon20.mp3', idleRate: 0.68, cruiseRate: 1.02, maxRate: 1.4, idleVol: 0.17, flightVolMin: 0.2, flightVolMax: 0.44, gunVol: 0.5 },
+  jet_me262: { engine: 'engine_me262.mp3', gun: 'gun_heavy30.mp3', idleRate: 0.7, cruiseRate: 1.04, maxRate: 1.38, idleVol: 0.15, flightVolMin: 0.18, flightVolMax: 0.42, gunVol: 0.52 },
+  jet_early: { engine: 'engine_jet_early.mp3', gun: 'gun_cannon20.mp3', idleRate: 0.72, cruiseRate: 1.06, maxRate: 1.42, idleVol: 0.15, flightVolMin: 0.18, flightVolMax: 0.42, gunVol: 0.48 },
+};
+
 function getProfile(aircraftId) {
-  return AIRCRAFT_AUDIO_PROFILES[aircraftId] || AIRCRAFT_AUDIO_PROFILES.bf109_g14;
+  if (AIRCRAFT_AUDIO_PROFILES[aircraftId]) return AIRCRAFT_AUDIO_PROFILES[aircraftId];
+  const presetKey = AIRCRAFT_CATALOG[aircraftId]?.audioProfile;
+  if (presetKey && AUDIO_PROFILE_PRESETS[presetKey]) return AUDIO_PROFILE_PRESETS[presetKey];
+  return AUDIO_PROFILE_PRESETS.db605;
 }
 
 export class SoundEngine {
@@ -753,7 +774,7 @@ export class SoundEngine {
     }
     targetRate = Math.min(1.45, targetRate + diveBoost);
 
-    const viewBoost = cameraView === 'GUNSIGHT' ? 0.05 : 0;
+    const viewBoost = cameraView === 'COCKPIT' || cameraView === 'GUNSIGHT' ? 0.06 : cameraView === 'BOMB_SIGHT' ? -0.04 : 0;
     const targetVol =
       profile.flightVolMin +
       (profile.flightVolMax + viewBoost - profile.flightVolMin) * Math.min(1, thr / 1.05);

@@ -180,7 +180,7 @@ export class CombatHud {
           <div class="hitmarker" id="hud-hitmarker"></div>
         </div>
 
-        <!-- 1940s WW2 Revi Reflector Gunsight ([V] 1st-Person View) -->
+        <!-- 1940s WW2 Revi Reflector Gunsight ([V] 3D Cockpit View) -->
         <div class="hud-reflector-sight" id="hud-reflector-sight" aria-hidden="true">
           <svg viewBox="0 0 120 120" width="120" height="120">
             <circle cx="60" cy="60" r="44" fill="none" stroke="#ffbe55" stroke-width="1.5" stroke-opacity="0.85" />
@@ -193,6 +193,14 @@ export class CombatHud {
             <line x1="80" y1="60" x2="92" y2="60" stroke="#ffbe55" stroke-width="1.1" stroke-opacity="0.75" />
             <circle cx="60" cy="60" r="2.2" fill="#ffd98a" />
           </svg>
+        </div>
+
+        <!-- Optical Norden / Lotfe Bomb Sight Overlay ([V] Bomber/Patrol View) -->
+        <div class="hud-bombsight" id="hud-bombsight" aria-hidden="true" style="display:none">
+          <div class="hud-bombsight-ring"></div>
+          <div class="hud-bombsight-v"></div>
+          <div class="hud-bombsight-h"></div>
+          <div class="hud-bombsight-meta" id="hud-bombsight-meta">OPTICAL BOMBSIGHT · ALT 0M</div>
         </div>
 
         <!-- Top-Left War Thunder RB Crisp Telemetry + Minimal Objective Tracker -->
@@ -585,7 +593,14 @@ export class CombatHud {
       if (showG) highGBadge.textContent = `${(aircraft.loadG || 1).toFixed(1)}G`;
     }
     if (stallBadge) stallBadge.style.display = aircraft.stallWarning ? 'inline-block' : 'none';
-    if (camBtn) camBtn.textContent = cameraView === 'GUNSIGHT' ? 'Cam: 1P' : 'Cam: 3P';
+    if (camBtn) {
+      camBtn.textContent =
+        cameraView === 'COCKPIT' || cameraView === 'GUNSIGHT'
+          ? 'Cam: COCKPIT'
+          : cameraView === 'BOMB_SIGHT'
+            ? 'Cam: BOMB'
+            : 'Cam: 3P';
+    }
 
     // Runway Takeoff Prompt, Gear Retract Hint, or RTB Approach Checklist
     const runwayPrompt = this.root.querySelector('#runway-prompt');
@@ -773,9 +788,18 @@ export class CombatHud {
     const boreEl = this.root.querySelector('#bore-sight');
     const borePlusEl = this.root.querySelector('#bore-plus');
     const reflEl = this.root.querySelector('#hud-reflector-sight');
+    const bombSightEl = this.root.querySelector('#hud-bombsight');
+    const bombSightMeta = this.root.querySelector('#hud-bombsight-meta');
     const mouseCircleEl = this.root.querySelector('#mouse-aim-circle');
     const connLine = this.root.querySelector('#aim-connector');
-    const isGunsight = cameraView === 'GUNSIGHT';
+    const isGunsight = cameraView === 'COCKPIT' || cameraView === 'GUNSIGHT';
+    const isBombSight = cameraView === 'BOMB_SIGHT';
+    if (bombSightEl) {
+      bombSightEl.style.display = isBombSight ? 'block' : 'none';
+      if (isBombSight && bombSightMeta) {
+        bombSightMeta.textContent = `OPTICAL BOMBSIGHT · ALT ${Math.max(0, Math.round(aircraft.root.position.y))}M · IAS ${Math.round(aircraft.iasKmh)} KM/H`;
+      }
+    }
 
     const fwd = aircraft.getForward(new THREE.Vector3());
     this._boreWorld.copy(aircraft.root.position).addScaledVector(fwd, 320).project(camera);
@@ -795,7 +819,7 @@ export class CombatHud {
       borePlusEl.style.display = isGunsight ? 'none' : 'block';
     }
     if (reflEl) {
-      const showRefl = isGunsight && inFrontView;
+      const showRefl = isGunsight && inFrontView && aircraft.roleClass !== 'bomber' && aircraft.roleClass !== 'patrol';
       reflEl.style.display = showRefl ? 'block' : 'none';
       if (showRefl) {
         reflEl.style.left = `${bx.toFixed(1)}px`;

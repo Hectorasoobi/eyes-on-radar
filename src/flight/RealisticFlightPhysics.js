@@ -46,9 +46,10 @@ export function stepRealisticFlight(
   const real = state.realistic;
   state.cloudDensity = cloudDensity;
   const maxLevelMs = (real.maxLevelKmh || 475) / 3.6;
-  const maxDiveMs = CFG.maxDiveSpeedKmh / 3.6;
+  const maxDiveMs = (real.maxDiveKmh || CFG.maxDiveSpeedKmh) / 3.6;
+  const thrustScale = real.thrustScale || 1.0;
   const effectiveStallKmh = state.flapsDown
-    ? Math.max(108, (real.stallKmh || CFG.stallSpeedKmh) - 20)
+    ? Math.max(96, (real.stallKmh || CFG.stallSpeedKmh) - 20)
     : real.stallKmh || CFG.stallSpeedKmh;
   const effectiveRotateKmh = real.rotateKmh || CFG.rotateSpeedKmh;
 
@@ -118,8 +119,8 @@ export function stepRealisticFlight(
   const groundThrustFactor = state.onGround
     ? 0.44 + 0.24 * THREE.MathUtils.clamp((state.iasKmh || 0) / 160, 0, 1)
     : 1.0;
-  const thrustAccel = CFG.baseThrustAccel * thrustRatio * groundThrustFactor;
-  const kDrag = CFG.baseThrustAccel / (maxLevelMs * maxLevelMs);
+  const thrustAccel = CFG.baseThrustAccel * thrustScale * thrustRatio * groundThrustFactor;
+  const kDrag = (CFG.baseThrustAccel * thrustScale) / (maxLevelMs * maxLevelMs);
   const flapsDragMult = state.flapsDown ? 1.24 : 1.0;
   const gearDragMult = state.gearDown && !state.onGround ? 1.15 : 1.0;
   const aeroDragAccel = kDrag * flapsDragMult * gearDragMult * state.speed * state.speed;
@@ -426,6 +427,17 @@ export function stepRealisticFlight(
         state.crash(struck.obsReason, false);
       } else {
         const safeGear = state.gearDown || state.fixedGear;
+        const isWaterStrike = !struck.ptOnPad && struck.rawH <= 0.15;
+        const safeSeaplaneWater =
+          state.gearType === 'seaplane' &&
+          struck.name === 'belly' &&
+          isWaterStrike &&
+          verticalSpeed > -9.0 &&
+          verticalSpeed <= 1.6 &&
+          Math.abs(state.bank) <= 0.35 &&
+          state.pitch >= -0.1 &&
+          state.pitch <= 0.35 &&
+          state.iasKmh < 210;
         const safeTouchdown =
           struck.name === 'belly' &&
           onRunwayPad &&
@@ -437,7 +449,14 @@ export function stepRealisticFlight(
           state.pitch <= 0.35 &&
           state.iasKmh < 240;
 
-        if (safeTouchdown) {
+        if (safeSeaplaneWater) {
+          state.root.position.y = Math.max(1.2, gearY);
+          state.pitch = 0.04;
+          state.pitchVel = 0;
+          state.bank *= 0.4;
+          state.speed *= 0.92;
+          if (state.emitWaterSplash) state.emitWaterSplash(state.root.position.clone());
+        } else if (safeTouchdown) {
           // Non-bouncy damped wheel touchdown
           state.onGround = true;
           state.gearDown = true;

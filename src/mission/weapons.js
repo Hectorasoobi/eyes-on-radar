@@ -182,9 +182,12 @@ export class WeaponsSystem {
       }
     }
 
-    const blastRadius = FLIGHT.bombBlastRadius * reticleAssistMult;
+    const ord = aircraft.ordnance || { bombSalvo: 1, bombDamage: 115, blastMult: 1.0 };
+    const blastRadius = FLIGHT.bombBlastRadius * (ord.blastMult || 1.0) * reticleAssistMult;
 
+    const isBomberRole = aircraft.roleClass === 'bomber' || aircraft.roleClass === 'patrol';
     const isGroundOrNaval =
+      isBomberRole ||
       missionType === MISSION_TYPES.NAVAL_STRIKE ||
       missionType === MISSION_TYPES.CAS_GROUND ||
       missionType === MISSION_TYPES.DEPOT_RAID;
@@ -212,21 +215,33 @@ export class WeaponsSystem {
       this.ccipLocked = false;
     }
 
-    // 2. Fire Bomb (Space / RMB in Strike Missions)
+    // 2. Fire Bomb Salvo (Space / RMB in Strike Missions or any Bomber/Patrol aircraft)
     if (input.fireBomb && !aircraft.onGround && this.bombCooldown <= 0 && aircraft.alive) {
       this.bombCooldown = aircraft.stats.bombCooldown;
-      this.shotsFired += 1;
+      const salvo = Math.max(1, Math.min(4, ord.bombSalvo || 1));
+      const basePos = aircraft.root.position.clone();
+      const baseQuat = aircraft.root.quaternion.clone();
+      const baseVel = aircraft.getVelocity(new THREE.Vector3());
+      const bombDmg = ord.bombDamage || 115;
 
-      const mesh = new THREE.Mesh(this.bombGeo, this.bombMat);
-      const dropOrigin = aircraft.root.position
-        .clone()
-        .add(new THREE.Vector3(0, -1.2, 0).applyQuaternion(aircraft.root.quaternion));
-      mesh.position.copy(dropOrigin);
-      this.scene.add(mesh);
-
-      const vel = aircraft.getVelocity(new THREE.Vector3());
-      this.bombs.push({ mesh, vel, life: 8.0 });
-      eventBus.emit('weapon:bombDropped', { position: dropOrigin });
+      for (let s = 0; s < salvo; s += 1) {
+        const spawnSalvo = () => {
+          if (!this.scene) return;
+          this.shotsFired += 1;
+          const mesh = new THREE.Mesh(this.bombGeo, this.bombMat);
+          const sideX = salvo > 1 ? (s % 2 === 0 ? -1.1 : 1.1) : 0;
+          const dropOrigin = (aircraft.root.visible ? aircraft.root.position : basePos)
+            .clone()
+            .add(new THREE.Vector3(sideX, -1.25, -s * 0.5).applyQuaternion(aircraft.root.visible ? aircraft.root.quaternion : baseQuat));
+          mesh.position.copy(dropOrigin);
+          this.scene.add(mesh);
+          const vel = aircraft.root.visible ? aircraft.getVelocity(new THREE.Vector3()) : baseVel.clone();
+          this.bombs.push({ mesh, vel, life: 9.0, damage: bombDmg, blastRadius });
+          if (s === 0) eventBus.emit('weapon:bombDropped', { position: dropOrigin });
+        };
+        if (s === 0) spawnSalvo();
+        else setTimeout(spawnSalvo, s * 160);
+      }
     }
 
     // 3. Fire Wing Machine Guns (Space/Left-Click in Air Intercept, F/Right-Click in Naval Strike)
@@ -324,11 +339,11 @@ export class WeaponsSystem {
         for (const t of targets) {
           if (!t.alive) continue;
           const dist = impactPos.distanceTo(t.position);
-          if (dist <= blastRadius + t.radius * 0.5) {
+          if (dist <= (b.blastRadius || blastRadius) + t.radius * 0.5) {
             hitAny = true;
             if (!primaryHitTarget) primaryHitTarget = t;
             this.shotsHit += 1;
-            const killed = Boolean(damageCallback(t, 115));
+            const killed = Boolean(damageCallback(t, b.damage || 115));
             if (killed) primaryHitTarget._lastKilled = true;
           }
         }

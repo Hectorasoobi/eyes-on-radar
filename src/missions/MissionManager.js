@@ -75,8 +75,9 @@ export class MissionManager {
 
     const runwayInfo = await this.mapGenerator.loadTheater(contact.theaterId);
 
-    const hangarCraft = progression.getSelectedAircraft();
-    const assignedId = resolveAssignedAircraft(contact, hangarCraft.id);
+    const hangarCraft = progression.getInspectedAircraft();
+    const assignedId = this.overrideAircraftId || resolveAssignedAircraft(contact, hangarCraft.id);
+    this.overrideAircraftId = null;
     const selectedCraft = AIRCRAFT_CATALOG[assignedId] || hangarCraft;
     this.sortieAircraftId = selectedCraft.id;
     const effectiveStats = progression.getEffectiveAircraftStats(selectedCraft.id);
