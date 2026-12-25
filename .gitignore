@@ -5,4 +5,7 @@ dist/
 .DS_Store
 Thumbs.db
 *.log
-/models/
+/_incoming/
+/tools/voices/node_modules/
+/tools/voices/package-lock.json
+/video/
